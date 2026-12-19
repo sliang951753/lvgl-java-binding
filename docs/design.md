@@ -346,3 +346,12 @@ wire IDs; per-type C vtable; facades stay state-only).
     are absolute object-local placement; the vector TRANSFORM does not
     apply to them. TEXT/IMAGE strings are heap-owned by the compiled
     list (text_local=0; the list outlives the draw tasks).
+32. **Custom widgets are pure Java (CustomWidgetExample)**: recipe =
+    VECTOR node + mixed display list + CLICKED listener that maps the
+    event to new widget state and emits a new list. GaugeDial mixes
+    native arcs with a vector needle/hub in ONE list; equal state =>
+    Node.set no-op => zero diff (echo discipline holds for custom
+    widgets too). Backdrop caveat: VECTOR strips all styles
+    (`lv_obj_remove_style_all`), so a BG_COLOR-only backdrop must be
+    an OBJ node, not VECTOR; on a dark screen prefer a full-size OBJ
+    with just WIDTH/HEIGHT/BG_COLOR over restyling the screen.
