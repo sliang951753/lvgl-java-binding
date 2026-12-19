@@ -11,6 +11,7 @@
 #include "lvjb/lvjb_registry.h"
 #include "lvjb/lvjb_forms.h"
 #include "lvjb/lvjb_nav.h"
+#include "lvjb/lvjb_display.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -475,6 +476,121 @@ static bool calendar_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
 }
 static const lvjb_widget_vt vt_calendar = { &lv_calendar_class, calendar_create, calendar_set };
 
+/* --- W3: data display ------------------------------------------------------- */
+
+static lv_obj_t *chart_create(lv_obj_t *parent) { return lv_chart_create(parent); }
+static bool chart_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
+{
+    switch (p) {
+        case LVJB_PROP_CHART_TYPE:  lv_chart_set_type(o, (lv_chart_type_t)v->i32); return true;
+        case LVJB_PROP_POINT_COUNT: lv_chart_set_point_count(o, (uint32_t)v->i32); return true;
+        case LVJB_PROP_CHART_AXIS:
+            return v->type == LVJB_VT_BLOB &&
+                   lvjb_display_chart_axis(o, v->blob, v->blob_len);
+        case LVJB_PROP_DIV_LINES:
+            return v->type == LVJB_VT_BLOB &&
+                   lvjb_display_div_lines(o, v->blob, v->blob_len);
+        case LVJB_PROP_SERIES:
+            return v->type == LVJB_VT_BLOB &&
+                   lvjb_display_series(o, lvjb_registry_id_of(o), v->blob, v->blob_len);
+        default: return false;
+    }
+}
+static const lvjb_widget_vt vt_chart = { &lv_chart_class, chart_create, chart_set };
+
+static lv_obj_t *table_create(lv_obj_t *parent) { return lv_table_create(parent); }
+static bool table_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
+{
+    switch (p) {
+        case LVJB_PROP_ROW_COUNT: lv_table_set_row_count(o, (uint32_t)v->i32); return true;
+        case LVJB_PROP_COL_COUNT: lv_table_set_column_count(o, (uint32_t)v->i32); return true;
+        case LVJB_PROP_COL_WIDTH:
+            return v->type == LVJB_VT_BLOB &&
+                   lvjb_display_col_width(o, v->blob, v->blob_len);
+        case LVJB_PROP_CELL:
+            return v->type == LVJB_VT_BLOB &&
+                   lvjb_display_cell(o, v->blob, v->blob_len);
+        default: return false;
+    }
+}
+static const lvjb_widget_vt vt_table = { &lv_table_class, table_create, table_set };
+
+static lv_obj_t *scale_create(lv_obj_t *parent) { return lv_scale_create(parent); }
+static bool scale_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
+{
+    switch (p) {
+        case LVJB_PROP_SCALE_MODE:  lv_scale_set_mode(o, (lv_scale_mode_t)v->i32); return true;
+        case LVJB_PROP_TICK_COUNT:  lv_scale_set_total_tick_count(o, (uint32_t)v->i32); return true;
+        case LVJB_PROP_MAJOR_EVERY: lv_scale_set_major_tick_every(o, (uint32_t)v->i32); return true;
+        case LVJB_PROP_LABEL_SHOW:  lv_scale_set_label_show(o, v->i32 != 0); return true;
+        case LVJB_PROP_ANGLE_RANGE: lv_scale_set_angle_range(o, (uint32_t)v->i32); return true;
+        case LVJB_PROP_ROTATION:    lv_scale_set_rotation(o, v->i32); return true;
+        /* range reuses the generic MIN/MAX props via explicit pair here */
+        case LVJB_PROP_MIN_VALUE:   lv_scale_set_min_value(o, v->i32); return true;
+        case LVJB_PROP_MAX_VALUE:   lv_scale_set_max_value(o, v->i32); return true;
+        default: return false;
+    }
+}
+static const lvjb_widget_vt vt_scale = { &lv_scale_class, scale_create, scale_set };
+
+static lv_obj_t *span_create(lv_obj_t *parent) { return lv_spangroup_create(parent); }
+static bool span_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
+{
+    if (p == LVJB_PROP_SPANS && v->type == LVJB_VT_BLOB)
+        return lvjb_display_spans(o, v->blob, v->blob_len);
+    return false;
+}
+static const lvjb_widget_vt vt_span = { &lv_spangroup_class, span_create, span_set };
+
+static lv_obj_t *arclabel_create(lv_obj_t *parent) { return lv_arclabel_create(parent); }
+static bool arclabel_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
+{
+    switch (p) {
+        case LVJB_PROP_TEXT: {
+            if (v->type != LVJB_VT_STR) return false;
+            char *s = dup_str(v);
+            if (!s) return true;
+            lv_arclabel_set_text(o, s);   /* LVGL copies */
+            free(s);
+            return true;
+        }
+        case LVJB_PROP_ARC_START:
+            if (v->type != LVJB_VT_F32) return false;
+            lv_arclabel_set_angle_start(o, v->f32); return true;
+        case LVJB_PROP_ARC_SIZE:
+            if (v->type != LVJB_VT_F32) return false;
+            lv_arclabel_set_angle_size(o, v->f32); return true;
+        case LVJB_PROP_ARC_RADIUS: lv_arclabel_set_radius(o, (uint32_t)v->i32); return true;
+        case LVJB_PROP_ARC_DIR:    lv_arclabel_set_dir(o, (lv_arclabel_dir_t)v->i32); return true;
+        default: return false;
+    }
+}
+static const lvjb_widget_vt vt_arclabel = { &lv_arclabel_class, arclabel_create, arclabel_set };
+
+static lv_obj_t *led_create(lv_obj_t *parent) { return lv_led_create(parent); }
+static bool led_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
+{
+    switch (p) {
+        case LVJB_PROP_BRIGHTNESS: lv_led_set_brightness(o, (uint8_t)v->i32); return true;
+        case LVJB_PROP_LED_COLOR:
+            lv_led_set_color(o, lv_color_make((v->i32 >> 16) & 0xFF,
+                                              (v->i32 >> 8) & 0xFF, v->i32 & 0xFF));
+            return true;
+        default: return false;
+    }
+}
+static const lvjb_widget_vt vt_led = { &lv_led_class, led_create, led_set };
+
+/* spinner: TIME/ARC arrive independently; keep the other param sticky per obj */
+static lv_obj_t *spinner_create(lv_obj_t *parent) { return lv_spinner_create(parent); }
+static bool spinner_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
+{
+    if (p == LVJB_PROP_SPIN_TIME) { lv_spinner_set_anim_duration(o, (uint32_t)v->i32); return true; }
+    if (p == LVJB_PROP_SPIN_ARC)  { lv_spinner_set_arc_sweep(o, (uint32_t)v->i32); return true; }
+    return false;
+}
+static const lvjb_widget_vt vt_spinner = { &lv_spinner_class, spinner_create, spinner_set };
+
 /* --- registry table (indexed by wire type) --------------------------------- */
 
 static const lvjb_widget_vt *g_vtables[] = {
@@ -501,6 +617,13 @@ static const lvjb_widget_vt *g_vtables[] = {
     [LVJB_WIDGET_TILEVIEW]     = &vt_tileview,
     [LVJB_WIDGET_MSGBOX]       = &vt_msgbox,
     [LVJB_WIDGET_CALENDAR]     = &vt_calendar,
+    [LVJB_WIDGET_CHART]        = &vt_chart,
+    [LVJB_WIDGET_TABLE]        = &vt_table,
+    [LVJB_WIDGET_SCALE]        = &vt_scale,
+    [LVJB_WIDGET_SPAN]         = &vt_span,
+    [LVJB_WIDGET_ARCLABEL]     = &vt_arclabel,
+    [LVJB_WIDGET_LED]          = &vt_led,
+    [LVJB_WIDGET_SPINNER]      = &vt_spinner,
 };
 
 const lvjb_widget_vt *lvjb_widget_vtable(uint16_t widget_type)

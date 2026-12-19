@@ -17,6 +17,7 @@
 #include "lvjb/lvjb_media.h"
 #include "lvjb/lvjb_forms.h"
 #include "lvjb/lvjb_nav.h"
+#include "lvjb/lvjb_display.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -230,7 +231,7 @@ static int op_update(cursor *c)
         if (rec_type != 0xFFFF) vt = lvjb_widget_vtable(rec_type);
         if (!vt) {
             const lv_obj_class_t *cls = lv_obj_get_class(obj);
-            for (uint16_t t = 0; t <= LVJB_WIDGET_CALENDAR; t++) {
+            for (uint16_t t = 0; t <= LVJB_WIDGET_SPINNER; t++) {
                 const lvjb_widget_vt *cand = lvjb_widget_vtable(t);
                 if (cand && cand->class_p == cls) { vt = cand; break; }
             }
@@ -309,6 +310,7 @@ static void on_registry_remove(lv_obj_t *obj)
     lvjb_media_forget(lvjb_registry_id_of(obj));
     lvjb_forms_forget(lvjb_registry_id_of(obj));
     lvjb_nav_forget(lvjb_registry_id_of(obj));
+    lvjb_display_forget(lvjb_registry_id_of(obj));
 }
 
 int lvjb_core_init(void)

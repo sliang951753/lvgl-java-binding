@@ -1001,6 +1001,186 @@ static void test_nav_widgets(void)
     port->deinit();
 }
 
+/* --- W3: data display widgets --------------------------------------------------- */
+
+/* UPDATE with one I32 prop (prop < 256 in W3 range). */
+static uint32_t i32_update(uint8_t *buf, uint32_t id, uint16_t prop, int32_t val)
+{
+    memset(buf, 0, 30);
+    buf[0]='L'; buf[1]='J'; buf[2]='B'; buf[3]='1'; buf[4]=1; buf[6]=1;
+    buf[16]=LVJB_OP_UPDATE;
+    buf[17]=(uint8_t)id; buf[18]=(uint8_t)(id>>8);
+    buf[21]=1; buf[22]=0;
+    buf[23]=(uint8_t)prop; buf[24]=(uint8_t)(prop>>8);
+    buf[25]=LVJB_VT_I32;
+    memcpy(buf+26, &val, 4);
+    return 30;
+}
+
+/* UPDATE with one F32 prop. */
+static uint32_t f32_update(uint8_t *buf, uint32_t id, uint16_t prop, float val)
+{
+    uint32_t n = i32_update(buf, id, prop, 0);
+    buf[25]=LVJB_VT_F32;
+    memcpy(buf+26, &val, 4);
+    return n;
+}
+
+static void test_display_widgets(void)
+{
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {320, 480, "display"};
+    CHECK(port->init(&cfg) == 0);
+
+    uint8_t u[1024];
+
+    /* CREATE chart 160, table 161, scale 162, span 163, arclabel 164,
+     * led 165, spinner 166 */
+    uint8_t b[160] = {0};
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=7;
+    const uint8_t types[7] = { LVJB_WIDGET_CHART, LVJB_WIDGET_TABLE,
+        LVJB_WIDGET_SCALE, LVJB_WIDGET_SPAN, LVJB_WIDGET_ARCLABEL,
+        LVJB_WIDGET_LED, LVJB_WIDGET_SPINNER };
+    for (int i = 0; i < 7; i++) {
+        uint8_t *op = b + 16 + 15*i;
+        op[0]=LVJB_OP_CREATE; op[1]=(uint8_t)(160+i); op[9]=types[i];
+    }
+    CHECK(lvjb_apply_batch(b, 16 + 15*7) == 0);
+    lv_obj_t *chart = lvjb_registry_get(160);
+    lv_obj_t *table = lvjb_registry_get(161);
+    lv_obj_t *scale = lvjb_registry_get(162);
+    lv_obj_t *span  = lvjb_registry_get(163);
+    lv_obj_t *arcl  = lvjb_registry_get(164);
+    lv_obj_t *led   = lvjb_registry_get(165);
+    lv_obj_t *spin  = lvjb_registry_get(166);
+    CHECK(chart && table && scale && span && arcl && led && spin);
+
+    /* chart: type + point count + axis range + div lines + series */
+    CHECK(lvjb_apply_batch(u, i32_update(u, 160, LVJB_PROP_CHART_TYPE, LV_CHART_TYPE_LINE)) == 0);
+    CHECK(lv_chart_get_type(chart) == LV_CHART_TYPE_LINE);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 160, LVJB_PROP_POINT_COUNT, 5)) == 0);
+    CHECK(lv_chart_get_point_count(chart) == 5);
+    uint8_t ax[12] = {LV_CHART_AXIS_PRIMARY_Y, 0, 0, 0};
+    int32_t mn = 0, mx = 100;
+    memcpy(ax+4, &mn, 4); memcpy(ax+8, &mx, 4);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 160, LVJB_PROP_CHART_AXIS, ax, 12)) == 0);
+    uint8_t dv[4] = {4, 0, 6, 0};
+    CHECK(lvjb_apply_batch(u, blob_update(u, 160, LVJB_PROP_DIV_LINES, dv, 4)) == 0);
+    uint8_t ser[10 + 5*4];
+    ser[0]=1; ser[1]=LV_CHART_AXIS_PRIMARY_Y; ser[2]=5; ser[3]=0;
+    ser[4]=0; ser[5]=0;                             /* pad u16 */
+    ser[6]=0; ser[7]=0; ser[8]=0xFF; ser[9]=0xFF;   /* argb FFFF0000 red (u32 LE @6) */
+    int32_t vals[5] = {10, 40, 25, 80, 60};
+    memcpy(ser+10, vals, 20);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 160, LVJB_PROP_SERIES, ser, sizeof ser)) == 0);
+    lv_chart_series_t *s0 = lv_chart_get_series_next(chart, NULL);
+    CHECK(s0 != NULL);
+    CHECK(lv_chart_get_series_next(chart, s0) == NULL);   /* exactly 1 */
+    int32_t *yarr = lv_chart_get_series_y_array(chart, s0);
+    CHECK(yarr && yarr[0] == 10 && yarr[3] == 80);
+    /* SERIES re-send replaces (still exactly 1 series, new values) */
+    vals[0] = 11; memcpy(ser+10, vals, 20);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 160, LVJB_PROP_SERIES, ser, sizeof ser)) == 0);
+    s0 = lv_chart_get_series_next(chart, NULL);
+    CHECK(s0 && lv_chart_get_series_next(chart, s0) == NULL);
+    CHECK(lv_chart_get_series_y_array(chart, s0)[0] == 11);
+    /* bad blob (length mismatch) tolerated, series unchanged.
+     * NOTE: separate buffer — blob_update(u,..,ser,..) aliases u and
+     * memset(30+blen) would clobber ser's tail when blen < sizeof ser */
+    uint8_t ubad[128];
+    CHECK(lvjb_apply_batch(ubad, blob_update(ubad, 160, LVJB_PROP_SERIES, ser, sizeof ser - 4)) == 0);
+    CHECK(lv_chart_get_series_y_array(chart, s0)[0] == 11);
+
+    /* table: counts + col width + cells */
+    CHECK(lvjb_apply_batch(u, i32_update(u, 161, LVJB_PROP_ROW_COUNT, 2)) == 0);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 161, LVJB_PROP_COL_COUNT, 3)) == 0);
+    CHECK(lv_table_get_row_count(table) == 2);
+    CHECK(lv_table_get_column_count(table) == 3);
+    uint8_t cw[8] = {1, 0, 0, 0}; int32_t w = 90;
+    memcpy(cw+4, &w, 4);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 161, LVJB_PROP_COL_WIDTH, cw, 8)) == 0);
+    uint8_t cell[8 + 5];
+    cell[0]=0; cell[1]=0; cell[2]=1; cell[3]=0;    /* row0 col1 */
+    cell[4]=0; cell[5]=0; cell[6]=5; cell[7]=0;    /* ctrl 0, len 5 */
+    memcpy(cell+8, "Hello", 5);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 161, LVJB_PROP_CELL, cell, sizeof cell)) == 0);
+    CHECK(strcmp(lv_table_get_cell_value(table, 0, 1), "Hello") == 0);
+    /* overwrite same cell */
+    cell[6]=2; memcpy(cell+8, "Hi", 2);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 161, LVJB_PROP_CELL, cell, 10)) == 0);
+    CHECK(strcmp(lv_table_get_cell_value(table, 0, 1), "Hi") == 0);
+
+    /* scale: mode + ticks + range + round params */
+    CHECK(lvjb_apply_batch(u, i32_update(u, 162, LVJB_PROP_SCALE_MODE, LV_SCALE_MODE_ROUND_INNER)) == 0);
+    CHECK(lv_scale_get_mode(scale) == LV_SCALE_MODE_ROUND_INNER);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 162, LVJB_PROP_TICK_COUNT, 21)) == 0);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 162, LVJB_PROP_MAJOR_EVERY, 5)) == 0);
+    CHECK(lv_scale_get_total_tick_count(scale) == 21);
+    CHECK(lv_scale_get_major_tick_every(scale) == 5);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 162, LVJB_PROP_MIN_VALUE, 0)) == 0);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 162, LVJB_PROP_MAX_VALUE, 120)) == 0);
+    CHECK(lv_scale_get_range_max_value(scale) == 120);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 162, LVJB_PROP_ANGLE_RANGE, 270)) == 0);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 162, LVJB_PROP_ROTATION, 135)) == 0);
+    CHECK(lv_scale_get_angle_range(scale) == 270);
+    CHECK(lv_scale_get_rotation(scale) == 135);
+
+    /* spans: 2 spans then replace with 1 */
+    uint8_t sp[4 + (4+2+5) + (4+2+5)];
+    sp[0]=1; sp[1]=0; sp[2]=2; sp[3]=0;
+    uint32_t red = 0xFFFF0000, blue = 0xFF0000FF;
+    memcpy(sp+4, &red, 4); sp[8]=5; sp[9]=0; memcpy(sp+10, "Hello", 5);
+    memcpy(sp+15, &blue, 4); sp[19]=5; sp[20]=0; memcpy(sp+21, "World", 5);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 163, LVJB_PROP_SPANS, sp, sizeof sp)) == 0);
+    CHECK(lv_spangroup_get_span_count(span) == 2);
+    CHECK(strcmp(lv_span_get_text(lv_spangroup_get_child(span, 1)), "World") == 0);
+    uint8_t sp1[4 + 4+2+2];
+    sp1[0]=1; sp1[1]=0; sp1[2]=1; sp1[3]=0;
+    memcpy(sp1+4, &red, 4); sp1[8]=2; sp1[9]=0; memcpy(sp1+10, "OK", 2);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 163, LVJB_PROP_SPANS, sp1, sizeof sp1)) == 0);
+    CHECK(lv_spangroup_get_span_count(span) == 1);
+    CHECK(strcmp(lv_span_get_text(lv_spangroup_get_child(span, 0)), "OK") == 0);
+
+    /* arclabel: text + angles + radius + dir */
+    CHECK(lvjb_apply_batch(u, str_update(u, 164, LVJB_PROP_TEXT, "curved text")) == 0);
+    CHECK(lvjb_apply_batch(u, f32_update(u, 164, LVJB_PROP_ARC_START, 30.0f)) == 0);
+    CHECK(lvjb_apply_batch(u, f32_update(u, 164, LVJB_PROP_ARC_SIZE, 120.0f)) == 0);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 164, LVJB_PROP_ARC_RADIUS, 80)) == 0);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 164, LVJB_PROP_ARC_DIR, LV_ARCLABEL_DIR_COUNTER_CLOCKWISE)) == 0);
+    CHECK((int)lv_arclabel_get_angle_start(arcl) == 30);
+    CHECK((int)lv_arclabel_get_angle_size(arcl) == 120);
+    CHECK(lv_arclabel_get_radius(arcl) == 80);
+    CHECK(lv_arclabel_get_dir(arcl) == LV_ARCLABEL_DIR_COUNTER_CLOCKWISE);
+
+    /* led: color + brightness */
+    CHECK(lvjb_apply_batch(u, i32_update(u, 165, LVJB_PROP_LED_COLOR, (int32_t)0xFF00FF00)) == 0);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 165, LVJB_PROP_BRIGHTNESS, 200)) == 0);
+    CHECK(lv_led_get_brightness(led) == 200);
+    lv_color_t lc = lv_led_get_color(led);
+    CHECK(lc.green == 0xFF && lc.red == 0x00);
+
+    /* spinner: independent time/arc setters */
+    CHECK(lvjb_apply_batch(u, i32_update(u, 166, LVJB_PROP_SPIN_TIME, 1200)) == 0);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 166, LVJB_PROP_SPIN_ARC, 200)) == 0);
+    CHECK(lv_spinner_get_anim_duration(spin) == 1200);
+    CHECK(lv_spinner_get_arc_sweep(spin) == 200);
+
+    /* render pass exercises draw paths (chart/span/scale drawing) */
+    lv_obj_update_layout(lv_screen_active());
+    lv_refr_now(NULL);
+
+    /* DELETE chart: series bookkeeping dropped via registry hook */
+    uint8_t d[32] = {0};
+    d[0]='L'; d[1]='J'; d[2]='B'; d[3]='1'; d[4]=1; d[6]=1;
+    d[16]=LVJB_OP_DELETE; d[17]=160;
+    CHECK(lvjb_apply_batch(d, 21) == 0);
+    CHECK(lvjb_registry_get(160) == NULL);
+
+    lvjb_core_deinit();
+    port->deinit();
+}
+
 int main(int argc, char **argv)
 {
     printf("RUN ring tests\n");
@@ -1034,6 +1214,9 @@ int main(int argc, char **argv)
 
     printf("RUN navigation widgets (W2)\n");
     test_nav_widgets();
+
+    printf("RUN data display widgets (W3)\n");
+    test_display_widgets();
 
     if (argc > 1) {
         printf("RUN cross-language wire (%s)\n", argv[1]);

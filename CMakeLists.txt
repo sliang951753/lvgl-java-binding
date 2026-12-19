@@ -64,6 +64,7 @@ add_library(lvjb_core STATIC
     native/src/core/lvjb_media.c
     native/src/core/lvjb_forms.c
     native/src/core/lvjb_nav.c
+    native/src/core/lvjb_display.c
 )
 target_include_directories(lvjb_core PUBLIC native/include)
 target_link_libraries(lvjb_core PUBLIC lvgl)

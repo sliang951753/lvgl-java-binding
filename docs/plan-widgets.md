@@ -74,7 +74,7 @@ a TEXT convenience (sets/creates first label child). T2 `Composites`
 header added once per node. C nav test group + NavTest (7) +
 NavigationExample. Java 65/65, ctest 2/2, examples 12/12.
 
-## W3 — data display (T1)
+## W3 — data display (T1) (DONE)
 
 chart, table, scale, span, arclabel, led, spinner.
 
@@ -85,6 +85,17 @@ chart, table, scale, span, arclabel, led, spinner.
   BRIGHTNESS; spinner: SPEED/TIME.
 - Example: `DataDisplayExample` (chart with 2 series + table + scale +
   span rich text). Commit W3.
+
+Shipped: widget ids 27..33 (CHART/TABLE/SCALE/SPAN/ARCLABEL/LED/SPINNER),
+props 70..93. `lvjb_display.c` owns series bookkeeping (SERIES re-send
+removes the old series first; registry-hook forget on delete), table
+cells and full-replace spans. Scale range reuses MIN_VALUE/MAX_VALUE.
+SERIES header is 10B (ver|axis|count u16|pad u16|argb u32) — see design
+lessons 22-24 (circular-cursor pitfall, clang -O2 decode miscompile,
+header byte-count discipline). v1: one series per chart per set.
+Codegen: LvChartType/LvChartAxis/LvScaleMode/LvArclabelDir (25 classes,
+288 constants). `Display.java` helpers + DisplayTest (10). C display
+test group + DataDisplayExample. Java 75/75, ctest 2/2, examples 13/13.
 
 ## W4 — media & code widgets (T1, external libs)
 
@@ -100,6 +111,38 @@ chart, table, scale, span, arclabel, led, spinner.
 
 - Example: `MediaExample` (animimage frames + qrcode + barcode + gif).
   Commit W4.
+
+### W4 design item: jar-packed assets (Plan A, approved)
+
+Images shipped INSIDE the jar must load without breaking the
+zero-upcall rule (C never calls back into Java). LVGL v9 fs drivers are
+pure C function pointers (`lv_fs.h` `lv_fs_drv_t`; verified
+`lv_fs_drv_register` exists at runtime — no compile-time slot needed).
+
+Design mirrors the M4d font pattern (register bytes by name, reference
+by string):
+
+1. Java `AssetRegistry.register(name, InputStream)` — Java reads its own
+   classpath resource and sends `ASSET_SRC` (BLOB: name + encoded bytes)
+   to pseudo node 0, same op shape as FONT_SRC. Wire v1 unchanged; one
+   appended prop id.
+2. C `lvjb_assets.c` owns name→heap-bytes table (fonts-style capacity /
+   replace discipline) and registers a read-only in-memory fs driver,
+   letter **'J'**: open = name lookup returning a cursor, read/seek/
+   tell/close = memory ops. Lazy decode: only encoded bytes stored;
+   LVGL decode cache handles decoded pixels.
+3. Usage: `node.set(PropId.IMG_SRC, "J:logo")` — decoders (lodepng etc.)
+   go through the normal fs path. animimage/gif/lottie and jar-packed
+   TTF reuse the same driver for free.
+
+Rejected alternatives: Java-side ImageIO decode (moves the engine into
+Java, ~30x pixel bloat over JNI, javax.imageio portability); extract to
+cache dir + 'A:' path (Java owns path lifecycle, Android scoped-storage
+pitfalls) — acceptable only as a stopgap.
+
+Caveats to verify at implementation: single BLOB size vs batch buffer
+growth policy (multi-MB images fine, confirm ByteBuffer growth);
+replace-while-referenced semantics (reuse fonts refusal rule).
 
 ## W5 — explicitly OUT of scope (documented, not silently skipped)
 

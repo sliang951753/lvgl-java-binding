@@ -83,6 +83,7 @@ Every feature ships a runnable example in `io.lvjb.examples`:
 | Image file src + transform, line points (W0) | `ImageLineExample` | yes |
 | Form widgets: dropdown/textarea/keyboard/roller/spinbox/buttonmatrix (W1) | `FormExample` | yes |
 | Navigation: tabview/tileview/msgbox/calendar + T2 list/window/menu (W2) | `NavigationExample` | yes |
+| Data display: chart/table/scale/span/arclabel/led/spinner (W3) | `DataDisplayExample` | yes |
 | SDL port smoke + real input (M4) | `SdlSmokeExample` | yes (`build/cm-sdl`) |
 
 Run all: `tools/run-examples.sh` (requires `tools/run-java-tests.sh` first;

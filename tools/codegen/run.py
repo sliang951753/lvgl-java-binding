@@ -44,6 +44,10 @@ ENUM_ALLOWLIST = {
     "lv_roller_mode_t": ("LvRollerMode", "widgets/lv_roller.h"),
     "lv_keyboard_mode_t": ("LvKeyboardMode", "widgets/lv_keyboard.h"),
     "lv_buttonmatrix_ctrl_t": ("LvButtonmatrixCtrl", "widgets/lv_buttonmatrix.h"),
+    "lv_chart_type_t": ("LvChartType", "widgets/lv_chart.h"),
+    "lv_chart_axis_t": ("LvChartAxis", "widgets/lv_chart.h"),
+    "lv_scale_mode_t": ("LvScaleMode", "widgets/lv_scale.h"),
+    "lv_arclabel_dir_t": ("LvArclabelDir", "widgets/lv_arclabel.h"),
 }
 
 COMMENT_RE = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)

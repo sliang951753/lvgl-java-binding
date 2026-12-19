@@ -287,3 +287,22 @@ wire IDs; per-type C vtable; facades stay state-only).
 21. **LVGL 9.6 deprecates lv_list/lv_menu/lv_win** ("build from flex
     column instead"). Expose them as T2 pure-Java composites, not T1
     wraps — no wire/C surface for deprecated machinery.
+22. **Chart SERIES is a declarative full replace, not a stream:**
+    `lv_chart_set_next_value` writes through a circular cursor
+    (`start_point`) — feeding a full array through it rotates the data
+    once the cursor wraps. Use `lv_chart_set_series_value_by_id`
+    (index-addressed) and remove the previous series before re-adding.
+23. **Cursor reads under clang 21 -O2 (Termux) miscompiled in one hot
+    loop:** the same `d_u32(&c)` sequence that works everywhere else
+    produced garbage values only inside the series decode loop
+    (heap/stack/noinline/memcpy variants all failed; direct index math
+    from the original blob pointer worked). Keep blob decoding as
+    explicit `blob + offset` assembly when a length precheck already
+    bounds every access — and always assert decoded VALUES in C tests,
+    not just return codes.
+24. **Wire blob headers must be byte-counted once, in one place:** the
+    SERIES header was documented as "ver|axis|count|pad|argb" but first
+    implemented as 12B (phantom extra u16) — Java allocated 24B for a
+    22B payload and the C side read values 2 bytes off. The byte-level
+    Java test caught the Java side; the C value assertions caught the
+    C side. Header is 10B; both sides + tests now agree.

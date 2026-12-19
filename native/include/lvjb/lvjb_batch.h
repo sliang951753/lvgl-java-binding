@@ -78,6 +78,14 @@ enum lvjb_widget_type {
     LVJB_WIDGET_TILEVIEW     = 22,
     LVJB_WIDGET_MSGBOX       = 25,
     LVJB_WIDGET_CALENDAR     = 26,
+    /* W3: data display (append-only) */
+    LVJB_WIDGET_CHART        = 27,
+    LVJB_WIDGET_TABLE        = 28,
+    LVJB_WIDGET_SCALE        = 29,
+    LVJB_WIDGET_SPAN         = 30,
+    LVJB_WIDGET_ARCLABEL     = 31,
+    LVJB_WIDGET_LED          = 32,
+    LVJB_WIDGET_SPINNER      = 33,
     LVJB_WIDGET_TAB_PAGE     = 17,  /* parent must be TABVIEW; TEXT = tab name */
     LVJB_WIDGET_TILE         = 18,  /* parent must be TILEVIEW; TILE_DESC */
 };
@@ -157,6 +165,31 @@ enum lvjb_prop_id {
     LVJB_PROP_CAL_SHOWN    = 67,  /* BLOB: year u16 | month u8 | pad u8 */
     LVJB_PROP_CAL_HEADER   = 68,  /* I32: 0 none, 1 arrow, 2 dropdown */
     LVJB_PROP_CAL_HIGHLIGHT= 69,  /* BLOB: ver|pad|count u16|dates(y u16,m u8,d u8) */
+    /* W3: data display props (append-only) */
+    LVJB_PROP_CHART_TYPE   = 70,  /* I32 LvChartType */
+    LVJB_PROP_POINT_COUNT  = 71,  /* I32 (chart) */
+    LVJB_PROP_CHART_AXIS   = 72,  /* BLOB: axis u8|pad u8|pad u16|min i32|max i32 */
+    LVJB_PROP_DIV_LINES    = 73,  /* BLOB: hdiv u16 | vdiv u16 */
+    LVJB_PROP_SERIES       = 74,  /* BLOB 10B hdr: ver|axis u8|count u16|pad u16|argb u32; i32 values */
+    LVJB_PROP_ROW_COUNT    = 75,  /* I32 (table) */
+    LVJB_PROP_COL_COUNT    = 76,  /* I32 (table) */
+    LVJB_PROP_COL_WIDTH    = 77,  /* BLOB: col u16 | pad u16 | width i32 */
+    LVJB_PROP_CELL         = 78,  /* BLOB: row u16|col u16|ctrl u8|pad u8|len u16|utf8 */
+    LVJB_PROP_SCALE_MODE   = 79,  /* I32 LvScaleMode */
+    LVJB_PROP_TICK_COUNT   = 80,  /* I32 total ticks (scale) */
+    LVJB_PROP_MAJOR_EVERY  = 81,  /* I32 (scale) */
+    LVJB_PROP_LABEL_SHOW   = 82,  /* I32 0/1 (scale) */
+    LVJB_PROP_ANGLE_RANGE  = 83,  /* I32 deg (round scale) */
+    LVJB_PROP_ROTATION     = 84,  /* I32 deg (round scale) */
+    LVJB_PROP_SPANS        = 85,  /* BLOB: ver|pad|count u16|spans(argb u32|len u16|utf8) */
+    LVJB_PROP_ARC_START    = 86,  /* F32 deg (arclabel) */
+    LVJB_PROP_ARC_SIZE     = 87,  /* F32 deg (arclabel) */
+    LVJB_PROP_ARC_RADIUS   = 88,  /* I32 px (arclabel) */
+    LVJB_PROP_ARC_DIR      = 89,  /* I32 LvArclabelDir */
+    LVJB_PROP_BRIGHTNESS   = 90,  /* I32 0..255 (led) */
+    LVJB_PROP_LED_COLOR    = 91,  /* U32 ARGB (led) */
+    LVJB_PROP_SPIN_TIME    = 92,  /* I32 ms (spinner) */
+    LVJB_PROP_SPIN_ARC     = 93,  /* I32 deg sweep (spinner) */
 };
 
 /** Event mask bits (mirrors EventMask.java). */

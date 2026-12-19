@@ -82,4 +82,29 @@ public final class PropId {
     public static final int CAL_SHOWN    = 67;  // BLOB Nav.date (day byte ignored)
     public static final int CAL_HEADER   = 68;  // I32 Nav.HEADER_* (adds once)
     public static final int CAL_HIGHLIGHT= 69;  // BLOB Nav.highlight
+    // --- W3: data display (append-only) ---
+    public static final int CHART_TYPE   = 70;  // I32 LvChartType
+    public static final int POINT_COUNT  = 71;  // I32 (chart)
+    public static final int CHART_AXIS   = 72;  // BLOB Display.chartAxis
+    public static final int DIV_LINES    = 73;  // BLOB Display.divLines
+    public static final int SERIES       = 74;  // BLOB Display.series (full replace)
+    public static final int ROW_COUNT    = 75;  // I32 (table)
+    public static final int COL_COUNT    = 76;  // I32 (table)
+    public static final int COL_WIDTH    = 77;  // BLOB Display.colWidth
+    public static final int CELL         = 78;  // BLOB Display.cell
+    public static final int SCALE_MODE   = 79;  // I32 LvScaleMode
+    public static final int TICK_COUNT   = 80;  // I32 total ticks (scale)
+    public static final int MAJOR_EVERY  = 81;  // I32 (scale)
+    public static final int LABEL_SHOW   = 82;  // I32 0/1 (scale)
+    public static final int ANGLE_RANGE  = 83;  // I32 deg (round scale)
+    public static final int ROTATION     = 84;  // I32 deg (round scale)
+    public static final int SPANS        = 85;  // BLOB Display.spans (full replace)
+    public static final int ARC_START    = 86;  // F32 deg (arclabel)
+    public static final int ARC_SIZE     = 87;  // F32 deg (arclabel)
+    public static final int ARC_RADIUS   = 88;  // I32 px (arclabel)
+    public static final int ARC_DIR      = 89;  // I32 LvArclabelDir
+    public static final int BRIGHTNESS   = 90;  // I32 0..255 (led)
+    public static final int LED_COLOR    = 91;  // U32 ARGB (led)
+    public static final int SPIN_TIME    = 92;  // I32 ms (spinner)
+    public static final int SPIN_ARC     = 93;  // I32 deg sweep (spinner)
 }

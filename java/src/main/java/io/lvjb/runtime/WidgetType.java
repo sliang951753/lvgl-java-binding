@@ -31,7 +31,15 @@ public enum WidgetType {
     TABVIEW(21),
     TILEVIEW(22),
     MSGBOX(25),
-    CALENDAR(26);
+    CALENDAR(26),
+    // W3: data display (append-only)
+    CHART(27),
+    TABLE(28),
+    SCALE(29),
+    SPAN(30),
+    ARCLABEL(31),
+    LED(32),
+    SPINNER(33);
 
     public final int wire;
 

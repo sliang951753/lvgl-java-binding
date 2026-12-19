@@ -60,6 +60,15 @@
 #define LV_USE_CALENDAR_HEADER_ARROW 1
 #define LV_USE_CALENDAR_HEADER_DROPDOWN 1
 
+/* W3: data display */
+#define LV_USE_CHART    1
+#define LV_USE_TABLE    1
+#define LV_USE_SCALE    1
+#define LV_USE_SPAN     1
+#define LV_USE_ARCLABEL 1
+#define LV_USE_LED      1
+#define LV_USE_SPINNER  1
+
 /* W0: file assets (image src) + PNG decode. Platform fs = POSIX;
  * Java passes paths as "A:/abs/path" (letter fixed here, engine-side). */
 #define LV_USE_FS_POSIX 1
