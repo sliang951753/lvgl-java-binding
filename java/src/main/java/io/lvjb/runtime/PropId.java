@@ -30,4 +30,5 @@ public final class PropId {
     public static final int CHECKED      = 20;  // I32 0/1
     public static final int DISPLAY_LIST = 21;  // BLOB (vector display list)
     public static final int TRANSFORM    = 22;  // BLOB (6 x F32 affine matrix)
+    public static final int EVENT_MASK   = 23;  // I32 (EventMask bits, re-subscribe)
 }

@@ -72,13 +72,17 @@ public final class Node {
         return v instanceof Integer ? (Integer) v : def;
     }
 
-    /** Subscribe to events (declarative; encoded into CREATE/UPDATE mask). */
+    /** Subscribe to events (declarative; CREATE mask + EVENT_MASK prop on change). */
     public Node enableEvents(int mask) {
         checkAlive();
         int merged = eventMask | mask;
         if (merged != eventMask) {
             eventMask = merged;
-            dirtyStructure = true;   // mask travels with structure ops
+            if (!created) {
+                // existing node: re-subscribe via a regular property update
+                props.put(PropId.EVENT_MASK, merged);
+                dirtyProps.put(PropId.EVENT_MASK, merged);
+            }
         }
         return this;
     }

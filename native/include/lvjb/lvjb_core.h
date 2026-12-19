@@ -32,6 +32,9 @@ int lvjb_apply_batch(const void *buf, uint32_t len);
 /** Registry lookup for tests/diagnostics; NULL if unknown id. */
 lv_obj_t *lvjb_registry_get(uint32_t java_id);
 
+/** Reverse lookup: java id for an lv obj (0 if not registered). */
+uint32_t lvjb_registry_id_of(lv_obj_t *obj);
+
 /** Number of live registry entries. */
 uint32_t lvjb_registry_count(void);
 

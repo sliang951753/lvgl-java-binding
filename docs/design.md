@@ -164,7 +164,10 @@ REORDER (7 B) : op u8=5 | id u32 | index u16
   SPSC event ring + batch queue; Java RuntimePump; cross-language wire test
   (Java-written batch applied by C, LVGL getters assert); HeadlessDemo
   end-to-end green on Termux aarch64. SDL window smoke still pending.
-- **M4:** events back-channel, styles, layout (flex/grid descriptors).
+- **M4 (done, core parts):** event trampolines (declarative masks, echo
+  suppression, EVENT_MASK re-subscribe prop) + display-list compile/cache/
+  ThorVG replay on DRAW_MAIN + matrix-only animation. Styles/layout
+  descriptors still pending. SDL window smoke still pending.
 - **M5:** aarch64 EGL port + real-device validation.
 
 ## 8.1 Extension design
@@ -213,3 +216,10 @@ wire IDs; per-type C vtable; facades stay state-only).
     ring slots to prepend a synthetic OVERFLOW record (producer owns
     unwritten slots); emit it directly into the consumer's output buffer
     as a prefix instead.
+12. **Vector replay hook:** `LV_EVENT_DRAW_MAIN` + `lv_event_get_layer`
+    (the lv_chart pattern) is simpler and equally sanctioned vs
+    DRAW_TASK_ADDED for whole-object custom drawing; no
+    SEND_DRAW_TASK_EVENTS flag needed.
+13. **Registry remove-callback re-entrancy:** the on-remove hook may call
+    back into registry lookups; guard subtree-delete scans with an
+    in-progress flag to avoid recursive deletion walks.

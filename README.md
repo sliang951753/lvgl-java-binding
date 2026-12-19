@@ -60,7 +60,7 @@ LVGL checkout expected at `build/lvgl-961` (or set `LVGL_DIR`).
   LVGL v9.6.1 public headers (`include/lvgl/**`).
 - Java state core done (pre-M3): Node/StateStore/BatchWriter/EventRecord/
   EventDispatcher/DisplayList/Color — all `java.base`-only, unit-tested.
-- Next: M4 (event trampolines from real input, styles, display-list replay).
+- Next: M4 remainder (style/layout descriptors), SDL window smoke, M5 EGL.
 
 ## Examples (one per feature — mandatory)
 
@@ -73,6 +73,8 @@ Every feature ships a runnable example in `io.lvjb.examples`:
 | Event pipeline | `EventPipelineExample` | no |
 | Vector display list | `VectorDisplayListExample` | no |
 | JNI bridge (M3) | `JniBridgeExample` | yes |
+| Native events + echo suppression (M4a) | `NativeEventsExample` | yes |
+| Vector render + matrix animation (M4b) | `VectorRenderExample` | yes |
 
 Run all: `tools/run-examples.sh` (requires `tools/run-java-tests.sh` first;
 JNI example additionally needs `cmake --build build/cm`).

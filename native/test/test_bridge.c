@@ -9,6 +9,8 @@
 #include "lvjb/lvjb_core.h"
 #include "lvjb/lvjb_batch.h"
 #include "lvjb/lvjb_port.h"
+#include "lvjb/lvjb_events.h"
+#include "lvjb/lvjb_vector.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -123,6 +125,160 @@ static void test_bridge_threading(void)
     CHECK(lvjb_bridge_submit_batch(b, sizeof b) == -1);
 }
 
+/* --- M4a: real LVGL events -> trampoline -> ring ---------------------------- */
+
+static void test_event_trampoline(void)
+{
+    /* plain core context (bridge stopped) */
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {320, 240, "ev"};
+    CHECK(port->init(&cfg) == 0);
+
+    /* CREATE button id=70 with CLICKED|VALUE_CHANGED mask on a slider id=71 */
+    uint8_t b[128] = {0};
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=2; /* 2 ops */
+    b[16]=LVJB_OP_CREATE; b[17]=70;             /* id 70 */
+    b[25]=LVJB_WIDGET_BUTTON;
+    b[27]=LVJB_EV_CLICKED;                      /* mask bit0 */
+    b[31]=LVJB_OP_CREATE; b[32]=71;
+    b[40]=LVJB_WIDGET_SLIDER;
+    b[42]=LVJB_EV_VALUE_CHANGED;                /* mask bit3 */
+    CHECK(lvjb_apply_batch(b, 46) == 0);
+
+    lv_obj_t *btn = lvjb_registry_get(70);
+    lv_obj_t *sld = lvjb_registry_get(71);
+    CHECK(btn && sld);
+    CHECK(lvjb_events_mask_of(btn) == LVJB_EV_CLICKED);
+
+    /* user-origin event: send CLICKED directly (as indev would) */
+    lv_obj_send_event(btn, LV_EVENT_CLICKED, NULL);
+    uint8_t out[LVJB_EVENT_SIZE];
+    CHECK(lvjb_bridge_poll_events(out, 1) == 1);
+    CHECK(out[0] == LVJB_REC_INPUT);
+    CHECK((out[2] | out[3] << 8) == LV_EVENT_CLICKED);
+    CHECK((out[4] | out[5] << 8 | out[6] << 16 | (uint32_t)out[7] << 24) == 70);
+
+    /* user-origin slider change -> VALUE record with new value payload */
+    lv_slider_set_value(sld, 55, LV_ANIM_OFF);
+    lv_obj_send_event(sld, LV_EVENT_VALUE_CHANGED, NULL);
+    CHECK(lvjb_bridge_poll_events(out, 1) == 1);
+    CHECK(out[0] == LVJB_REC_VALUE);
+    int32_t val = out[12] | out[13] << 8 | out[14] << 16 | (uint32_t)out[15] << 24;
+    CHECK(val == 55);
+
+    /* echo suppression: Java-originated UPDATE must NOT emit */
+    uint8_t u[64] = {0};
+    u[0]='L'; u[1]='J'; u[2]='B'; u[3]='1'; u[4]=1; u[6]=1;
+    u[16]=LVJB_OP_UPDATE; u[17]=71; u[21]=1;   /* 1 prop */
+    u[23]=LVJB_PROP_VALUE; u[25]=LVJB_VT_I32; u[26]=66;
+    CHECK(lvjb_apply_batch(u, 30) == 0);
+    CHECK(lv_slider_get_value(sld) == 66);
+    CHECK(lvjb_bridge_poll_events(out, 1) == 0); /* suppressed */
+
+    /* re-subscribe via EVENT_MASK prop: add PRESSED to button */
+    uint8_t m[64] = {0};
+    m[0]='L'; m[1]='J'; m[2]='B'; m[3]='1'; m[4]=1; m[6]=1;
+    m[16]=LVJB_OP_UPDATE; m[17]=70; m[21]=1;
+    m[23]=LVJB_PROP_EVENT_MASK; m[25]=LVJB_VT_I32;
+    m[26]=(LVJB_EV_CLICKED | LVJB_EV_PRESSED) & 0xFF;
+    CHECK(lvjb_apply_batch(m, 30) == 0);
+    CHECK(lvjb_events_mask_of(btn) == (LVJB_EV_CLICKED | LVJB_EV_PRESSED));
+    lv_obj_send_event(btn, LV_EVENT_PRESSED, NULL);
+    CHECK(lvjb_bridge_poll_events(out, 1) == 1);
+    CHECK((out[2] | out[3] << 8) == LV_EVENT_PRESSED);
+
+    /* delete drops subscriptions (no dangling trampoline) */
+    uint8_t d[32] = {0};
+    d[0]='L'; d[1]='J'; d[2]='B'; d[3]='1'; d[4]=1; d[6]=1;
+    d[16]=LVJB_OP_DELETE; d[17]=70;
+    CHECK(lvjb_apply_batch(d, 21) == 0);
+    CHECK(lvjb_registry_get(70) == NULL);
+
+    lvjb_core_deinit();
+    port->deinit();
+}
+
+/* --- M4b: display-list compile + cache + real render ------------------------ */
+
+static void test_vector_display_list(void)
+{
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {320, 240, "vec"};
+    CHECK(port->init(&cfg) == 0);
+
+    /* CREATE VECTOR node id=80, 120x100 at (10,10) */
+    uint8_t b[256] = {0};
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=2;
+    b[16]=LVJB_OP_CREATE; b[17]=80; b[25]=LVJB_WIDGET_VECTOR;
+    b[31]=LVJB_OP_UPDATE; b[32]=80; b[36]=3;   /* 3 props */
+    uint32_t o = 38;
+    /* WIDTH=120 */
+    b[o++]=LVJB_PROP_WIDTH; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=120; o+=3;
+    /* HEIGHT=100 */
+    b[o++]=LVJB_PROP_HEIGHT; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=100; o+=3;
+    /* X=10 */
+    b[o++]=LVJB_PROP_X; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=10; o+=3;
+    CHECK(lvjb_apply_batch(b, o) == 0);
+
+    /* display list: triangle path + fill + stroke (DisplayList.java v1 bytes)
+     * header: ver=1, cmd_count=6
+     * PATH_BEGIN q0 | MOVE_TO(50,0) | LINE_TO(100,86.5) | CLOSE | FILL | STROKE */
+    uint8_t dl[128]; uint32_t d = 0;
+    dl[d++]=1; dl[d++]=0; dl[d++]=6; dl[d++]=0;      /* ver, count */
+    dl[d++]=1; dl[d++]=0;                             /* PATH_BEGIN q=0 */
+    dl[d++]=2; /* MOVE_TO */
+    float fx=50, fy=0; memcpy(dl+d,&fx,4); d+=4; memcpy(dl+d,&fy,4); d+=4;
+    dl[d++]=3; /* LINE_TO */
+    fx=100; fy=86.5f; memcpy(dl+d,&fx,4); d+=4; memcpy(dl+d,&fy,4); d+=4;
+    dl[d++]=6; /* CLOSE */
+    dl[d++]=7; /* FILL argb FF3366CC */
+    dl[d++]=0xCC; dl[d++]=0x66; dl[d++]=0x33; dl[d++]=0xFF;
+    dl[d++]=8; /* STROKE w=2 argb FF102040 cap=2 join=2 */
+    fx=2.0f; memcpy(dl+d,&fx,4); d+=4;
+    dl[d++]=0x40; dl[d++]=0x20; dl[d++]=0x10; dl[d++]=0xFF;
+    dl[d++]=2; dl[d++]=2;
+
+    /* UPDATE with BLOB prop */
+    uint8_t u[256] = {0};
+    u[0]='L'; u[1]='J'; u[2]='B'; u[3]='1'; u[4]=1; u[6]=1;
+    u[16]=LVJB_OP_UPDATE; u[17]=80; u[21]=1;
+    u[23]=LVJB_PROP_DISPLAY_LIST; u[25]=LVJB_VT_BLOB;
+    u[26]=d; /* len u32 LE (d < 256) */
+    memcpy(u+30, dl, d);
+    CHECK(lvjb_apply_batch(u, 30+d) == 0);
+    CHECK(lvjb_vector_has(80));
+
+    /* real render pass exercises ThorVG replay through DRAW_MAIN */
+    lv_obj_update_layout(lv_screen_active());
+    lv_refr_now(NULL);
+    CHECK(lvjb_vector_has(80));
+
+    /* same content again: cache hit path (no crash, still attached) */
+    CHECK(lvjb_apply_batch(u, 30+d) == 0);
+
+    /* transform-only update (matrix animation) */
+    uint8_t t[64] = {0};
+    t[0]='L'; t[1]='J'; t[2]='B'; t[3]='1'; t[4]=1; t[6]=1;
+    t[16]=LVJB_OP_UPDATE; t[17]=80; t[21]=1;
+    t[23]=LVJB_PROP_TRANSFORM; t[25]=LVJB_VT_BLOB; t[26]=24;
+    float m[6] = {1,0,0,1,5,7};
+    memcpy(t+30, m, 24);
+    CHECK(lvjb_apply_batch(t, 54) == 0);
+    lv_refr_now(NULL);
+
+    /* delete frees cache entry */
+    uint8_t del[32] = {0};
+    del[0]='L'; del[1]='J'; del[2]='B'; del[3]='1'; del[4]=1; del[6]=1;
+    del[16]=LVJB_OP_DELETE; del[17]=80;
+    CHECK(lvjb_apply_batch(del, 21) == 0);
+    CHECK(!lvjb_vector_has(80));
+
+    lvjb_core_deinit();
+    port->deinit();
+}
+
 /* --- cross-language wire test ----------------------------------------------- */
 
 static void test_java_written_batch(const char *path)
@@ -164,6 +320,12 @@ int main(int argc, char **argv)
 
     printf("RUN bridge threading\n");
     test_bridge_threading();
+
+    printf("RUN event trampoline (M4a)\n");
+    test_event_trampoline();
+
+    printf("RUN vector display list (M4b)\n");
+    test_vector_display_list();
 
     if (argc > 1) {
         printf("RUN cross-language wire (%s)\n", argv[1]);

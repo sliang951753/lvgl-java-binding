@@ -18,11 +18,13 @@ for ex in $PURE_JAVA; do
 done
 
 if [ -f build/cm/liblvjb_native.so ]; then
-    echo "== JniBridgeExample =="
-    java -Djava.library.path=build/cm -cp build/classes \
-        io.lvjb.examples.JniBridgeExample | tee /dev/stderr | grep -q "EXAMPLE OK"
+    for ex in JniBridgeExample NativeEventsExample VectorRenderExample; do
+        echo "== $ex =="
+        java -Djava.library.path=build/cm -cp build/classes \
+            "io.lvjb.examples.$ex" | tee /dev/stderr | grep -q "EXAMPLE OK"
+    done
 else
-    echo "SKIP JniBridgeExample (build/cm/liblvjb_native.so missing; cmake --build build/cm)" >&2
+    echo "SKIP JNI examples (build/cm/liblvjb_native.so missing; cmake --build build/cm)" >&2
 fi
 
 echo "ALL EXAMPLES OK"

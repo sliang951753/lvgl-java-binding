@@ -30,6 +30,8 @@ add_library(lvjb_core STATIC
     native/src/core/lvjb_widgets.c
     native/src/core/lvjb_event_ring.c
     native/src/core/lvjb_bridge.c
+    native/src/core/lvjb_events.c
+    native/src/core/lvjb_vector.c
 )
 target_include_directories(lvjb_core PUBLIC native/include)
 target_link_libraries(lvjb_core PUBLIC lvgl)

@@ -88,6 +88,7 @@ enum lvjb_prop_id {
     LVJB_PROP_CHECKED      = 20,
     LVJB_PROP_DISPLAY_LIST = 21,
     LVJB_PROP_TRANSFORM    = 22,
+    LVJB_PROP_EVENT_MASK   = 23,
 };
 
 /** Event mask bits (mirrors EventMask.java). */

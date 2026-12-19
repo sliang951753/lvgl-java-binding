@@ -17,6 +17,9 @@ typedef struct {
 static reg_slot *g_slots;
 static uint32_t g_cap;
 static uint32_t g_count;
+static lvjb_registry_remove_cb g_on_remove;
+
+void lvjb_registry_set_remove_cb(lvjb_registry_remove_cb cb) { g_on_remove = cb; }
 
 static uint32_t hash32(uint32_t x)
 {
@@ -82,7 +85,9 @@ lv_obj_t *lvjb_registry_get(uint32_t id)
 
 /* remove without deleting the lv object; returns the next slot index to
  * resume scanning from (tombstone rehashes the cluster, so entries may move
- * backwards — callers must rescan from the returned index). */
+ * backwards — callers must rescan from the returned index).
+ * g_in_remove prevents recursive re-entry from the remove callback. */
+static bool g_in_remove;
 static uint32_t tombstone(uint32_t id)
 {
     if (!g_slots) return 0;
@@ -105,7 +110,8 @@ void lvjb_registry_remove(uint32_t id, bool delete_obj)
 {
     lv_obj_t *obj = lvjb_registry_get(id);
     if (!obj) return;
-    if (delete_obj) {
+    if (delete_obj && !g_in_remove) {
+        g_in_remove = true;
         /* LVGL deletes the whole subtree; drop ALL descendant mappings.
          * Scan with restart-from-hole semantics: tombstone() rehashes the
          * probe cluster and entries can move to lower indices. All reads
@@ -117,12 +123,25 @@ void lvjb_registry_remove(uint32_t id, bool delete_obj)
             for (lv_obj_t *p = lv_obj_get_parent(g_slots[k].obj); p; p = lv_obj_get_parent(p)) {
                 if (p == obj) { descendant = true; break; }
             }
-            if (descendant) k = tombstone(g_slots[k].id); /* rescan from hole */
+            if (descendant) {
+                if (g_on_remove) g_on_remove(g_slots[k].obj);
+                k = tombstone(g_slots[k].id); /* rescan from hole */
+            }
             else k++;
         }
+        if (g_on_remove) g_on_remove(obj);
         lv_obj_delete(obj);
+        g_in_remove = false;
     }
     tombstone(id);
 }
 
 uint32_t lvjb_registry_count(void) { return g_count; }
+
+uint32_t lvjb_registry_id_of(lv_obj_t *obj)
+{
+    if (!g_slots || !obj) return 0;
+    for (uint32_t i = 0; i < g_cap; i++)
+        if (g_slots[i].id && g_slots[i].obj == obj) return g_slots[i].id;
+    return 0;
+}

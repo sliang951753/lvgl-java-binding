@@ -6,6 +6,7 @@
  */
 #include "lvjb/lvjb_widget.h"
 #include "lvjb/lvjb_batch.h"
+#include "lvjb/lvjb_vector.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -151,16 +152,24 @@ static const lvjb_widget_vt vt_image = { &lv_image_class, image_create, NULL };
 static lv_obj_t *line_create(lv_obj_t *parent) { return lv_line_create(parent); }
 static const lvjb_widget_vt vt_line = { &lv_line_class, line_create, NULL };
 
-/* --- VECTOR (display-list replay lands in M4) ------------------------------ */
+/* --- VECTOR (display-list replay, M4) -------------------------------------- */
+
+static void vector_draw_event_cb(lv_event_t *e)
+{
+    if (lv_event_get_code(e) != LV_EVENT_DRAW_MAIN) return;
+    lv_obj_t *obj = lv_event_get_current_target(e);
+    lv_layer_t *layer = lv_event_get_layer(e);
+    lvjb_vector_draw(obj, layer);
+}
 
 static lv_obj_t *vector_create(lv_obj_t *parent)
 {
     lv_obj_t *o = lv_obj_create(parent);
     lv_obj_remove_style_all(o);
-    lv_obj_add_flag(o, LV_OBJ_FLAG_SEND_DRAW_TASK_EVENTS);
+    lv_obj_add_event_cb(o, vector_draw_event_cb, LV_EVENT_DRAW_MAIN, NULL);
     return o;
 }
-/* class_p = lv_obj_class: identified as plain obj; specific draw hook in M4 */
+/* class_p = lv_obj_class: identified as plain obj; DRAW_MAIN hook does replay */
 static const lvjb_widget_vt vt_vector = { &lv_obj_class, vector_create, NULL };
 
 /* --- registry table (indexed by wire type) --------------------------------- */

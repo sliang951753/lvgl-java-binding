@@ -10,6 +10,8 @@
 #include "lvjb/lvjb_batch.h"
 #include "lvjb/lvjb_registry.h"
 #include "lvjb/lvjb_widget.h"
+#include "lvjb/lvjb_events.h"
+#include "lvjb/lvjb_vector.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -96,6 +98,17 @@ static bool apply_generic_prop(lv_obj_t *obj, uint16_t prop, const lvjb_value_vi
             if (v->i32) lv_obj_add_state(obj, LV_STATE_CHECKED);
             else lv_obj_remove_state(obj, LV_STATE_CHECKED);
             return true;
+        case LVJB_PROP_EVENT_MASK:
+            lvjb_events_sync(obj, lvjb_registry_id_of(obj), (uint32_t)v->i32);
+            return true;
+        case LVJB_PROP_DISPLAY_LIST:
+            if (v->type == LVJB_VT_BLOB)
+                lvjb_vector_set_display_list(lvjb_registry_id_of(obj), v->blob, v->blob_len);
+            return true;
+        case LVJB_PROP_TRANSFORM:
+            if (v->type == LVJB_VT_BLOB)
+                lvjb_vector_set_transform(lvjb_registry_id_of(obj), v->blob, v->blob_len);
+            return true;
         default: return false;
     }
 }
@@ -142,7 +155,6 @@ static int op_create(cursor *c)
     uint16_t type = rd_u16(c);
     uint32_t mask = rd_u32(c);
     if (c->bad) return -4;
-    (void)mask; /* event trampoline wiring lands in M3 */
 
     if (id == LVJB_PARENT_SCREEN || lvjb_registry_get(id)) {
         fprintf(stderr, "lvjb: CREATE dup/invalid id %u\n", id);
@@ -161,6 +173,7 @@ static int op_create(cursor *c)
     }
     lv_obj_t *obj = vt->create(parent);
     if (!obj || lvjb_registry_put(id, obj) != 0) return -4;
+    lvjb_events_sync(obj, id, mask);
     return 0;
 }
 
@@ -197,6 +210,9 @@ static int op_delete(cursor *c)
 {
     uint32_t id = rd_u32(c);
     if (c->bad) return -4;
+    lv_obj_t *obj = lvjb_registry_get(id);
+    if (obj) lvjb_events_forget(obj);
+    /* descendant subscriptions dropped via registry remove-cb */
     lvjb_registry_remove(id, true);
     return 0;
 }
@@ -229,9 +245,16 @@ static int op_reorder(cursor *c)
 
 /* --- entry points ---------------------------------------------------------- */
 
+static void on_registry_remove(lv_obj_t *obj)
+{
+    lvjb_events_forget(obj);
+    lvjb_vector_forget(lvjb_registry_id_of(obj));
+}
+
 int lvjb_core_init(void)
 {
     lv_init();
+    lvjb_registry_set_remove_cb(on_registry_remove);
     return lvjb_registry_init();
 }
 
@@ -261,6 +284,9 @@ int lvjb_apply_batch(const void *buf, uint32_t len)
         uint8_t op = rd_u8(&c);
         if (c.bad) return -4;
         int rc;
+        /* Java-originated mutations must not echo events back (feedback
+         * loop suppression, design-events-and-vector.md §1.4) */
+        lvjb_events_suppress_push();
         switch (op) {
             case LVJB_OP_CREATE:   rc = op_create(&c); break;
             case LVJB_OP_UPDATE:   rc = op_update(&c); break;
@@ -269,8 +295,10 @@ int lvjb_apply_batch(const void *buf, uint32_t len)
             case LVJB_OP_REORDER:  rc = op_reorder(&c); break;
             default:
                 fprintf(stderr, "lvjb: unknown op %u\n", op);
+                lvjb_events_suppress_pop();
                 return -4;
         }
+        lvjb_events_suppress_pop();
         if (rc != 0) return rc;
     }
     return 0;
