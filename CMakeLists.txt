@@ -8,6 +8,15 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 # ---- Options ---------------------------------------------------------------
 set(LVJB_PORT "headless" CACHE STRING "Platform backend: headless | sdl | egl | fb")
+if(LVJB_PORT STREQUAL "sdl")
+    # LVGL's built-in SDL2 driver + pkg-config resolution (Termux ships sdl2)
+    add_compile_definitions(LVJB_PORT_SDL=1)
+    set(LV_USE_PKG_CONFIG_SDL2 ON CACHE BOOL "" FORCE)
+    # LVGL links SDL2 PRIVATE into its static lib; the final shared link
+    # must carry -lSDL2 itself.
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
+endif()
 option(LVJB_BUILD_JNI "Build JNI bridge into lvjb_native" OFF)
 option(LVJB_BUILD_TESTS "Build native unit tests" ON)
 
@@ -41,6 +50,9 @@ target_link_libraries(lvjb_core PUBLIC Threads::Threads)
 # ---- Port backend (all platform code lives here) ----------------------------
 add_library(lvjb_port STATIC native/src/port/lvjb_port_${LVJB_PORT}.c)
 target_link_libraries(lvjb_port PUBLIC lvjb_core)
+if(LVJB_PORT STREQUAL "sdl")
+    target_link_libraries(lvjb_port PUBLIC PkgConfig::SDL2)
+endif()
 
 # ---- Shared lib + JNI ---------------------------------------------------------
 add_library(lvjb_native SHARED native/src/lvjb_native.c)

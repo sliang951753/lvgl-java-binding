@@ -60,7 +60,7 @@ LVGL checkout expected at `build/lvgl-961` (or set `LVGL_DIR`).
   LVGL v9.6.1 public headers (`include/lvgl/**`).
 - Java state core done (pre-M3): Node/StateStore/BatchWriter/EventRecord/
   EventDispatcher/DisplayList/Color — all `java.base`-only, unit-tested.
-- Next: M4 remainder (style/layout descriptors), SDL window smoke, M5 EGL.
+- Next: M4 remainder (style/layout descriptors), M5 EGL.
 
 ## Examples (one per feature — mandatory)
 
@@ -75,9 +75,11 @@ Every feature ships a runnable example in `io.lvjb.examples`:
 | JNI bridge (M3) | `JniBridgeExample` | yes |
 | Native events + echo suppression (M4a) | `NativeEventsExample` | yes |
 | Vector render + matrix animation (M4b) | `VectorRenderExample` | yes |
+| SDL port smoke + real input (M4) | `SdlSmokeExample` | yes (`build/cm-sdl`) |
 
 Run all: `tools/run-examples.sh` (requires `tools/run-java-tests.sh` first;
 JNI example additionally needs `cmake --build build/cm`).
+The SDL example runs via `tools/sdl-smoke.sh` (SDL port build, see below).
 New features MUST add an example + a row here before merge.
 
 ## End-to-end demo (M3, headless)
@@ -99,4 +101,13 @@ ctest --test-dir build/cm --output-on-failure
 ```
 
 Headless port = real LVGL display with malloc buffer + no-op flush; runs
-anywhere (CI/Termux, no windowing). SDL window port is the smoke track.
+anywhere (CI/Termux, no windowing).
+
+SDL smoke track (real window + real input round-trip):
+
+```bash
+cmake -S . -B build/cm-sdl -G Ninja -DLVJB_PORT=sdl -DLVJB_BUILD_JNI=ON \
+      -DFETCHCONTENT_SOURCE_DIR_LVGL=$PWD/build/lvgl-961
+cmake --build build/cm-sdl -j4
+tools/sdl-smoke.sh   # offscreen track + Xvfb/xdotool input round-trip
+```

@@ -157,17 +157,22 @@ REORDER (7 B) : op u8=5 | id u32 | index u16
 
 - **M0 (done):** repo + skeleton + design doc.
 - **M1 (done):** codegen extracts enums/constants from pinned LVGL v9.6.1 → generated Java compiles.
-- **M2 (done, headless track):** C decoder + registry + applier + widget
-  vtables render batches on a real headless LVGL display; CTest green on
-  Termux aarch64. SDL window port still pending (smoke-only track).
+- **M2 (done):** C decoder + registry + applier + widget vtables render
+  batches on a real headless LVGL display; CTest green on Termux aarch64.
 - **M3 (done, headless track):** JNI bridge (4 methods) + render thread +
   SPSC event ring + batch queue; Java RuntimePump; cross-language wire test
   (Java-written batch applied by C, LVGL getters assert); HeadlessDemo
-  end-to-end green on Termux aarch64. SDL window smoke still pending.
+  end-to-end green on Termux aarch64.
 - **M4 (done, core parts):** event trampolines (declarative masks, echo
   suppression, EVENT_MASK re-subscribe prop) + display-list compile/cache/
   ThorVG replay on DRAW_MAIN + matrix-only animation. Styles/layout
-  descriptors still pending. SDL window smoke still pending.
+  descriptors still pending.
+- **SDL smoke (done):** real window port via LVGL's built-in SDL2 driver
+  (`-DLVJB_PORT=sdl`, separate build tree `build/cm-sdl`). Two tracks in
+  `tools/sdl-smoke.sh`: (1) SDL offscreen driver — no display server, CI
+  friendly; (2) Xvfb + xdotool — REAL mouse clicks and knob drag arrive
+  as CLICKED / VALUE_CHANGED records in Java listeners (verified:
+  3 clicks, slider 20→75). Java code is byte-identical across ports.
 - **M5:** aarch64 EGL port + real-device validation.
 
 ## 8.1 Extension design
@@ -223,3 +228,15 @@ wire IDs; per-type C vtable; facades stay state-only).
 13. **Registry remove-callback re-entrancy:** the on-remove hook may call
     back into registry lookups; guard subtree-delete scans with an
     in-progress flag to avoid recursive deletion walks.
+14. **SDL port (9.6): window ≠ input.** `lv_sdl_window_create` only makes
+    the window; mouse/mousewheel/keyboard indevs must be created
+    explicitly (`lv_sdl_mouse_create` etc.) and bound with
+    `lv_indev_set_display`. Also set `LV_SDL_DIRECT_EXIT 0` so SDL's
+    SDL_QUIT handler never calls exit() behind the binding's back.
+15. **LVGL links SDL2 PRIVATE into its static lib** — the final shared
+    link must carry SDL2 itself (`pkg_check_modules` + link on lvjb_port),
+    otherwise undefined SDL_* symbols at .so link time.
+16. **Synthetic slider drags must grab the knob**, not the track start:
+    the default theme insets the track (padding + knob radius). Grab at
+    the knob's rendered position and move in steps with delays so SDL
+    delivers motion-while-pressed (xdotool one-shot warps miss it).

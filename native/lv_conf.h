@@ -6,6 +6,17 @@
  * lv_conf_internal.h defaults. Vector graphics is always-on per design
  * (design-events-and-vector.md §4 Q4); backend chosen per port.
  */
+/* SDL smoke port: enable LVGL's built-in SDL2 driver only when the port
+ * is selected (CMake passes -DLVJB_PORT_SDL=1). Headless stays SDL-free.
+ * Must come BEFORE the include guard: lv_conf_internal.h checks
+ * LV_CONF_H-defined-ness only via #ifndef at include time. */
+#if defined(LVJB_PORT_SDL) && LVJB_PORT_SDL
+#define LV_USE_SDL 1
+#define LV_SDL_RENDER_MODE LV_DISPLAY_RENDER_MODE_DIRECT
+#define LV_SDL_DIRECT_EXIT 0    /* binding owns process lifetime */
+#define LV_SDL_MOUSEWHEEL_MODE LV_SDL_MOUSEWHEEL_MODE_ENCODER
+#endif
+
 #ifndef LV_CONF_H
 #define LV_CONF_H
 
