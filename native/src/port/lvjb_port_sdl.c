@@ -26,6 +26,14 @@ static int sdl_init(const lvjb_port_cfg *cfg)
      * tick source are installed inside lv_sdl_window_create). */
     g_disp = lv_sdl_window_create(w, h);
     if (!g_disp) return -1;
+    /* Viewing aid: LVJB_SDL_ZOOM magnifies the whole window (public
+     * lv_sdl_window_set_zoom); logical resolution stays w×h so every
+     * wire payload / layout coordinate is unchanged. */
+    const char *zoom_env = getenv("LVJB_SDL_ZOOM");
+    if (zoom_env && zoom_env[0]) {
+        float z = (float)atof(zoom_env);
+        if (z > 0.0f) lv_sdl_window_set_zoom(g_disp, z);
+    }
     /* lv_sdl_window_create only makes the window; the input indevs are
      * separate in 9.6 and must be created + bound explicitly. */
     lv_indev_t *mouse = lv_sdl_mouse_create();
