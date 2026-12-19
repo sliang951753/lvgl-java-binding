@@ -1,0 +1,108 @@
+package io.lvjb.runtime;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+/**
+ * A node in the Java-owned state tree. Single source of truth: mutating a
+ * node marks it dirty; {@link StateStore#collectDiff()} turns dirty nodes
+ * into a wire batch. Nodes never talk to native code directly.
+ *
+ * Not thread-safe by design: only the state thread mutates nodes.
+ */
+public final class Node {
+    /** Screen pseudo-parent id (LVJB_PARENT_SCREEN). */
+    public static final int SCREEN = 0;
+
+    final int id;
+    final WidgetType type;
+    Node parent;                       // null => parent is screen
+    final List<Node> children = new ArrayList<>();
+    final Map<Integer, Object> props = new LinkedHashMap<>();
+    int eventMask;
+
+    // diff bookkeeping (package-private, owned by StateStore)
+    boolean created;                   // not yet sent in any batch
+    boolean deleted;
+    final Map<Integer, Object> dirtyProps = new LinkedHashMap<>();
+    boolean dirtyStructure;            // reparent/reorder pending
+    int pendingIndex = -1;
+
+    Node(int id, WidgetType type) {
+        this.id = id;
+        this.type = type;
+    }
+
+    public int id() { return id; }
+    public WidgetType type() { return type; }
+    public Node parent() { return parent; }
+    public List<Node> children() { return java.util.Collections.unmodifiableList(children); }
+    public int parentId() { return parent == null ? SCREEN : parent.id; }
+
+    /** Set a property. Equal value => no dirty marking (echo suppression aid). */
+    public Node set(int propId, Object value) {
+        Objects.requireNonNull(value, "value");
+        checkAlive();
+        Object old = props.get(propId);
+        if (Objects.equals(old, value)) return this;
+        props.put(propId, value);
+        dirtyProps.put(propId, value);
+        return this;
+    }
+
+    public Node set(int propId, int value)    { return set(propId, (Object) value); }
+    public Node set(int propId, float value)  { return set(propId, (Object) value); }
+    public Node set(int propId, String value) { return set(propId, (Object) value); }
+    public Node set(int propId, Color value)  { return set(propId, (Object) value.argb); }
+    public Node set(int propId, byte[] value) { return set(propId, (Object) value.clone()); }
+
+    @SuppressWarnings("unchecked")
+    public <T> T get(int propId) { return (T) props.get(propId); }
+
+    public int getInt(int propId, int def) {
+        Object v = props.get(propId);
+        return v instanceof Integer ? (Integer) v : def;
+    }
+
+    /** Subscribe to events (declarative; encoded into CREATE/UPDATE mask). */
+    public Node enableEvents(int mask) {
+        checkAlive();
+        int merged = eventMask | mask;
+        if (merged != eventMask) {
+            eventMask = merged;
+            dirtyStructure = true;   // mask travels with structure ops
+        }
+        return this;
+    }
+
+    /** Move under a new parent at index (-1 = append). */
+    public void reparent(Node newParent, int index) {
+        checkAlive();
+        if (newParent == this) throw new IllegalArgumentException("cannot parent to self");
+        for (Node p = newParent; p != null; p = p.parent) {
+            if (p == this) throw new IllegalArgumentException("cycle: new parent is a descendant");
+        }
+        if (parent != null) parent.children.remove(this);
+        parent = newParent;
+        List<Node> siblings = newParent == null ? null : newParent.children;
+        if (siblings != null) {
+            int i = index < 0 || index > siblings.size() ? siblings.size() : index;
+            siblings.add(i, this);
+            pendingIndex = i;
+        } else {
+            pendingIndex = index;
+        }
+        dirtyStructure = true;
+    }
+
+    void checkAlive() {
+        if (deleted) throw new IllegalStateException("node " + id + " is deleted");
+    }
+
+    @Override public String toString() {
+        return "Node(" + id + ", " + type + ", parent=" + parentId() + ")";
+    }
+}

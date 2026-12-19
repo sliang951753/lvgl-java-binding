@@ -108,10 +108,50 @@ Termux.
 
 ## 7. Build
 
-- CMake FetchContent pins LVGL (release/v9.x tag); no apt/pkg libs.
+- CMake FetchContent pins LVGL **v9.6.1**; no apt/pkg libs.
 - Targets: `lvjb_native` (shared lib incl. JNI), `lvjb_codegen`,
   `lvjb_java` (javac/jar), `lvjb_example_*`.
 - JNI headers from local JDK; cross-build friendly for Timesys T507 aarch64.
+
+### 7.1 Java platform constraints (HARD requirements)
+
+- **Minimum JDK: 11.** All Java sources compile with `--release 11`.
+- **Module dependency: `java.base` ONLY.** No `java.desktop` (AWT/Swing/
+  BufferedImage), no `java.logging`, no third-party runtime deps.
+  - Colors are plain packed-int ARGB (`io.lvjb.runtime.Color`), never
+    `java.awt.Color`.
+  - Logging via a tiny `java.base`-only facade, never `java.util.logging`.
+  - Enforcement: CI/local check runs
+    `jdeps --multi-release 11 -s <classes>` and fails if any dependency
+    other than `java.base` appears (see `tools/check-base-only.sh`).
+- Test-only deps (JUnit 5) live outside the shipped artifact and are
+  excluded from the jdeps gate.
+
+## 7.2 Batch wire format v1 (byte-level, little-endian)
+
+Defined in `native/include/lvjb/lvjb_batch.h`; Java encoder
+`io.lvjb.runtime.BatchWriter` must match byte-for-byte (unit-tested).
+
+```
+Header (16 B): magic 'LJB1' (u32 0x31424A4C) | version u16=1 | op_count u16
+               | seq u32 | reserved u32=0
+CREATE  (15 B): op u8=1 | id u32 | parent_id u32 | widget_type u16 | event_mask u32
+UPDATE  (var) : op u8=2 | id u32 | prop_count u16
+                then per prop: prop_id u16 | value_type u8 | value:
+                  I32: i32   U32: u32   F32: f32(bits)
+                  STR: len u16 + utf8 bytes
+                  BLOB: len u32 + bytes
+DELETE  (5 B) : op u8=3 | id u32
+REPARENT(11 B): op u8=4 | id u32 | new_parent_id u32 | index u16
+REORDER (7 B) : op u8=5 | id u32 | index u16
+```
+
+- `widget_type`: binding-level enum (`WidgetType`), NOT LVGL pointers.
+- `prop_id`: binding-level property space (`PropId`); LVGL-derived constants
+  (align/dir/state/part/event codes) come from codegen and are used as
+  *values*, keeping the prop space stable across LVGL upgrades.
+- `event_mask`: bit per subscribable event; bit index = generated
+  `LvEvent` ordinal subset (codegen emits `mask()` helpers).
 
 ## 8. Milestones
 

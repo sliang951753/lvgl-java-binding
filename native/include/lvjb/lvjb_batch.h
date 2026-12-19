@@ -1,11 +1,13 @@
 /**
  * @file lvjb_batch.h
- * @brief Declarative state-batch contract between Java and C.
+ * @brief Declarative state-batch contract between Java and C (wire v1).
  *
  * Java owns state; each frame it serializes dirty nodes into a batch and
  * calls NativeBridge.applyBatch(ByteBuffer). C decodes and applies it to LVGL.
- * This header is the single schema definition; codegen reads it so Java
- * constants and C decoder can never drift.
+ * Byte-level spec: docs/design.md §7.2. Java encoder: BatchWriter.java
+ * (unit-tested byte-for-byte against this header).
+ *
+ * All integers little-endian.
  */
 #ifndef LVJB_BATCH_H
 #define LVJB_BATCH_H
@@ -18,23 +20,88 @@ extern "C" {
 
 /** Bump on ANY layout change; C hard-fails a batch with a stale version. */
 #define LVJB_BATCH_SCHEMA_VERSION 1u
+#define LVJB_BATCH_MAGIC 0x31424A4Cu /* 'LJB1' LE */
 
-/** Batch header (little-endian, 16 bytes). */
+/** Batch header (16 bytes). */
 typedef struct {
-    uint32_t magic;      /* 'L','J','B','1' */
-    uint16_t version;    /* LVJB_BATCH_SCHEMA_VERSION */
+    uint32_t magic;
+    uint16_t version;
     uint16_t op_count;
-    uint32_t seq;        /* monotonic batch sequence */
+    uint32_t seq;
     uint32_t reserved;
 } lvjb_batch_header;
 
-/** Op codes. */
+/** Op codes (u8 on wire). */
 enum lvjb_op {
-    LVJB_OP_CREATE   = 1,  /* id, type, parent_id */
-    LVJB_OP_UPDATE   = 2,  /* id, prop_count, (prop_id, value)... */
-    LVJB_OP_DELETE   = 3,  /* id */
-    LVJB_OP_REPARENT = 4,  /* id, new_parent_id, index */
-    LVJB_OP_REORDER  = 5,  /* id, index */
+    LVJB_OP_CREATE   = 1,  /* id u32 | parent u32 | type u16 | event_mask u32 */
+    LVJB_OP_UPDATE   = 2,  /* id u32 | prop_count u16 | (prop u16, vt u8, val)... */
+    LVJB_OP_DELETE   = 3,  /* id u32 */
+    LVJB_OP_REPARENT = 4,  /* id u32 | new_parent u32 | index u16 */
+    LVJB_OP_REORDER  = 5,  /* id u32 | index u16 */
+};
+
+/** UPDATE value types (u8 on wire). */
+enum lvjb_value_type {
+    LVJB_VT_I32  = 1,   /* i32 */
+    LVJB_VT_U32  = 2,   /* u32 (colors: ARGB) */
+    LVJB_VT_F32  = 3,   /* f32 raw bits */
+    LVJB_VT_STR  = 4,   /* len u16 + utf8 */
+    LVJB_VT_BLOB = 5,   /* len u32 + bytes */
+};
+
+/** Binding-level widget types (u16; mirrors WidgetType.java). */
+enum lvjb_widget_type {
+    LVJB_WIDGET_OBJ      = 0,
+    LVJB_WIDGET_LABEL    = 1,
+    LVJB_WIDGET_BUTTON   = 2,
+    LVJB_WIDGET_SLIDER   = 3,
+    LVJB_WIDGET_ARC      = 4,
+    LVJB_WIDGET_BAR      = 5,
+    LVJB_WIDGET_SWITCH   = 6,
+    LVJB_WIDGET_CHECKBOX = 7,
+    LVJB_WIDGET_IMAGE    = 8,
+    LVJB_WIDGET_LINE     = 9,
+    LVJB_WIDGET_VECTOR   = 10,
+};
+
+/** Binding-level property IDs (u16; mirrors PropId.java). */
+enum lvjb_prop_id {
+    LVJB_PROP_X            = 1,
+    LVJB_PROP_Y            = 2,
+    LVJB_PROP_WIDTH        = 3,
+    LVJB_PROP_HEIGHT       = 4,
+    LVJB_PROP_ALIGN        = 5,
+    LVJB_PROP_TEXT         = 6,
+    LVJB_PROP_VALUE        = 7,
+    LVJB_PROP_VALUE_F      = 8,
+    LVJB_PROP_MIN_VALUE    = 9,
+    LVJB_PROP_MAX_VALUE    = 10,
+    LVJB_PROP_BG_COLOR     = 11,
+    LVJB_PROP_TEXT_COLOR   = 12,
+    LVJB_PROP_RADIUS       = 13,
+    LVJB_PROP_BORDER_WIDTH = 14,
+    LVJB_PROP_BORDER_COLOR = 15,
+    LVJB_PROP_PAD_ALL      = 16,
+    LVJB_PROP_OPA          = 17,
+    LVJB_PROP_HIDDEN       = 18,
+    LVJB_PROP_DISABLED     = 19,
+    LVJB_PROP_CHECKED      = 20,
+    LVJB_PROP_DISPLAY_LIST = 21,
+    LVJB_PROP_TRANSFORM    = 22,
+};
+
+/** Event mask bits (mirrors EventMask.java). */
+enum lvjb_event_bit {
+    LVJB_EV_CLICKED       = 1u << 0,
+    LVJB_EV_PRESSED       = 1u << 1,
+    LVJB_EV_RELEASED      = 1u << 2,
+    LVJB_EV_VALUE_CHANGED = 1u << 3,
+    LVJB_EV_LONG_PRESSED  = 1u << 4,
+    LVJB_EV_KEY           = 1u << 5,
+    LVJB_EV_FOCUSED       = 1u << 6,
+    LVJB_EV_DEFOCUSED     = 1u << 7,
+    LVJB_EV_CHECKED       = 1u << 8,
+    LVJB_EV_UNCHECKED     = 1u << 9,
 };
 
 /** Root parent id (screen). */

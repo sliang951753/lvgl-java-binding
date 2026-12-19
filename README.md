@@ -36,11 +36,28 @@ examples/          Sample applications
 
 ## Build (planned)
 
-- CMake >= 3.20, LVGL fetched via FetchContent (no system packages).
-- JDK for Java side + JNI headers.
+- CMake >= 3.20, LVGL **v9.6.1** fetched via FetchContent (no system packages).
+- **Java: JDK >= 11, `java.base` module ONLY** (no AWT/Desktop, no third-party
+  runtime deps). Enforced by `tools/check-base-only.sh` (jdeps gate).
 - First milestone: SDL port on Linux/Termux-X11 for smoke tests; real
   validation on aarch64 EGL/GLES targets.
 
+## Java-side verification (one command)
+
+```bash
+tools/run-java-tests.sh
+```
+
+Runs: codegen (LVGL headers -> generated Java) -> `javac --release 11` ->
+jdeps java.base-only gate -> JUnit 5 tests -> codegen parser unit tests.
+Test-only deps: JUnit console jar (auto-downloaded to `build/test-deps/`).
+LVGL checkout expected at `build/lvgl-961` (or set `LVGL_DIR`).
+
 ## Status
 
-Scaffolding phase — see `docs/design.md`.
+- M0 done: skeleton + design docs.
+- M1 done: codegen generates 14 constant classes (203 constants) from
+  LVGL v9.6.1 public headers (`include/lvgl/**`).
+- Java state core done (pre-M3): Node/StateStore/BatchWriter/EventRecord/
+  EventDispatcher/DisplayList/Color — all `java.base`-only, unit-tested.
+- Next: M2 (C SDL port + applier), then M3 (JNI wiring).
