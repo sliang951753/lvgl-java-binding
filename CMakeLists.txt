@@ -12,7 +12,7 @@ include(FetchContent)
 FetchContent_Declare(
     lvgl
     GIT_REPOSITORY https://github.com/lvgl/lvgl.git
-    GIT_TAG        v9.2.2   # pinned; bump deliberately + re-run codegen
+    GIT_TAG        v9.6.1   # pinned; bump deliberately + re-run codegen
     GIT_SHALLOW    TRUE
 )
 # LVGL config: use our project-local lv_conf.h
