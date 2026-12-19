@@ -22,7 +22,16 @@ public enum WidgetType {
     KEYBOARD(13),
     ROLLER(14),
     SPINBOX(15),
-    BUTTONMATRIX(16);
+    BUTTONMATRIX(16),
+    // W2: navigation (append-only). TAB_PAGE/TILE are container kinds:
+    // CREATE materializes the internal lv object under the Java node id.
+    // Ids 19/20/23/24 reserved (list/menu/win deprecated upstream -> T2).
+    TAB_PAGE(17),
+    TILE(18),
+    TABVIEW(21),
+    TILEVIEW(22),
+    MSGBOX(25),
+    CALENDAR(26);
 
     public final int wire;
 

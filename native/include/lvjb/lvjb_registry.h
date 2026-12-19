@@ -16,6 +16,11 @@ extern "C" {
 int lvjb_registry_init(void);
 void lvjb_registry_deinit(void);
 int lvjb_registry_put(uint32_t id, lv_obj_t *obj);
+/** Record the binding widget type for dispatch (container kinds like
+ * TAB_PAGE are class-wise plain objs; class matching alone misroutes). */
+int lvjb_registry_put_typed(uint32_t id, lv_obj_t *obj, uint16_t type);
+/** Recorded type, or 0xFFFF if unknown/legacy entry. */
+uint16_t lvjb_registry_type_of(uint32_t id);
 lv_obj_t *lvjb_registry_get(uint32_t id);
 /** delete_obj=true also lv_obj_delete()s it (children mappings dropped). */
 void lvjb_registry_remove(uint32_t id, bool delete_obj);

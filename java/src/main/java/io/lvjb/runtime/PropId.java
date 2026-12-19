@@ -68,4 +68,18 @@ public final class PropId {
     public static final int BTN_MAP      = 53;  // STR Forms.btnMap (buttonmatrix)
     public static final int BTN_CTRL     = 54;  // BLOB Forms.btnCtrl
     public static final int ONE_CHECKED  = 55;  // I32 0/1 (buttonmatrix)
+    // --- W2: navigation (append-only) ---
+    public static final int TAB_BAR_POS  = 56;  // I32 LvDir (tabview)
+    public static final int TAB_BAR_SIZE = 57;  // I32 px (tabview)
+    public static final int ACTIVE       = 58;  // I32 index (tabview active tab)
+    public static final int TILE_DESC    = 59;  // BLOB Nav.tileDesc
+    public static final int ACTIVE_TILE  = 60;  // BLOB Nav.activeTile
+    public static final int MSG_TITLE    = 62;  // STR (msgbox)
+    public static final int MSG_BODY     = 63;  // STR (msgbox)
+    public static final int MSG_BUTTONS  = 64;  // STR "\n"-joined footer buttons
+    public static final int MSG_CLOSE    = 65;  // I32 1: add close button
+    public static final int CAL_TODAY    = 66;  // BLOB Nav.date
+    public static final int CAL_SHOWN    = 67;  // BLOB Nav.date (day byte ignored)
+    public static final int CAL_HEADER   = 68;  // I32 Nav.HEADER_* (adds once)
+    public static final int CAL_HIGHLIGHT= 69;  // BLOB Nav.highlight
 }

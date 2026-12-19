@@ -16,6 +16,7 @@
 #include "lvjb/lvjb_fonts.h"
 #include "lvjb/lvjb_media.h"
 #include "lvjb/lvjb_forms.h"
+#include "lvjb/lvjb_nav.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -204,7 +205,7 @@ static int op_create(cursor *c)
         return -4;
     }
     lv_obj_t *obj = vt->create(parent);
-    if (!obj || lvjb_registry_put(id, obj) != 0) return -4;
+    if (!obj || lvjb_registry_put_typed(id, obj, type) != 0) return -4;
     lvjb_events_sync(obj, id, mask);
     return 0;
 }
@@ -221,11 +222,18 @@ static int op_update(cursor *c)
     const lvjb_widget_vt *vt = NULL;
     if (obj) {
         /* exact class match: subclasses (slider extends bar) must find
-         * their own vtable, not the base class one */
-        const lv_obj_class_t *cls = lv_obj_get_class(obj);
-        for (uint16_t t = 0; t <= LVJB_WIDGET_BUTTONMATRIX; t++) {
-            const lvjb_widget_vt *cand = lvjb_widget_vtable(t);
-            if (cand && cand->class_p == cls) { vt = cand; break; }
+         * their own vtable, not the base class one.
+         * Registry-recorded type wins for container kinds: TAB_PAGE is
+         * class-wise a plain obj, so class matching alone would route it
+         * to vt_obj and drop its TEXT prop. */
+        uint16_t rec_type = lvjb_registry_type_of(id);
+        if (rec_type != 0xFFFF) vt = lvjb_widget_vtable(rec_type);
+        if (!vt) {
+            const lv_obj_class_t *cls = lv_obj_get_class(obj);
+            for (uint16_t t = 0; t <= LVJB_WIDGET_CALENDAR; t++) {
+                const lvjb_widget_vt *cand = lvjb_widget_vtable(t);
+                if (cand && cand->class_p == cls) { vt = cand; break; }
+            }
         }
     }
     for (uint16_t i = 0; i < n; i++) {
@@ -300,6 +308,7 @@ static void on_registry_remove(lv_obj_t *obj)
     lvjb_fonts_forget(lvjb_registry_id_of(obj));
     lvjb_media_forget(lvjb_registry_id_of(obj));
     lvjb_forms_forget(lvjb_registry_id_of(obj));
+    lvjb_nav_forget(lvjb_registry_id_of(obj));
 }
 
 int lvjb_core_init(void)

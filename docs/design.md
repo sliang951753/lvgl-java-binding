@@ -279,3 +279,11 @@ wire IDs; per-type C vtable; facades stay state-only).
     `char[LV_FONT_MANAGER_NAME_MAX_LEN]` per element — cap binding font
     names at 31 bytes and reject ',' on the Java side, or LVGL silently
     truncates the chain.
+20. **Container-kind dispatch needs the recorded type:** TAB_PAGE/TILE
+    materialize LVGL-internal objects whose class is plain `lv_obj_class`
+    (tab pages) — exact-class vtable matching alone routes them to vt_obj
+    and silently drops widget-specific props. The registry records the
+    binding type at CREATE (`put_typed`); UPDATE dispatch prefers it.
+21. **LVGL 9.6 deprecates lv_list/lv_menu/lv_win** ("build from flex
+    column instead"). Expose them as T2 pure-Java composites, not T1
+    wraps — no wire/C surface for deprecated machinery.

@@ -69,6 +69,17 @@ enum lvjb_widget_type {
     LVJB_WIDGET_ROLLER       = 14,
     LVJB_WIDGET_SPINBOX      = 15,
     LVJB_WIDGET_BUTTONMATRIX = 16,
+    /* W2: containers & navigation (append-only).
+     * 17/18 are CONTAINER kinds: CREATE materializes the internal
+     * lv object (tab page / tile) and registers it, so children parent
+     * to it normally. list/menu/win are DEPRECATED in LVGL 9.6 ->
+     * T2 composites in Java instead (see plan-widgets.md W2). */
+    LVJB_WIDGET_TABVIEW      = 21,
+    LVJB_WIDGET_TILEVIEW     = 22,
+    LVJB_WIDGET_MSGBOX       = 25,
+    LVJB_WIDGET_CALENDAR     = 26,
+    LVJB_WIDGET_TAB_PAGE     = 17,  /* parent must be TABVIEW; TEXT = tab name */
+    LVJB_WIDGET_TILE         = 18,  /* parent must be TILEVIEW; TILE_DESC */
 };
 
 /** Binding-level property IDs (u16; mirrors PropId.java). */
@@ -132,6 +143,20 @@ enum lvjb_prop_id {
     LVJB_PROP_BTN_MAP      = 53,  /* STR "\n"=row break, ""=end (buttonmatrix) */
     LVJB_PROP_BTN_CTRL     = 54,  /* BLOB: ver|pad|count u16|u32 ctrl per button */
     LVJB_PROP_ONE_CHECKED  = 55,  /* I32 0/1 (buttonmatrix) */
+    /* W2: navigation props (append-only) */
+    LVJB_PROP_TAB_BAR_POS  = 56,  /* I32 LvDir (tabview) */
+    LVJB_PROP_TAB_BAR_SIZE = 57,  /* I32 px (tabview) */
+    LVJB_PROP_ACTIVE       = 58,  /* I32 index (tabview active tab) */
+    LVJB_PROP_TILE_DESC    = 59,  /* BLOB: col u8 | row u8 | dir u8 | pad u8 */
+    LVJB_PROP_ACTIVE_TILE  = 60,  /* BLOB: col u8 | row u8 (tileview) */
+    LVJB_PROP_MSG_TITLE    = 62,  /* STR (msgbox: adds title) */
+    LVJB_PROP_MSG_BODY     = 63,  /* STR (msgbox: adds text) */
+    LVJB_PROP_MSG_BUTTONS  = 64,  /* STR "\n"-joined footer buttons */
+    LVJB_PROP_MSG_CLOSE    = 65,  /* I32 1: add close button */
+    LVJB_PROP_CAL_TODAY    = 66,  /* BLOB: year u16 | month u8 | day u8 */
+    LVJB_PROP_CAL_SHOWN    = 67,  /* BLOB: year u16 | month u8 | pad u8 */
+    LVJB_PROP_CAL_HEADER   = 68,  /* I32: 0 none, 1 arrow, 2 dropdown */
+    LVJB_PROP_CAL_HIGHLIGHT= 69,  /* BLOB: ver|pad|count u16|dates(y u16,m u8,d u8) */
 };
 
 /** Event mask bits (mirrors EventMask.java). */

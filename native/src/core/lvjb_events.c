@@ -108,6 +108,8 @@ static void trampoline(lv_event_t *e)
                 rec.payload0 = lv_spinbox_get_value(obj);
             else if (lv_obj_has_class(obj, &lv_buttonmatrix_class))
                 rec.payload0 = (int32_t)lv_buttonmatrix_get_selected_button(obj);
+            else if (lv_obj_has_class(obj, &lv_tabview_class))
+                rec.payload0 = (int32_t)lv_tabview_get_tab_active(obj);
             break;
         case LV_EVENT_CHECKED:
         case LV_EVENT_UNCHECKED:

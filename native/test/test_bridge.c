@@ -874,6 +874,133 @@ static void test_form_widgets(void)
     port->deinit();
 }
 
+/* --- W2: navigation widgets ------------------------------------------------------ */
+
+static void test_nav_widgets(void)
+{
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {320, 480, "nav"};
+    CHECK(port->init(&cfg) == 0);
+
+    uint8_t u[1024];
+
+    /* CREATE tabview 140 + two TAB_PAGE children 141/142 */
+    uint8_t b[128] = {0};
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=3;
+    b[16]=LVJB_OP_CREATE; b[17]=140; b[25]=LVJB_WIDGET_TABVIEW;
+    b[31]=LVJB_OP_CREATE; b[32]=141; b[36]=140; b[40]=LVJB_WIDGET_TAB_PAGE;
+    b[46]=LVJB_OP_CREATE; b[47]=142; b[51]=140; b[55]=LVJB_WIDGET_TAB_PAGE;
+    CHECK(lvjb_apply_batch(b, 61) == 0);
+    lv_obj_t *tv = lvjb_registry_get(140);
+    CHECK(tv && lvjb_registry_get(141) && lvjb_registry_get(142));
+    CHECK(lv_tabview_get_tab_count(tv) == 2);
+
+    /* rename tabs via TEXT on the page nodes (typed registry dispatch:
+     * pages are class-wise plain objs, so this exercises type_of routing) */
+    CHECK(lvjb_apply_batch(u, str_update(u, 141, LVJB_PROP_TEXT, "First")) == 0);
+    CHECK(lvjb_apply_batch(u, str_update(u, 142, LVJB_PROP_TEXT, "Second")) == 0);
+    lv_obj_t *bar = lv_tabview_get_tab_bar(tv);
+    lv_obj_t *btn1 = lv_obj_get_child(bar, 1);
+    lv_obj_t *lbl1 = lv_obj_get_child(btn1, 0);
+    CHECK(strcmp(lv_label_get_text(lbl1), "Second") == 0);
+
+    /* ACTIVE=1 + tab bar position/size */
+    uint8_t au[64] = {0};
+    au[0]='L'; au[1]='J'; au[2]='B'; au[3]='1'; au[4]=1; au[6]=1;
+    au[16]=LVJB_OP_UPDATE; au[17]=140; au[21]=3;
+    au[23]=LVJB_PROP_ACTIVE; au[25]=LVJB_VT_I32; au[26]=1;
+    au[30]=LVJB_PROP_TAB_BAR_POS; au[32]=LVJB_VT_I32; au[33]=LV_DIR_TOP;
+    au[37]=LVJB_PROP_TAB_BAR_SIZE; au[39]=LVJB_VT_I32; au[40]=40;
+    CHECK(lvjb_apply_batch(au, 44) == 0);
+    CHECK(lv_tabview_get_tab_active(tv) == 1);
+    CHECK(lv_tabview_get_tab_bar_position(tv) == LV_DIR_TOP);
+
+    /* a LABEL child of page 142 parents to the materialized page */
+    uint8_t lc[64] = {0};
+    lc[0]='L'; lc[1]='J'; lc[2]='B'; lc[3]='1'; lc[4]=1; lc[6]=1;
+    lc[16]=LVJB_OP_CREATE; lc[17]=143; lc[21]=142; lc[25]=LVJB_WIDGET_LABEL;
+    CHECK(lvjb_apply_batch(lc, 31) == 0);
+    CHECK(lv_obj_get_parent(lvjb_registry_get(143)) == lvjb_registry_get(142));
+
+    /* tileview 145 + tiles 146 (0,0) / 147 (1,0) */
+    uint8_t tb[128] = {0};
+    tb[0]='L'; tb[1]='J'; tb[2]='B'; tb[3]='1'; tb[4]=1; tb[6]=3;
+    tb[16]=LVJB_OP_CREATE; tb[17]=145; tb[25]=LVJB_WIDGET_TILEVIEW;
+    tb[31]=LVJB_OP_CREATE; tb[32]=146; tb[36]=145; tb[40]=LVJB_WIDGET_TILE;
+    tb[46]=LVJB_OP_CREATE; tb[47]=147; tb[51]=145; tb[55]=LVJB_WIDGET_TILE;
+    CHECK(lvjb_apply_batch(tb, 61) == 0);
+    lv_obj_t *tlv = lvjb_registry_get(145);
+    CHECK(tlv != NULL);
+    uint8_t td[4] = {1, 0, LV_DIR_HOR, 0};
+    CHECK(lvjb_apply_batch(u, blob_update(u, 147, LVJB_PROP_TILE_DESC, td, 4)) == 0);
+    uint8_t at[2] = {1, 0};
+    CHECK(lvjb_apply_batch(u, blob_update(u, 145, LVJB_PROP_ACTIVE_TILE, at, 2)) == 0);
+    CHECK(lv_tileview_get_tile_active(tlv) == lvjb_registry_get(147));
+
+    /* msgbox 150: title + body + footer buttons + close */
+    uint8_t mb[64] = {0};
+    mb[0]='L'; mb[1]='J'; mb[2]='B'; mb[3]='1'; mb[4]=1; mb[6]=1;
+    mb[16]=LVJB_OP_CREATE; mb[17]=150; mb[25]=LVJB_WIDGET_MSGBOX;
+    CHECK(lvjb_apply_batch(mb, 31) == 0);
+    lv_obj_t *mbox = lvjb_registry_get(150);
+    CHECK(mbox != NULL);
+    CHECK(lvjb_apply_batch(u, str_update(u, 150, LVJB_PROP_MSG_TITLE, "Confirm")) == 0);
+    CHECK(lvjb_apply_batch(u, str_update(u, 150, LVJB_PROP_MSG_BODY, "Proceed?")) == 0);
+    CHECK(lvjb_apply_batch(u, str_update(u, 150, LVJB_PROP_MSG_BUTTONS, "OK\nCancel")) == 0);
+    CHECK(lv_msgbox_get_title(mbox) != NULL);
+    CHECK(lv_msgbox_get_footer(mbox) != NULL);
+    CHECK(lv_obj_get_child_count(lv_msgbox_get_footer(mbox)) == 2);
+    uint8_t mc[64] = {0};
+    mc[0]='L'; mc[1]='J'; mc[2]='B'; mc[3]='1'; mc[4]=1; mc[6]=1;
+    mc[16]=LVJB_OP_UPDATE; mc[17]=150; mc[21]=1;
+    mc[23]=LVJB_PROP_MSG_CLOSE; mc[25]=LVJB_VT_I32; mc[26]=1;
+    CHECK(lvjb_apply_batch(mc, 30) == 0);
+    CHECK(lv_msgbox_get_header(mbox) != NULL);
+
+    /* calendar 155: today + shown + arrow header + highlighted dates */
+    uint8_t cb[64] = {0};
+    cb[0]='L'; cb[1]='J'; cb[2]='B'; cb[3]='1'; cb[4]=1; cb[6]=1;
+    cb[16]=LVJB_OP_CREATE; cb[17]=155; cb[25]=LVJB_WIDGET_CALENDAR;
+    CHECK(lvjb_apply_batch(cb, 31) == 0);
+    lv_obj_t *cal = lvjb_registry_get(155);
+    CHECK(cal != NULL);
+    uint8_t today[4]; uint16_t yr = 2026;
+    memcpy(today, &yr, 2); today[2]=12; today[3]=19;
+    CHECK(lvjb_apply_batch(u, blob_update(u, 155, LVJB_PROP_CAL_TODAY, today, 4)) == 0);
+    const lv_calendar_date_t *got = lv_calendar_get_today_date(cal);
+    CHECK(got && got->year == 2026 && got->month == 12 && got->day == 19);
+    uint8_t shown[4]; memcpy(shown, &yr, 2); shown[2]=1; shown[3]=0;
+    CHECK(lvjb_apply_batch(u, blob_update(u, 155, LVJB_PROP_CAL_SHOWN, shown, 4)) == 0);
+    CHECK(lv_calendar_get_showed_date(cal)->month == 1);
+    uint8_t hd[64] = {0};
+    hd[0]='L'; hd[1]='J'; hd[2]='B'; hd[3]='1'; hd[4]=1; hd[6]=1;
+    hd[16]=LVJB_OP_UPDATE; hd[17]=155; hd[21]=1;
+    hd[23]=LVJB_PROP_CAL_HEADER; hd[25]=LVJB_VT_I32; hd[26]=1; /* arrow */
+    CHECK(lvjb_apply_batch(hd, 30) == 0);
+    /* header added once: re-send same kind is a no-op success */
+    CHECK(lvjb_apply_batch(hd, 30) == 0);
+    uint8_t hl[4 + 2*4];
+    hl[0]=1; hl[1]=0; hl[2]=2; hl[3]=0;
+    uint16_t hy1=2026, hy2=2026;
+    memcpy(hl+4,&hy1,2); hl[6]=12; hl[7]=25;
+    memcpy(hl+8,&hy2,2); hl[10]=12; hl[11]=31;
+    CHECK(lvjb_apply_batch(u, blob_update(u, 155, LVJB_PROP_CAL_HIGHLIGHT, hl, sizeof hl)) == 0);
+    const lv_calendar_date_t *hld = lv_calendar_get_highlighted_dates(cal);
+    CHECK(hld && hld[0].day == 25 && hld[1].day == 31);
+    CHECK(lv_calendar_get_highlighted_dates_num(cal) == 2);
+
+    /* DELETE calendar: heap highlight array freed via registry hook */
+    uint8_t d[32] = {0};
+    d[0]='L'; d[1]='J'; d[2]='B'; d[3]='1'; d[4]=1; d[6]=1;
+    d[16]=LVJB_OP_DELETE; d[17]=155;
+    CHECK(lvjb_apply_batch(d, 21) == 0);
+    CHECK(lvjb_registry_get(155) == NULL);
+
+    lvjb_core_deinit();
+    port->deinit();
+}
+
 int main(int argc, char **argv)
 {
     printf("RUN ring tests\n");
@@ -904,6 +1031,9 @@ int main(int argc, char **argv)
 
     printf("RUN form widgets (W1)\n");
     test_form_widgets();
+
+    printf("RUN navigation widgets (W2)\n");
+    test_nav_widgets();
 
     if (argc > 1) {
         printf("RUN cross-language wire (%s)\n", argv[1]);

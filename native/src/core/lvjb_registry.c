@@ -12,6 +12,7 @@
 typedef struct {
     uint32_t id;      /* 0 = empty slot */
     lv_obj_t *obj;
+    uint16_t type;    /* binding widget type; 0xFFFF = unknown */
 } reg_slot;
 
 static reg_slot *g_slots;
@@ -46,7 +47,7 @@ static int grow(void)
     uint32_t old_cap = g_cap;
     g_slots = ns; g_cap = new_cap; g_count = 0;
     for (uint32_t i = 0; i < old_cap; i++)
-        if (old[i].id) lvjb_registry_put(old[i].id, old[i].obj);
+        if (old[i].id) lvjb_registry_put_typed(old[i].id, old[i].obj, old[i].type);
     free(old);
     return 0;
 }
@@ -68,12 +69,25 @@ void lvjb_registry_deinit(void)
 
 int lvjb_registry_put(uint32_t id, lv_obj_t *obj)
 {
+    return lvjb_registry_put_typed(id, obj, 0xFFFF);
+}
+
+int lvjb_registry_put_typed(uint32_t id, lv_obj_t *obj, uint16_t type)
+{
     if (id == 0 || !obj) return -1;
     if ((g_count + 1) * 10 >= g_cap * 7) { if (grow() != 0) return -1; }
     reg_slot *s = find_slot(id);
     if (s->id == 0) g_count++;
     s->id = id; s->obj = obj;
+    s->type = type;
     return 0;
+}
+
+uint16_t lvjb_registry_type_of(uint32_t id)
+{
+    if (!g_slots || id == 0) return 0xFFFF;
+    reg_slot *s = find_slot(id);
+    return s->id == id ? s->type : 0xFFFF;
 }
 
 lv_obj_t *lvjb_registry_get(uint32_t id)
@@ -94,13 +108,13 @@ static uint32_t tombstone(uint32_t id)
     reg_slot *s = find_slot(id);
     if (s->id != id) return 0;
     uint32_t hole = (uint32_t)(s - g_slots);
-    s->id = 0; s->obj = NULL; g_count--;
+    s->id = 0; s->obj = NULL; s->type = 0xFFFF; g_count--;
     /* rehash the probe cluster after the hole */
     uint32_t j = (hole + 1) & (g_cap - 1);
     while (g_slots[j].id) {
         reg_slot tmp = g_slots[j];
-        g_slots[j].id = 0; g_slots[j].obj = NULL; g_count--;
-        lvjb_registry_put(tmp.id, tmp.obj);
+        g_slots[j].id = 0; g_slots[j].obj = NULL; g_slots[j].type = 0xFFFF; g_count--;
+        lvjb_registry_put_typed(tmp.id, tmp.obj, tmp.type);
         j = (j + 1) & (g_cap - 1);
     }
     return hole;

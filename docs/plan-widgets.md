@@ -52,17 +52,27 @@ payloads extended to dropdown/roller/spinbox/buttonmatrix selections.
 C test group + FormsTest (6) + FormExample. Java 58/58, ctest 2/2,
 examples 11/11.
 
-## W2 — containers & navigation (T1)
+## W2 — containers & navigation
 
-tabview, tileview, list, menu, win, msgbox, calendar (+ header arrow/
-dropdown variants as creation flags).
+**9.6 deprecation finding:** `lv_list`, `lv_menu`, `lv_win` are marked
+deprecated upstream ("build from flex column instead"). Per the extension
+design (default to T2), these become PURE-JAVA composites — no wire/C
+change: `Lists`/`Windows`/`Menus` facade helpers compose OBJ+LABEL+BUTTON
+with flex. T1 here: tabview, tileview, msgbox, calendar (+headers).
 
-- Props: tabview TAB_POS/ACTIVE_TAB; tileview TILE blob; list TEXT/BUTTON
-  items via item-index props; menu page/column descriptors (BLOB);
-  win TITLE; msgbox TITLE/BODY/BUTTONS (STR); calendar TODAY/SHOWN date
-  blobs + header mode.
-- Example: `NavigationExample` (tabview with list + calendar pages,
-  msgbox opened by button click). Commit W2.
+Container-kind widget types: TAB_PAGE(17)/TILE(18) — CREATE materializes
+the internal lv object (add_tab/add_tile) and registers it under the Java
+node id, so children parent to it normally. Ids 19/20/23/24 stay RESERVED
+(append-only rule: never reuse).
+
+Shipped: TABVIEW(21)/TILEVIEW(22)/MSGBOX(25)/CALENDAR(26) + container
+kinds TAB_PAGE(17)/TILE(18); props 56..69. Registry now records the
+binding widget type (put_typed/type_of) — container kinds are class-wise
+plain objs and class-only dispatch misrouted their TEXT prop. BUTTON got
+a TEXT convenience (sets/creates first label child). T2 `Composites`
+(list/window/menu) pure Java. Calendar highlight arrays heap-owned;
+header added once per node. C nav test group + NavTest (7) +
+NavigationExample. Java 65/65, ctest 2/2, examples 12/12.
 
 ## W3 — data display (T1)
 

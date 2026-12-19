@@ -52,6 +52,14 @@
 #define LV_USE_SPINBOX      1
 #define LV_USE_BUTTONMATRIX 1
 
+/* W2: containers & navigation */
+#define LV_USE_TABVIEW  1
+#define LV_USE_TILEVIEW 1
+#define LV_USE_MSGBOX   1
+#define LV_USE_CALENDAR 1
+#define LV_USE_CALENDAR_HEADER_ARROW 1
+#define LV_USE_CALENDAR_HEADER_DROPDOWN 1
+
 /* W0: file assets (image src) + PNG decode. Platform fs = POSIX;
  * Java passes paths as "A:/abs/path" (letter fixed here, engine-side). */
 #define LV_USE_FS_POSIX 1
