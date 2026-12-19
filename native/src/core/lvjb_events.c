@@ -28,6 +28,8 @@ static const struct { uint32_t bit; lv_event_code_t code; } g_map[] = {
     { 1u << 7, LV_EVENT_DEFOCUSED },
     { 1u << 8, LV_EVENT_CHECKED },
     { 1u << 9, LV_EVENT_UNCHECKED },
+    { 1u << 10, LV_EVENT_READY },
+    { 1u << 11, LV_EVENT_CANCEL },
 };
 #define MAP_LEN (sizeof(g_map) / sizeof(g_map[0]))
 
@@ -98,6 +100,14 @@ static void trampoline(lv_event_t *e)
                 rec.payload0 = lv_arc_get_value(obj);
             else if (lv_obj_has_class(obj, &lv_bar_class))
                 rec.payload0 = lv_bar_get_value(obj);
+            else if (lv_obj_has_class(obj, &lv_dropdown_class))
+                rec.payload0 = (int32_t)lv_dropdown_get_selected(obj);
+            else if (lv_obj_has_class(obj, &lv_roller_class))
+                rec.payload0 = (int32_t)lv_roller_get_selected(obj);
+            else if (lv_obj_has_class(obj, &lv_spinbox_class))
+                rec.payload0 = lv_spinbox_get_value(obj);
+            else if (lv_obj_has_class(obj, &lv_buttonmatrix_class))
+                rec.payload0 = (int32_t)lv_buttonmatrix_get_selected_button(obj);
             break;
         case LV_EVENT_CHECKED:
         case LV_EVENT_UNCHECKED:

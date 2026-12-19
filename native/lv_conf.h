@@ -44,6 +44,14 @@
 #define LV_USE_IMAGE    1
 #define LV_USE_LINE     1
 
+/* W1: form widgets */
+#define LV_USE_DROPDOWN     1
+#define LV_USE_TEXTAREA     1
+#define LV_USE_KEYBOARD     1
+#define LV_USE_ROLLER       1
+#define LV_USE_SPINBOX      1
+#define LV_USE_BUTTONMATRIX 1
+
 /* W0: file assets (image src) + PNG decode. Platform fs = POSIX;
  * Java passes paths as "A:/abs/path" (letter fixed here, engine-side). */
 #define LV_USE_FS_POSIX 1

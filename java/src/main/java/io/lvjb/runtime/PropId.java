@@ -51,4 +51,21 @@ public final class PropId {
     public static final int IMG_ZOOM     = 37;  // I32 256 = 100%
     public static final int IMG_PIVOT    = 38;  // BLOB Media.pivot
     public static final int LINE_POINTS  = 39;  // BLOB Media.linePoints
+    // --- W1: form widgets (append-only) ---
+    public static final int OPTIONS      = 40;  // STR "\n"-joined (dropdown/roller)
+    public static final int SELECTED     = 41;  // I32 option/button index
+    public static final int ONE_LINE     = 42;  // I32 0/1 (textarea)
+    public static final int PASSWORD     = 43;  // I32 0/1 (textarea)
+    public static final int PLACEHOLDER  = 44;  // STR (textarea)
+    public static final int MAX_LENGTH   = 45;  // I32 (textarea)
+    public static final int ACCEPTED_CHARS = 46;// STR (textarea)
+    public static final int KB_TEXTAREA  = 47;  // I32 node id of textarea (keyboard)
+    public static final int KB_MODE      = 48;  // I32 LvKeyboardMode
+    public static final int ROLLER_MODE  = 49;  // I32 LvRollerMode (sticky; applies with OPTIONS)
+    public static final int VISIBLE_ROWS = 50;  // I32 (roller)
+    public static final int DIGIT_FORMAT = 51;  // BLOB Forms.digitFormat (spinbox)
+    public static final int STEP         = 52;  // I32 (spinbox)
+    public static final int BTN_MAP      = 53;  // STR Forms.btnMap (buttonmatrix)
+    public static final int BTN_CTRL     = 54;  // BLOB Forms.btnCtrl
+    public static final int ONE_CHECKED  = 55;  // I32 0/1 (buttonmatrix)
 }

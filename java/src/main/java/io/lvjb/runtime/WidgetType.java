@@ -15,7 +15,14 @@ public enum WidgetType {
     CHECKBOX(7),
     IMAGE(8),
     LINE(9),
-    VECTOR(10);
+    VECTOR(10),
+    // W1: form widgets (append-only)
+    DROPDOWN(11),
+    TEXTAREA(12),
+    KEYBOARD(13),
+    ROLLER(14),
+    SPINBOX(15),
+    BUTTONMATRIX(16);
 
     public final int wire;
 

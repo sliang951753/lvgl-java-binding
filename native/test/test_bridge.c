@@ -737,6 +737,143 @@ static void test_fonts_ttf(void)
     port->deinit();
 }
 
+/* --- W1: form widgets ---------------------------------------------------------- */
+
+static void test_form_widgets(void)
+{
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {320, 480, "forms"};
+    CHECK(port->init(&cfg) == 0);
+
+    /* CREATE: dropdown 130, textarea 131, keyboard 132, roller 133,
+     * spinbox 134, buttonmatrix 135 (6 * 15B ops after 16B header) */
+    uint8_t b[128] = {0};
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=6;
+    for (int i = 0; i < 6; i++) {
+        uint8_t *op = b + 16 + 15 * i;
+        op[0] = LVJB_OP_CREATE;
+        op[1] = (uint8_t)(130 + i);
+        op[9] = (uint8_t)(LVJB_WIDGET_DROPDOWN + i);
+    }
+    CHECK(lvjb_apply_batch(b, 16 + 90) == 0);
+    lv_obj_t *dd = lvjb_registry_get(130), *ta = lvjb_registry_get(131),
+             *kb = lvjb_registry_get(132), *ro = lvjb_registry_get(133),
+             *sp = lvjb_registry_get(134), *bm = lvjb_registry_get(135);
+    CHECK(dd && ta && kb && ro && sp && bm);
+
+    uint8_t u[1024];
+
+    /* dropdown: options + selected */
+    CHECK(lvjb_apply_batch(u, str_update(u, 130, LVJB_PROP_OPTIONS, "red\ngreen\nblue")) == 0);
+    CHECK(lv_dropdown_get_option_count(dd) == 3);
+    uint8_t sel[64] = {0};
+    sel[0]='L'; sel[1]='J'; sel[2]='B'; sel[3]='1'; sel[4]=1; sel[6]=1;
+    sel[16]=LVJB_OP_UPDATE; sel[17]=130; sel[21]=1;
+    sel[23]=LVJB_PROP_SELECTED; sel[25]=LVJB_VT_I32; sel[26]=2;
+    CHECK(lvjb_apply_batch(sel, 30) == 0);
+    CHECK(lv_dropdown_get_selected(dd) == 2);
+
+    /* textarea: one-line + placeholder + max length */
+    uint8_t tu[64] = {0};
+    tu[0]='L'; tu[1]='J'; tu[2]='B'; tu[3]='1'; tu[4]=1; tu[6]=1;
+    tu[16]=LVJB_OP_UPDATE; tu[17]=131; tu[21]=2;
+    tu[23]=LVJB_PROP_ONE_LINE; tu[25]=LVJB_VT_I32; tu[26]=1;
+    tu[30]=LVJB_PROP_MAX_LENGTH; tu[32]=LVJB_VT_I32; tu[33]=32;
+    CHECK(lvjb_apply_batch(tu, 37) == 0);
+    CHECK(lv_textarea_get_one_line(ta));
+    CHECK(lv_textarea_get_max_length(ta) == 32);
+    CHECK(lvjb_apply_batch(u, str_update(u, 131, LVJB_PROP_PLACEHOLDER, "type here")) == 0);
+    CHECK(strcmp(lv_textarea_get_placeholder_text(ta), "type here") == 0);
+
+    /* keyboard: bind to textarea by NODE ID + mode */
+    uint8_t ku[64] = {0};
+    ku[0]='L'; ku[1]='J'; ku[2]='B'; ku[3]='1'; ku[4]=1; ku[6]=1;
+    ku[16]=LVJB_OP_UPDATE; ku[17]=132; ku[21]=2;
+    ku[23]=LVJB_PROP_KB_TEXTAREA; ku[25]=LVJB_VT_I32; ku[26]=131;
+    ku[30]=LVJB_PROP_KB_MODE; ku[32]=LVJB_VT_I32; ku[33]=LV_KEYBOARD_MODE_NUMBER;
+    CHECK(lvjb_apply_batch(ku, 37) == 0);
+    CHECK(lv_keyboard_get_textarea(kb) == ta);
+    CHECK(lv_keyboard_get_mode(kb) == LV_KEYBOARD_MODE_NUMBER);
+
+    /* roller: sticky INFINITE mode + options + selected + rows */
+    uint8_t ru[64] = {0};
+    ru[0]='L'; ru[1]='J'; ru[2]='B'; ru[3]='1'; ru[4]=1; ru[6]=1;
+    ru[16]=LVJB_OP_UPDATE; ru[17]=133; ru[21]=2;
+    ru[23]=LVJB_PROP_ROLLER_MODE; ru[25]=LVJB_VT_I32; ru[26]=LV_ROLLER_MODE_INFINITE;
+    ru[30]=LVJB_PROP_VISIBLE_ROWS; ru[32]=LVJB_VT_I32; ru[33]=3;
+    CHECK(lvjb_apply_batch(ru, 37) == 0);
+    CHECK(lvjb_apply_batch(u, str_update(u, 133, LVJB_PROP_OPTIONS, "1\n2\n3\n4\n5")) == 0);
+    CHECK(lv_roller_get_option_count(ro) >= 5);
+    uint8_t rs[64] = {0};
+    rs[0]='L'; rs[1]='J'; rs[2]='B'; rs[3]='1'; rs[4]=1; rs[6]=1;
+    rs[16]=LVJB_OP_UPDATE; rs[17]=133; rs[21]=1;
+    rs[23]=LVJB_PROP_SELECTED; rs[25]=LVJB_VT_I32; rs[26]=1;
+    CHECK(lvjb_apply_batch(rs, 30) == 0);
+    CHECK(lv_roller_get_selected(ro) == 1);
+
+    /* spinbox: digit format + range + value + step */
+    uint8_t df[2] = {5, 2};
+    CHECK(lvjb_apply_batch(u, blob_update(u, 134, LVJB_PROP_DIGIT_FORMAT, df, 2)) == 0);
+    uint8_t su[64] = {0};
+    su[0]='L'; su[1]='J'; su[2]='B'; su[3]='1'; su[4]=1; su[6]=1;
+    su[16]=LVJB_OP_UPDATE; su[17]=134; su[21]=3;
+    su[23]=LVJB_PROP_MIN_VALUE; su[25]=LVJB_VT_I32; su[26]=0;
+    su[30]=LVJB_PROP_MAX_VALUE; su[32]=LVJB_VT_I32; su[33]=0xE8; su[34]=0x03; /* 1000 */
+    su[37]=LVJB_PROP_VALUE; su[39]=LVJB_VT_I32; su[40]=0x7B; /* 123 */
+    CHECK(lvjb_apply_batch(su, 44) == 0);
+    CHECK(lv_spinbox_get_value(sp) == 123);
+    CHECK(lv_spinbox_get_max_value(sp) == 1000);
+
+    /* buttonmatrix: map with row break + ctrl + one_checked */
+    CHECK(lvjb_apply_batch(u, str_update(u, 135, LVJB_PROP_BTN_MAP, "A\nB\n\nC")) == 0);
+    CHECK(strcmp(lv_buttonmatrix_get_button_text(bm, 0), "A") == 0);
+    CHECK(strcmp(lv_buttonmatrix_get_button_text(bm, 2), "C") == 0);
+    uint8_t ctrl[4 + 3*4];
+    ctrl[0]=1; ctrl[1]=0; ctrl[2]=3; ctrl[3]=0;
+    uint32_t ctrls[3] = {LV_BUTTONMATRIX_CTRL_WIDTH_1,
+                         LV_BUTTONMATRIX_CTRL_CHECKABLE | LV_BUTTONMATRIX_CTRL_CHECKED,
+                         LV_BUTTONMATRIX_CTRL_WIDTH_2};
+    memcpy(ctrl+4, ctrls, 12);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 135, LVJB_PROP_BTN_CTRL, ctrl, sizeof ctrl)) == 0);
+    uint8_t oc[64] = {0};
+    oc[0]='L'; oc[1]='J'; oc[2]='B'; oc[3]='1'; oc[4]=1; oc[6]=1;
+    oc[16]=LVJB_OP_UPDATE; oc[17]=135; oc[21]=1;
+    oc[23]=LVJB_PROP_ONE_CHECKED; oc[25]=LVJB_VT_I32; oc[26]=1;
+    CHECK(lvjb_apply_batch(oc, 30) == 0);
+
+    /* READY/CANCEL subscription on dropdown (W1 event bits) */
+    uint8_t em[64] = {0};
+    em[0]='L'; em[1]='J'; em[2]='B'; em[3]='1'; em[4]=1; em[6]=1;
+    em[16]=LVJB_OP_UPDATE; em[17]=130; em[21]=1;
+    em[23]=LVJB_PROP_EVENT_MASK; em[25]=LVJB_VT_I32;
+    uint32_t mask = LVJB_EV_READY | LVJB_EV_CANCEL | LVJB_EV_VALUE_CHANGED;
+    memcpy(em+26, &mask, 4);
+    CHECK(lvjb_apply_batch(em, 30) == 0);
+    CHECK(lvjb_events_mask_of(dd) == mask);
+    /* open + select via LVGL API -> VALUE_CHANGED with selected payload.
+     * lv_dropdown_open itself emits VALUE_CHANGED, so drain first. */
+    lv_dropdown_open(dd);
+    uint8_t ev[LVJB_EVENT_SIZE];
+    while (lvjb_bridge_poll_events(ev, 1) > 0) {}
+    lv_obj_send_event(dd, LV_EVENT_VALUE_CHANGED, NULL);
+    CHECK(lvjb_bridge_poll_events(ev, 1) == 1);
+    /* wire record layout: type u16 | code u16 | node_id u32 | seq u32 |
+     * payload0 i32 @12 | payload1 i32 @16 | timestamp u64 @20 */
+    CHECK((ev[2] | ev[3] << 8) == LV_EVENT_VALUE_CHANGED);
+    CHECK((ev[12] | ev[13] << 8 | ev[14] << 16 | (uint32_t)ev[15] << 24) == 2);
+
+    /* DELETE buttonmatrix: heap map freed via registry hook */
+    uint8_t d[32] = {0};
+    d[0]='L'; d[1]='J'; d[2]='B'; d[3]='1'; d[4]=1; d[6]=1;
+    d[16]=LVJB_OP_DELETE; d[17]=135;
+    CHECK(lvjb_apply_batch(d, 21) == 0);
+    CHECK(lvjb_registry_get(135) == NULL);
+
+    lvjb_core_deinit();
+    port->deinit();
+}
+
 int main(int argc, char **argv)
 {
     printf("RUN ring tests\n");
@@ -764,6 +901,9 @@ int main(int argc, char **argv)
 
     printf("RUN image + line (W0)\n");
     test_image_line();
+
+    printf("RUN form widgets (W1)\n");
+    test_form_widgets();
 
     if (argc > 1) {
         printf("RUN cross-language wire (%s)\n", argv[1]);

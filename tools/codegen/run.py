@@ -41,6 +41,9 @@ ENUM_ALLOWLIST = {
     "lv_grid_align_t": ("LvGridAlign", "layouts/lv_grid.h"),
     "lv_text_align_t": ("LvTextAlign", "font/lv_text.h"),
     "lv_grad_dir_t": ("LvGradDir", "core/lv_style.h"),
+    "lv_roller_mode_t": ("LvRollerMode", "widgets/lv_roller.h"),
+    "lv_keyboard_mode_t": ("LvKeyboardMode", "widgets/lv_keyboard.h"),
+    "lv_buttonmatrix_ctrl_t": ("LvButtonmatrixCtrl", "widgets/lv_buttonmatrix.h"),
 }
 
 COMMENT_RE = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
@@ -60,6 +63,9 @@ def strip_comments(text: str) -> str:
 def eval_expr(expr: str, known: dict) -> int:
     """Evaluate a C constant expression restricted to ints, names, <<, |, &, +, -, parens."""
     expr = expr.strip().rstrip(",").strip()
+    # tolerate bit-field syntax in enums (lv_obj_flag_t style: NAME = 1 << 3,)
+    # and stray leading '=' from adjacent-field captures
+    expr = expr.lstrip("=").strip()
     # replace known names (longest first), strip U/L suffixes
     for name in sorted(known, key=len, reverse=True):
         expr = re.sub(r"\b" + name + r"\b", str(known[name]), expr)
@@ -151,6 +157,7 @@ PREFIX_OVERRIDES = {
     "LvVectorGradientStyle": "LV_VECTOR_GRADIENT_STYLE_",
     "LvVectorFill": "LV_VECTOR_FILL_",
     "LvVectorBlend": "LV_VECTOR_BLEND_",
+    "LvButtonmatrixCtrl": "LV_BUTTONMATRIX_",   # keep CTRL_ prefix in Java names
 }
 
 

@@ -9,6 +9,7 @@
 #include "lvjb/lvjb_vector.h"
 #include "lvjb/lvjb_media.h"
 #include "lvjb/lvjb_registry.h"
+#include "lvjb/lvjb_forms.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -205,6 +206,140 @@ static lv_obj_t *vector_create(lv_obj_t *parent)
 /* class_p = lv_obj_class: identified as plain obj; DRAW_MAIN hook does replay */
 static const lvjb_widget_vt vt_vector = { &lv_obj_class, vector_create, NULL };
 
+/* --- W1 form widgets -------------------------------------------------------- */
+
+static lv_obj_t *dropdown_create(lv_obj_t *parent) { return lv_dropdown_create(parent); }
+
+static bool dropdown_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
+{
+    switch (p) {
+        case LVJB_PROP_OPTIONS:
+        case LVJB_PROP_TEXT: {
+            if (v->type != LVJB_VT_STR) return false;
+            char *s = dup_str(v);
+            if (!s) return true;
+            if (p == LVJB_PROP_OPTIONS) lv_dropdown_set_options(o, s);
+            else lv_dropdown_set_text(o, s);
+            free(s);
+            return true;
+        }
+        case LVJB_PROP_SELECTED: lv_dropdown_set_selected(o, (uint32_t)v->i32); return true;
+        default: return false;
+    }
+}
+static const lvjb_widget_vt vt_dropdown = { &lv_dropdown_class, dropdown_create, dropdown_set };
+
+static lv_obj_t *textarea_create(lv_obj_t *parent) { return lv_textarea_create(parent); }
+
+static bool textarea_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
+{
+    switch (p) {
+        case LVJB_PROP_TEXT:
+        case LVJB_PROP_PLACEHOLDER:
+        case LVJB_PROP_ACCEPTED_CHARS: {
+            if (v->type != LVJB_VT_STR) return false;
+            char *s = dup_str(v);
+            if (!s) return true;
+            if (p == LVJB_PROP_TEXT) lv_textarea_set_text(o, s);
+            else if (p == LVJB_PROP_PLACEHOLDER) lv_textarea_set_placeholder_text(o, s);
+            else lv_textarea_set_accepted_chars(o, s);
+            free(s);
+            return true;
+        }
+        case LVJB_PROP_ONE_LINE:   lv_textarea_set_one_line(o, v->i32 != 0); return true;
+        case LVJB_PROP_PASSWORD:   lv_textarea_set_password_mode(o, v->i32 != 0); return true;
+        case LVJB_PROP_MAX_LENGTH: lv_textarea_set_max_length(o, (uint32_t)v->i32); return true;
+        default: return false;
+    }
+}
+static const lvjb_widget_vt vt_textarea = { &lv_textarea_class, textarea_create, textarea_set };
+
+static lv_obj_t *keyboard_create(lv_obj_t *parent) { return lv_keyboard_create(parent); }
+
+static bool keyboard_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
+{
+    switch (p) {
+        case LVJB_PROP_KB_TEXTAREA: {
+            /* node-id indirection: Java never sees lv_obj pointers */
+            lv_obj_t *ta = lvjb_registry_get((uint32_t)v->i32);
+            if (!ta || !lv_obj_has_class(ta, &lv_textarea_class)) return false;
+            lv_keyboard_set_textarea(o, ta);
+            return true;
+        }
+        case LVJB_PROP_KB_MODE: lv_keyboard_set_mode(o, (lv_keyboard_mode_t)v->i32); return true;
+        default: return false;
+    }
+}
+static const lvjb_widget_vt vt_keyboard = { &lv_keyboard_class, keyboard_create, keyboard_set };
+
+static lv_obj_t *roller_create(lv_obj_t *parent) { return lv_roller_create(parent); }
+
+static bool roller_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
+{
+    switch (p) {
+        case LVJB_PROP_ROLLER_MODE:
+            return lvjb_forms_roller_mode_set(lvjb_registry_id_of(o),
+                                              (lv_roller_mode_t)v->i32);
+        case LVJB_PROP_OPTIONS: {
+            if (v->type != LVJB_VT_STR) return false;
+            char *s = dup_str(v);
+            if (!s) return true;
+            lv_roller_set_options(o, s,
+                lvjb_forms_roller_mode_of(lvjb_registry_id_of(o)));
+            free(s);
+            return true;
+        }
+        case LVJB_PROP_SELECTED:
+            lv_roller_set_selected(o, (uint32_t)v->i32, LV_ANIM_OFF);
+            return true;
+        case LVJB_PROP_VISIBLE_ROWS:
+            lv_roller_set_visible_row_count(o, (uint32_t)v->i32);
+            return true;
+        default: return false;
+    }
+}
+static const lvjb_widget_vt vt_roller = { &lv_roller_class, roller_create, roller_set };
+
+static lv_obj_t *spinbox_create(lv_obj_t *parent) { return lv_spinbox_create(parent); }
+
+static bool spinbox_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
+{
+    switch (p) {
+        case LVJB_PROP_VALUE: lv_spinbox_set_value(o, v->i32); return true;
+        case LVJB_PROP_MIN_VALUE: lv_spinbox_set_min_value(o, v->i32); return true;
+        case LVJB_PROP_MAX_VALUE: lv_spinbox_set_max_value(o, v->i32); return true;
+        case LVJB_PROP_STEP: lv_spinbox_set_step(o, (uint32_t)v->i32); return true;
+        case LVJB_PROP_DIGIT_FORMAT:
+            if (v->type != LVJB_VT_BLOB || v->blob_len != 2) return false;
+            lv_spinbox_set_digit_format(o, v->blob[0], v->blob[1]);
+            return true;
+        default: return false;
+    }
+}
+static const lvjb_widget_vt vt_spinbox = { &lv_spinbox_class, spinbox_create, spinbox_set };
+
+static lv_obj_t *btnm_create(lv_obj_t *parent) { return lv_buttonmatrix_create(parent); }
+
+static bool btnm_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
+{
+    switch (p) {
+        case LVJB_PROP_BTN_MAP:
+            return v->type == LVJB_VT_STR &&
+                   lvjb_forms_btn_map(o, lvjb_registry_id_of(o), v->str, v->str_len);
+        case LVJB_PROP_BTN_CTRL:
+            return v->type == LVJB_VT_BLOB &&
+                   lvjb_forms_btn_ctrl(o, v->blob, v->blob_len);
+        case LVJB_PROP_SELECTED:
+            lv_buttonmatrix_set_selected_button(o, (uint32_t)v->i32);
+            return true;
+        case LVJB_PROP_ONE_CHECKED:
+            lv_buttonmatrix_set_one_checked(o, v->i32 != 0);
+            return true;
+        default: return false;
+    }
+}
+static const lvjb_widget_vt vt_btnm = { &lv_buttonmatrix_class, btnm_create, btnm_set };
+
 /* --- registry table (indexed by wire type) --------------------------------- */
 
 static const lvjb_widget_vt *g_vtables[] = {
@@ -219,6 +354,12 @@ static const lvjb_widget_vt *g_vtables[] = {
     [LVJB_WIDGET_IMAGE]    = &vt_image,
     [LVJB_WIDGET_LINE]     = &vt_line,
     [LVJB_WIDGET_VECTOR]   = &vt_vector,
+    [LVJB_WIDGET_DROPDOWN]     = &vt_dropdown,
+    [LVJB_WIDGET_TEXTAREA]     = &vt_textarea,
+    [LVJB_WIDGET_KEYBOARD]     = &vt_keyboard,
+    [LVJB_WIDGET_ROLLER]       = &vt_roller,
+    [LVJB_WIDGET_SPINBOX]      = &vt_spinbox,
+    [LVJB_WIDGET_BUTTONMATRIX] = &vt_btnm,
 };
 
 const lvjb_widget_vt *lvjb_widget_vtable(uint16_t widget_type)

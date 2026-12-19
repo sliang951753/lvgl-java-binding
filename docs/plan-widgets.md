@@ -31,7 +31,7 @@ registry-hook freed). `LV_USE_FS_POSIX` letter 'A' + `LV_USE_LODEPNG`.
 `Media.java` helpers; C test decodes a real PNG (src_width>0), asserts
 rotation/scale/pivot getters, point replace + delete; `ImageLineExample`.
 
-## W1 — form basics (T1, highest user value)
+## W1 — form basics (DONE)
 
 dropdown (worked example in extension doc), textarea, keyboard,
 roller, spinbox, buttonmatrix.
@@ -43,8 +43,14 @@ roller, spinbox, buttonmatrix.
 - Events: dropdown READY/CANCEL, textarea READY, keyboard READY/CANCEL,
   buttonmatrix VALUE_CHANGED (button index payload).
 - lv_conf: LV_USE_DROPDOWN/TEXTAREA/KEYBOARD/ROLLER/SPINBOX/BUTTONMATRIX.
-- Example: `FormExample` (dropdown + textarea + keyboard + roller +
-  spinbox + buttonmatrix on one screen, real event round-trip). Commit W1.
+Shipped: widget ids 11..16, props 40..55, READY/CANCEL event bits 10/11.
+Keyboard binds textarea BY NODE ID (KB_TEXTAREA). Roller mode sticky per
+node (lvjb_forms.c). Buttonmatrix map heap-owned (LVGL keeps the pointer);
+ctrl map copied by LVGL. Codegen: LvRollerMode/LvKeyboardMode/
+LvButtonmatrixCtrl (+ eval_expr tolerates stray '='). VALUE_CHANGED
+payloads extended to dropdown/roller/spinbox/buttonmatrix selections.
+C test group + FormsTest (6) + FormExample. Java 58/58, ctest 2/2,
+examples 11/11.
 
 ## W2 — containers & navigation (T1)
 

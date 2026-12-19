@@ -62,6 +62,13 @@ enum lvjb_widget_type {
     LVJB_WIDGET_IMAGE    = 8,
     LVJB_WIDGET_LINE     = 9,
     LVJB_WIDGET_VECTOR   = 10,
+    /* W1: form widgets (append-only) */
+    LVJB_WIDGET_DROPDOWN     = 11,
+    LVJB_WIDGET_TEXTAREA     = 12,
+    LVJB_WIDGET_KEYBOARD     = 13,
+    LVJB_WIDGET_ROLLER       = 14,
+    LVJB_WIDGET_SPINBOX      = 15,
+    LVJB_WIDGET_BUTTONMATRIX = 16,
 };
 
 /** Binding-level property IDs (u16; mirrors PropId.java). */
@@ -108,6 +115,23 @@ enum lvjb_prop_id {
     LVJB_PROP_IMG_ZOOM     = 37,  /* I32: 256 = 100% (LVGL scale) */
     LVJB_PROP_IMG_PIVOT    = 38,  /* BLOB: x i32 | y i32 */
     LVJB_PROP_LINE_POINTS  = 39,  /* BLOB: ver u8|pad u8|count u16|f32 x,y pairs */
+    /* W1: form widget props (append-only) */
+    LVJB_PROP_OPTIONS      = 40,  /* STR "\n"-joined (dropdown/roller) */
+    LVJB_PROP_SELECTED     = 41,  /* I32 option/button index */
+    LVJB_PROP_ONE_LINE     = 42,  /* I32 0/1 (textarea) */
+    LVJB_PROP_PASSWORD     = 43,  /* I32 0/1 (textarea) */
+    LVJB_PROP_PLACEHOLDER  = 44,  /* STR (textarea) */
+    LVJB_PROP_MAX_LENGTH   = 45,  /* I32 (textarea) */
+    LVJB_PROP_ACCEPTED_CHARS = 46,/* STR (textarea) */
+    LVJB_PROP_KB_TEXTAREA  = 47,  /* I32 node id of textarea (keyboard) */
+    LVJB_PROP_KB_MODE      = 48,  /* I32 LvKeyboardMode */
+    LVJB_PROP_ROLLER_MODE  = 49,  /* I32 LvRollerMode (applies with OPTIONS) */
+    LVJB_PROP_VISIBLE_ROWS = 50,  /* I32 (roller) */
+    LVJB_PROP_DIGIT_FORMAT = 51,  /* BLOB: digits u8 | sep_pos u8 (spinbox) */
+    LVJB_PROP_STEP         = 52,  /* I32 (spinbox) */
+    LVJB_PROP_BTN_MAP      = 53,  /* STR "\n"=row break, ""=end (buttonmatrix) */
+    LVJB_PROP_BTN_CTRL     = 54,  /* BLOB: ver|pad|count u16|u32 ctrl per button */
+    LVJB_PROP_ONE_CHECKED  = 55,  /* I32 0/1 (buttonmatrix) */
 };
 
 /** Event mask bits (mirrors EventMask.java). */
@@ -122,6 +146,9 @@ enum lvjb_event_bit {
     LVJB_EV_DEFOCUSED     = 1u << 7,
     LVJB_EV_CHECKED       = 1u << 8,
     LVJB_EV_UNCHECKED     = 1u << 9,
+    /* W1 (append-only) */
+    LVJB_EV_READY         = 1u << 10,
+    LVJB_EV_CANCEL        = 1u << 11,
 };
 
 /** Root parent id (screen). */

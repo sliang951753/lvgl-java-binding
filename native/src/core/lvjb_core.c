@@ -15,6 +15,7 @@
 #include "lvjb/lvjb_style.h"
 #include "lvjb/lvjb_fonts.h"
 #include "lvjb/lvjb_media.h"
+#include "lvjb/lvjb_forms.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -222,7 +223,7 @@ static int op_update(cursor *c)
         /* exact class match: subclasses (slider extends bar) must find
          * their own vtable, not the base class one */
         const lv_obj_class_t *cls = lv_obj_get_class(obj);
-        for (uint16_t t = 0; t <= LVJB_WIDGET_VECTOR; t++) {
+        for (uint16_t t = 0; t <= LVJB_WIDGET_BUTTONMATRIX; t++) {
             const lvjb_widget_vt *cand = lvjb_widget_vtable(t);
             if (cand && cand->class_p == cls) { vt = cand; break; }
         }
@@ -298,6 +299,7 @@ static void on_registry_remove(lv_obj_t *obj)
     lvjb_layout_forget(lvjb_registry_id_of(obj));
     lvjb_fonts_forget(lvjb_registry_id_of(obj));
     lvjb_media_forget(lvjb_registry_id_of(obj));
+    lvjb_forms_forget(lvjb_registry_id_of(obj));
 }
 
 int lvjb_core_init(void)
