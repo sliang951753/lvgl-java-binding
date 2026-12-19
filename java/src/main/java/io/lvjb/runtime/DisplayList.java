@@ -96,6 +96,99 @@ public final class DisplayList {
             if (!inPath) throw new IllegalStateException("no open path");
         }
 
+        // ---- D1: LVGL-native draw family (ops 16+) --------------------------
+        // Independent of path state: these dispatch to LVGL's own rasterizers
+        // (lv_draw_rect/arc/line/label/image). Object-local coordinates; the
+        // vector transform() does NOT apply to them.
+
+        public static final int CMD_RECT = 16, CMD_ARC_DRAW = 17,
+                CMD_LINE_DRAW = 18, CMD_TEXT = 19, CMD_IMAGE_DRAW = 20;
+
+        private void i32(int v) {
+            tmp.clear(); tmp.putInt(v);
+            out.write(tmp.array(), 0, 4);
+        }
+        private void str(String s) {
+            byte[] b = s.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+            if (b.length > 0xFFFF) throw new IllegalArgumentException("string too long");
+            tmp.clear(); tmp.putShort((short) b.length);
+            out.write(tmp.array(), 0, 2);
+            out.write(b, 0, b.length);
+        }
+
+        /** Rounded rect: bg color + optional 2-stop gradient + border.
+         * gradDir: 0 none, 1 VER, 2 HOR (LvGradDir order). borderWidth 0
+         * disables the border; fullSide draws all four sides. */
+        public Builder rect(float x, float y, float w, float h, int radius,
+                            Color bg, int gradDir, Color grad,
+                            Color border, int borderWidth, boolean fullSide) {
+            if (w <= 0 || h <= 0) throw new IllegalArgumentException("w/h > 0");
+            if (gradDir < 0 || gradDir > 2) throw new IllegalArgumentException("gradDir");
+            cmd(CMD_RECT);
+            f32(x); f32(y); f32(w); f32(h);
+            i32(radius); u32(bg.argb);
+            out.write(gradDir);
+            u32(grad != null ? grad.argb : 0);
+            u32(border != null ? border.argb : 0);
+            i32(borderWidth);
+            out.write(fullSide ? 1 : 0);
+            return this;
+        }
+
+        /** Arc stroke: center, radius, start/end degrees, thickness. */
+        public Builder arcDraw(float cx, float cy, int radius,
+                               float startDeg, float endDeg, int width,
+                               Color color, boolean rounded) {
+            if (radius < 0 || radius > 0xFFFF) throw new IllegalArgumentException("radius");
+            if (width <= 0) throw new IllegalArgumentException("width > 0");
+            cmd(CMD_ARC_DRAW);
+            f32(cx); f32(cy); i32(radius);
+            f32(startDeg); f32(endDeg);
+            i32(width); u32(color.argb);
+            out.write(rounded ? 1 : 0);
+            return this;
+        }
+
+        /** Straight line between two points (polyline: use path ops). */
+        public Builder lineDraw(float x1, float y1, float x2, float y2,
+                                int width, Color color, boolean rounded) {
+            if (width <= 0) throw new IllegalArgumentException("width > 0");
+            cmd(CMD_LINE_DRAW);
+            f32(x1); f32(y1); f32(x2); f32(y2);
+            i32(width); u32(color.argb);
+            out.write(rounded ? 1 : 0);
+            return this;
+        }
+
+        /** Text with a built-in montserrat font (size id 12/14/16/18/20/24/28).
+         * align: LvTextAlign value. UTF-8; heap-owned on the C side. */
+        public Builder text(float x, float y, int fontSizeId, int align,
+                            Color color, String text) {
+            switch (fontSizeId) {
+                case 12: case 14: case 16: case 18: case 20: case 24: case 28: break;
+                default: throw new IllegalArgumentException("font size " + fontSizeId);
+            }
+            if (text == null || text.isEmpty()) throw new IllegalArgumentException("text");
+            cmd(CMD_TEXT);
+            f32(x); f32(y);
+            out.write(fontSizeId); out.write(align);
+            u32(color.argb);
+            str(text);
+            return this;
+        }
+
+        /** Image from an LVGL fs path ("A:/..." file or "J:name" jar asset).
+         * zoom 256 = 100%; angle in 0.1-degree units. */
+        public Builder imageDraw(float x, float y, int zoom, int angle, String fsPath) {
+            if (fsPath == null || fsPath.isEmpty()) throw new IllegalArgumentException("fsPath");
+            if (zoom <= 0) throw new IllegalArgumentException("zoom > 0");
+            cmd(CMD_IMAGE_DRAW);
+            f32(x); f32(y);
+            i32(zoom); i32(angle);
+            str(fsPath);
+            return this;
+        }
+
         public DisplayList build() {
             if (inPath) throw new IllegalStateException("path not closed");
             if (cmdCount > 0xFFFF) throw new IllegalStateException("too many commands");

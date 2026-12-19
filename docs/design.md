@@ -323,3 +323,26 @@ wire IDs; per-type C vtable; facades stay state-only).
     write, after the test "passed"). Use static/heap buffers sized to
     the fixture, and remember `blob_update`-style helpers may cap blob
     length at their internal tmp size.
+29. **LVGL 9.6 vector API is two-phase: add_path only QUEUES** into
+    `dsc->task_list`; `lv_draw_vector(dsc)` finalizes the draw task.
+    M4b's replay called `dsc_delete` without `lv_draw_vector` — paths
+    were silently dropped (the D1 draw-task-count assertion caught a
+    bug that had been invisible since M4b: no test ever verified the
+    vector task actually reached the renderer). Also: the Java builder
+    emits close-then-fill/stroke, so FILL/STROKE must flush the still-
+    open path pointer (CLOSE keeps it; add_path copies the path).
+30. **DRAW_TASK_ADDED introspection needs three things**: `base.obj`
+    set on EVERY dsc (including the vector dsc — its struct is private,
+    include `draw/lv_draw_vector_private.h`), the obj opted in via
+    `lv_obj_set_send_draw_task_events(obj, true)`, and the listener on
+    DRAW_TASK_ADDED (not DRAW_MAIN — tasks added earlier in the same
+    event may already be dispatched by the time DRAW_MAIN handlers
+    run). Native-op dscs are stack locals; LVGL copies them into tasks.
+31. **Two draw families, one display list (D1)**: vector ops 1–9 stay
+    ThorVG paths; ops 16–20 (RECT/ARC/LINE/TEXT/IMAGE) dispatch to
+    lv_draw_rect/arc/line/label/image — LVGL's widget-grade rasterizers
+    (rounded rects, gradients, font chains, image decode). Op space is
+    append-only with 10–15 reserved for future vector ops. Native ops
+    are absolute object-local placement; the vector TRANSFORM does not
+    apply to them. TEXT/IMAGE strings are heap-owned by the compiled
+    list (text_local=0; the list outlives the draw tasks).

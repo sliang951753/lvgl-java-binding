@@ -115,7 +115,7 @@ bool lvjb_style_shadow(lv_obj_t *obj, const uint8_t *b, uint32_t len)
 
 /* --- TEXT_STYLE (12B) -------------------------------------------------------- */
 
-static const lv_font_t *s_font(uint8_t size)
+const lv_font_t *lvjb_style_font(uint8_t size)
 {
     switch (size) {
 #if LV_FONT_MONTSERRAT_12
@@ -154,7 +154,7 @@ bool lvjb_style_text(lv_obj_t *obj, const uint8_t *b, uint32_t len)
     int32_t letter = (int32_t)s_u32(&c);
     int32_t line = (int32_t)s_u32(&c);
     if (c.bad || ver != 1) return false;
-    const lv_font_t *f = s_font(font);
+    const lv_font_t *f = lvjb_style_font(font);
     if (!f) return false;
     lv_obj_set_style_text_font(obj, f, LV_PART_MAIN);
     lv_obj_set_style_text_align(obj, (lv_text_align_t)align, LV_PART_MAIN);

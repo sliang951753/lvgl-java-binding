@@ -15,6 +15,9 @@
 #include "lvjb/lvjb_fonts.h"
 #include "lvjb/lvjb_media.h"
 
+/* D1 test: draw-task introspection needs the private struct */
+#include "draw/lv_draw_private.h"
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1366,6 +1369,184 @@ static void test_media_widgets(void)
     port->deinit();
 }
 
+/* --- D1: native draw ops (16..20) in display lists --------------------------- */
+
+/* draw-task capture: count task types produced during one DRAW_MAIN replay.
+ * Use DRAW_TASK_ADDED (fires per task creation) — by the time our
+ * DRAW_MAIN callback runs, LVGL may have already dispatched the tasks
+ * added earlier in the same event (render units run async). */
+static int g_task_counts[32];
+static void task_capture_cb(lv_event_t *e)
+{
+    if (lv_event_get_code(e) != LV_EVENT_DRAW_TASK_ADDED) return;
+    lv_draw_task_t *t = lv_event_get_param(e);
+    if (t && t->type < 32) g_task_counts[t->type]++;
+}
+
+static void test_native_draw(void)
+{
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {320, 240, "ndraw"};
+    CHECK(port->init(&cfg) == 0);
+
+    /* register the real PNG as jar-style asset "nd" for the IMAGE op */
+    static uint8_t u[65536];
+    uint32_t png_len = 0;
+    uint8_t *png = read_fixture(LVJB_TEST_PNG_PATH, &png_len);
+    CHECK(png != NULL);
+    static uint8_t ablob[65536];
+    uint32_t alen = asset_blob(ablob, "nd", png, png_len, false);
+    memset(u, 0, 32);
+    u[0]='L'; u[1]='J'; u[2]='B'; u[3]='1'; u[4]=1; u[6]=1;
+    u[16]=LVJB_OP_UPDATE; u[17]=0; u[21]=1;
+    u[23]=LVJB_PROP_ASSET_SRC; u[25]=LVJB_VT_BLOB;
+    u[26]=(uint8_t)alen; u[27]=(uint8_t)(alen>>8);
+    memcpy(u+30, ablob, alen);
+    CHECK(lvjb_apply_batch(u, 30+alen) == 0);
+
+    /* CREATE VECTOR node 90, 300x220 */
+    uint8_t b[256] = {0};
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=2;
+    b[16]=LVJB_OP_CREATE; b[17]=90; b[25]=LVJB_WIDGET_VECTOR;
+    b[31]=LVJB_OP_UPDATE; b[32]=90; b[36]=2;
+    uint32_t o = 38;
+    b[o++]=LVJB_PROP_WIDTH; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=300; o+=3;
+    b[o++]=LVJB_PROP_HEIGHT; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=220; o+=3;
+    CHECK(lvjb_apply_batch(b, o) == 0);
+    lv_obj_t *vec = lvjb_registry_get(90);
+    CHECK(vec != NULL);
+    lv_obj_add_event_cb(vec, task_capture_cb, LV_EVENT_DRAW_TASK_ADDED, NULL);
+    lv_obj_set_send_draw_task_events(vec, true);
+
+    /* display list: RECT + ARC + LINE + TEXT + IMAGE + one vector path.
+     * Wire bytes mirror DisplayList.java D1 encoding exactly. */
+    static uint8_t dl[512]; uint32_t d = 0;
+    dl[d++]=1; dl[d++]=0; dl[d++]=10; dl[d++]=0;  /* ver=1 count=10 */
+    /* RECT(16): x=5 y=5 w=120 h=40 r=8 bg FF3080D0 grad HOR FF102040
+     *           border FF000000 w=2 full */
+    dl[d++]=16;
+    float f; int32_t iv; uint32_t uv;
+    f=5;   memcpy(dl+d,&f,4); d+=4;  f=5;   memcpy(dl+d,&f,4); d+=4;
+    f=120; memcpy(dl+d,&f,4); d+=4;  f=40;  memcpy(dl+d,&f,4); d+=4;
+    iv=8;  memcpy(dl+d,&iv,4); d+=4;
+    uv=0xFF3080D0; memcpy(dl+d,&uv,4); d+=4;
+    dl[d++]=2;
+    uv=0xFF102040; memcpy(dl+d,&uv,4); d+=4;
+    uv=0xFF000000; memcpy(dl+d,&uv,4); d+=4;
+    iv=2;  memcpy(dl+d,&iv,4); d+=4;
+    dl[d++]=1;
+    /* ARC(17): cx=200 cy=60 r=40 135..405 w=6 FFE05038 rounded */
+    dl[d++]=17;
+    f=200; memcpy(dl+d,&f,4); d+=4;  f=60; memcpy(dl+d,&f,4); d+=4;
+    iv=40; memcpy(dl+d,&iv,4); d+=4;
+    f=135; memcpy(dl+d,&f,4); d+=4;  f=405; memcpy(dl+d,&f,4); d+=4;
+    iv=6;  memcpy(dl+d,&iv,4); d+=4;
+    uv=0xFFE05038; memcpy(dl+d,&uv,4); d+=4;
+    dl[d++]=1;
+    /* LINE(18): (5,110)-(295,110) w=3 FF008000 rounded */
+    dl[d++]=18;
+    f=5;   memcpy(dl+d,&f,4); d+=4;  f=110; memcpy(dl+d,&f,4); d+=4;
+    f=295; memcpy(dl+d,&f,4); d+=4;  f=110; memcpy(dl+d,&f,4); d+=4;
+    iv=3;  memcpy(dl+d,&iv,4); d+=4;
+    uv=0xFF008000; memcpy(dl+d,&uv,4); d+=4;
+    dl[d++]=1;
+    /* TEXT(19): (5,125) font16 align0 FF222222 "native" */
+    dl[d++]=19;
+    f=5;   memcpy(dl+d,&f,4); d+=4;  f=125; memcpy(dl+d,&f,4); d+=4;
+    dl[d++]=16; dl[d++]=0;
+    uv=0xFF222222; memcpy(dl+d,&uv,4); d+=4;
+    dl[d++]=6; dl[d++]=0; memcpy(dl+d,"native",6); d+=6;
+    /* IMAGE(20): (5,150) zoom256 angle0 "J:nd" */
+    dl[d++]=20;
+    f=5;   memcpy(dl+d,&f,4); d+=4;  f=150; memcpy(dl+d,&f,4); d+=4;
+    iv=256; memcpy(dl+d,&iv,4); d+=4;
+    iv=0;   memcpy(dl+d,&iv,4); d+=4;
+    dl[d++]=4; dl[d++]=0; memcpy(dl+d,"J:nd",4); d+=4;
+    /* vector path: triangle + fill (mixed families in one blob) */
+    dl[d++]=1; dl[d++]=0;                          /* PATH_BEGIN */
+    dl[d++]=2; f=200; memcpy(dl+d,&f,4); d+=4; f=150; memcpy(dl+d,&f,4); d+=4;
+    dl[d++]=3; f=240; memcpy(dl+d,&f,4); d+=4; f=190; memcpy(dl+d,&f,4); d+=4;
+    dl[d++]=3; f=200; memcpy(dl+d,&f,4); d+=4; f=190; memcpy(dl+d,&f,4); d+=4;
+    dl[d++]=6;                                     /* CLOSE */
+    dl[d++]=7; uv=0xFF30B060; memcpy(dl+d,&uv,4); d+=4;  /* FILL */
+    /* count: rect arc line text image begin move line line close fill = 11 */
+    dl[2]=11;
+
+    memset(u, 0, 32);
+    u[0]='L'; u[1]='J'; u[2]='B'; u[3]='1'; u[4]=1; u[6]=1;
+    u[16]=LVJB_OP_UPDATE; u[17]=90; u[21]=1;
+    u[23]=LVJB_PROP_DISPLAY_LIST; u[25]=LVJB_VT_BLOB;
+    u[26]=(uint8_t)d; u[27]=(uint8_t)(d>>8);
+    memcpy(u+30, dl, d);
+    CHECK(lvjb_apply_batch(u, 30+d) == 0);
+    CHECK(lvjb_vector_has(90));
+
+    /* real render: DRAW_MAIN replay must produce native draw tasks */
+    memset(g_task_counts, 0, sizeof g_task_counts);
+    lv_obj_update_layout(lv_screen_active());
+    lv_refr_now(NULL);
+    CHECK(g_task_counts[LV_DRAW_TASK_TYPE_FILL] >= 1);    /* RECT bg */
+    CHECK(g_task_counts[LV_DRAW_TASK_TYPE_BORDER] >= 1);  /* RECT border */
+    CHECK(g_task_counts[LV_DRAW_TASK_TYPE_ARC] >= 1);
+    CHECK(g_task_counts[LV_DRAW_TASK_TYPE_LINE] >= 1);
+    CHECK(g_task_counts[LV_DRAW_TASK_TYPE_LABEL] >= 1);
+    CHECK(g_task_counts[LV_DRAW_TASK_TYPE_IMAGE] >= 1);   /* decoded 'J:nd' */
+    CHECK(g_task_counts[LV_DRAW_TASK_TYPE_VECTOR] >= 1);  /* mixed path */
+
+    /* same content: cache hit, no recompile */
+    CHECK(lvjb_apply_batch(u, 30+d) == 0);
+
+    /* replace with TEXT-only list: heap text freed on eviction */
+    uint8_t dl2[64]; uint32_t d2 = 0;
+    dl2[d2++]=1; dl2[d2++]=0; dl2[d2++]=1; dl2[d2++]=0;
+    dl2[d2++]=19;
+    f=10; memcpy(dl2+d2,&f,4); d2+=4; f=10; memcpy(dl2+d2,&f,4); d2+=4;
+    dl2[d2++]=14; dl2[d2++]=0;
+    uv=0xFF000000; memcpy(dl2+d2,&uv,4); d2+=4;
+    dl2[d2++]=2; dl2[d2++]=0; memcpy(dl2+d2,"ok",2); d2+=2;
+    memset(u, 0, 32);
+    u[0]='L'; u[1]='J'; u[2]='B'; u[3]='1'; u[4]=1; u[6]=1;
+    u[16]=LVJB_OP_UPDATE; u[17]=90; u[21]=1;
+    u[23]=LVJB_PROP_DISPLAY_LIST; u[25]=LVJB_VT_BLOB;
+    u[26]=(uint8_t)d2;
+    memcpy(u+30, dl2, d2);
+    CHECK(lvjb_apply_batch(u, 30+d2) == 0);
+    memset(g_task_counts, 0, sizeof g_task_counts);
+    lv_refr_now(NULL);
+    CHECK(g_task_counts[LV_DRAW_TASK_TYPE_LABEL] >= 1);
+    CHECK(g_task_counts[LV_DRAW_TASK_TYPE_IMAGE] == 0);   /* old list evicted */
+
+    /* truncated TEXT (len claims 100, only 2 bytes): compile must reject,
+     * previous list stays attached (no crash, no partial state) */
+    uint8_t bad[64]; uint32_t bd = 0;
+    bad[bd++]=1; bad[bd++]=0; bad[bd++]=1; bad[bd++]=0;
+    bad[bd++]=19;
+    f=0; memcpy(bad+bd,&f,4); bd+=4; memcpy(bad+bd,&f,4); bd+=4;
+    bad[bd++]=14; bad[bd++]=0;
+    uv=0xFF000000; memcpy(bad+bd,&uv,4); bd+=4;
+    bad[bd++]=100; bad[bd++]=0; memcpy(bad+bd,"ok",2); bd+=2;
+    memset(u, 0, 32);
+    u[0]='L'; u[1]='J'; u[2]='B'; u[3]='1'; u[4]=1; u[6]=1;
+    u[16]=LVJB_OP_UPDATE; u[17]=90; u[21]=1;
+    u[23]=LVJB_PROP_DISPLAY_LIST; u[25]=LVJB_VT_BLOB;
+    u[26]=(uint8_t)bd;
+    memcpy(u+30, bad, bd);
+    CHECK(lvjb_apply_batch(u, 30+bd) == 0);   /* batch ok; blob rejected */
+    CHECK(lvjb_vector_has(90));               /* old dl intact */
+
+    /* delete: cache + heap text freed */
+    uint8_t del[32] = {0};
+    del[0]='L'; del[1]='J'; del[2]='B'; del[3]='1'; del[4]=1; del[6]=1;
+    del[16]=LVJB_OP_DELETE; del[17]=90;
+    CHECK(lvjb_apply_batch(del, 21) == 0);
+    CHECK(!lvjb_vector_has(90));
+
+    free(png);
+    lvjb_core_deinit();
+    port->deinit();
+}
+
 int main(int argc, char **argv)
 {
     printf("RUN ring tests\n");
@@ -1405,6 +1586,9 @@ int main(int argc, char **argv)
 
     printf("RUN media widgets + jar assets (W4)\n");
     test_media_widgets();
+
+    printf("RUN native draw ops (D1)\n");
+    test_native_draw();
 
     if (argc > 1) {
         fprintf(stderr, "W4 step 18-pre: entering wire block\n"); fflush(stderr);

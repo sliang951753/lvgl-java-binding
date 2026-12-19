@@ -69,6 +69,8 @@ add_library(lvjb_core STATIC
     native/src/core/lvjb_media2.c
 )
 target_include_directories(lvjb_core PUBLIC native/include)
+# D1: lvjb_vector.c includes draw/lv_draw_vector_private.h (base.obj)
+target_include_directories(lvjb_core PRIVATE ${lvgl_SOURCE_DIR}/src)
 target_link_libraries(lvjb_core PUBLIC lvgl)
 find_package(Threads REQUIRED)
 target_link_libraries(lvjb_core PUBLIC Threads::Threads)
@@ -127,6 +129,8 @@ if(LVJB_BUILD_TESTS)
     add_executable(test_bridge native/test/test_bridge.c)
     target_link_libraries(test_bridge PRIVATE lvjb_port)
     target_link_libraries(test_bridge PRIVATE PkgConfig::FREETYPE)
+    # D1 draw-task introspection includes draw/lv_draw_private.h
+    target_include_directories(test_bridge PRIVATE ${lvgl_SOURCE_DIR}/src)
     # real TTF files from the pinned LVGL checkout; absolute paths so ctest
     # works regardless of its working directory
     target_compile_definitions(test_bridge PRIVATE

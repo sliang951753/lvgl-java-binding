@@ -24,6 +24,15 @@ enum {
     LVJB_DL_FILL       = 7,
     LVJB_DL_STROKE     = 8,
     LVJB_DL_TRANSFORM  = 9,
+    /* 10..15 reserved for future vector-family ops (e.g. FILL_GRAD) */
+    /* D1: LVGL-native draw family (lv_draw_rect/arc/line/label/image).
+     * Same blob, same compile-once/replay engine; ops 16+ dispatch to
+     * LVGL's widget-grade rasterizers instead of ThorVG paths. */
+    LVJB_DL_RECT       = 16,
+    LVJB_DL_ARC        = 17,
+    LVJB_DL_LINE       = 18,
+    LVJB_DL_TEXT       = 19,
+    LVJB_DL_IMAGE      = 20,
 };
 
 /** Compile (or reuse by content hash) + attach to node; invalidates obj. */
