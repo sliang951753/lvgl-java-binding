@@ -93,6 +93,8 @@ enum lvjb_widget_type {
     LVJB_WIDGET_BARCODE      = 37,
     LVJB_WIDGET_GIF          = 38,
     LVJB_WIDGET_LOTTIE       = 39,
+    /* D2: buffered draw target (append-only) */
+    LVJB_WIDGET_CANVAS       = 40,
     LVJB_WIDGET_TAB_PAGE     = 17,  /* parent must be TABVIEW; TEXT = tab name */
     LVJB_WIDGET_TILE         = 18,  /* parent must be TILEVIEW; TILE_DESC */
 };
@@ -226,6 +228,13 @@ enum lvjb_prop_id {
     LVJB_PROP_INVALIDATE_AREA  = 117, /* BLOB: x i32|y i32|w i32|h i32 (object-local).
                                        * Marks ONLY that rect dirty; commands outside
                                        * the area are not replayed this refresh. */
+    /* D2: CANVAS widget (append-only) */
+    LVJB_PROP_CANVAS_BUFFER    = 118, /* BLOB 12B: ver u8|cf u8|pad u16|w i32|h i32.
+                                       * Allocates ARGB8888 buffer; must precede
+                                       * DISPLAY_LIST on a CANVAS node. */
+    LVJB_PROP_CANVAS_CLEAR     = 119, /* U32 ARGB: fill buffer + drop retained list */
+    LVJB_PROP_CANVAS_EXPORT    = 120, /* STR name: register buffer as "C:<name>"
+                                       * image source; empty string unregisters */
 };
 
 /** Event mask bits (mirrors EventMask.java). */

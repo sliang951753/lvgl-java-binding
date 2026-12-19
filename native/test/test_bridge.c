@@ -14,6 +14,7 @@
 #include "lvjb/lvjb_style.h"
 #include "lvjb/lvjb_fonts.h"
 #include "lvjb/lvjb_media.h"
+#include "lvjb/lvjb_canvas.h"
 
 /* PUBLIC-API ONLY policy: no *_private.h includes anywhere, tests included.
  * Draw-task introspection uses lv_event_get_draw_task + lv_draw_task_get_type
@@ -2353,6 +2354,124 @@ static void test_draw_family(void)
 #endif
 }
 
+/* --- D2: CANVAS widget (buffered target, same engine, export as image) -------
+ * Assertions: buffer pixel readback (public lv_draw_buf_goto_xy via the
+ * binding helper), clip-on-canvas sub-layer dispatch, export -> IMAGE src,
+ * delete unregisters. No private fields anywhere. */
+
+static void test_canvas(void)
+{
+#if LVJB_PORT_HEADLESS
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {320, 240, "canvas"};
+    CHECK(port->init(&cfg) == 0);
+
+    static uint8_t u[2048];
+
+    /* CREATE canvas 95 + image 96 */
+    uint8_t b[64] = {0};
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=2;
+    b[16]=LVJB_OP_CREATE; b[17]=95; b[25]=LVJB_WIDGET_CANVAS;
+    b[31]=LVJB_OP_CREATE; b[32]=96; b[40]=LVJB_WIDGET_IMAGE;
+    CHECK(lvjb_apply_batch(b, 46) == 0);
+    lv_obj_t *cv = lvjb_registry_get(95);
+    lv_obj_t *im = lvjb_registry_get(96);
+    CHECK(cv && im);
+
+    /* 1) DISPLAY_LIST before CANVAS_BUFFER: rejected, no crash, no list */
+    static uint8_t dl[512]; uint32_t d = 0;
+    d = dl_rect_cmd(dl, d, 0, 0, 100, 60, 0, 0xFF3080D0);
+    CHECK(dl_send(95, dl, d, 1) == 0);           /* batch survives */
+    CHECK(!lvjb_vector_has(95));
+
+    /* 2) CANVAS_BUFFER 100x60 ARGB8888 */
+    uint8_t cb[12] = {1, 0, 0, 0};
+    int32_t w = 100, h = 60;
+    memcpy(cb + 4, &w, 4); memcpy(cb + 8, &h, 4);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 95, LVJB_PROP_CANVAS_BUFFER, cb, 12)) == 0);
+    uint32_t px = 0;
+    CHECK(lvjb_canvas_pixel(cv, 5, 5, &px));
+    CHECK(px == 0x00000000);                     /* cleared transparent */
+    CHECK(!lvjb_canvas_pixel(cv, 100, 5, &px));  /* bounds checked */
+    CHECK(!lvjb_canvas_pixel(cv, -1, 5, &px));
+
+    /* 3) DISPLAY_LIST renders into the buffer (native + vector + clip) */
+    d = 0;
+    d = dl_rect_cmd(dl, d, 0, 0, 100, 60, 0, 0xFF203040);   /* bg */
+    d = dl_rect_cmd(dl, d, 10, 10, 80, 20, 0, 0xFF30B060);  /* green bar */
+    d = dl_clip_begin(dl, d, 10, 35, 40, 20, 6);            /* rounded clip */
+    d = dl_rect_cmd(dl, d, 10, 35, 80, 20, 0, 0xFFE05038);  /* oversized red */
+    dl[d++] = 11;                                           /* CLIP_END */
+    CHECK(dl_send(95, dl, d, 5) == 0);
+    CHECK(lvjb_canvas_pixel(cv, 50, 5, &px) && px == 0xFF203040);
+    CHECK(lvjb_canvas_pixel(cv, 50, 20, &px) && px == 0xFF30B060);
+    CHECK(lvjb_canvas_pixel(cv, 30, 45, &px) && px == 0xFFE05038);  /* inside clip */
+    CHECK(lvjb_canvas_pixel(cv, 60, 45, &px) && px == 0xFF203040);  /* past clip */
+    /* corner (11,36): distance from arc center (16,41) ~7.07 > r6 -> cut.
+     * AA blends a few LSBs at the mask edge; assert "not red" + near-bg. */
+    CHECK(lvjb_canvas_pixel(cv, 11, 36, &px));
+    CHECK((px & 0xFF) < 0x60 && ((px >> 16) & 0xFF) < 0x60);  /* not red */
+    /* buffer rendered WITHOUT a screen refresh (one-shot at set time) */
+
+    /* 4) screen blit: the canvas widget shows the buffer pixels */
+    CHECK(lvjb_apply_batch(u, i32_update(u, 95, LVJB_PROP_X, 10)) == 0);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 95, LVJB_PROP_Y, 10)) == 0);
+    lv_obj_update_layout(lv_screen_active());
+    lv_refr_now(NULL);
+    CHECK(px_is(60, 30, 0xFF30B060));            /* green bar on screen */
+    CHECK(px_is(40, 55, 0xFFE05038));            /* clipped red on screen */
+
+    /* 5) export "thumb" -> IMAGE src "C:thumb" resolves to the buffer */
+    CHECK(lvjb_apply_batch(u, str_update(u, 95, LVJB_PROP_CANVAS_EXPORT, "thumb")) == 0);
+    CHECK(lvjb_canvas_image("C:thumb", 7) != NULL);
+    CHECK(lvjb_canvas_image("C:nope", 6) == NULL);
+    CHECK(lvjb_apply_batch(u, str_update(u, 96, LVJB_PROP_IMG_SRC, "C:thumb")) == 0);
+    CHECK(lv_image_get_src(im) != NULL);
+    CHECK(lv_image_get_src_width(im) == 100);
+    CHECK(lv_image_get_src_height(im) == 60);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 96, LVJB_PROP_X, 150)) == 0);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 96, LVJB_PROP_Y, 10)) == 0);
+    lv_obj_update_layout(lv_screen_active());
+    lv_refr_now(NULL);
+    CHECK(px_is(200, 30, 0xFF30B060));           /* exported image blitted */
+
+    /* 6) CANVAS_CLEAR: fill + drop retained list */
+    CHECK(lvjb_apply_batch(u, i32_update(u, 95, LVJB_PROP_CANVAS_CLEAR, (int32_t)0xFF102030)) == 0);
+    CHECK(lvjb_canvas_pixel(cv, 50, 20, &px) && px == 0xFF102030);
+    CHECK(!lvjb_vector_has(95));
+
+    /* 7) re-render after clear (new list). The exported dsc is a SNAPSHOT
+     * taken at export time; re-export to publish the new pixels. */
+    d = 0;
+    d = dl_rect_cmd(dl, d, 0, 0, 100, 60, 0, 0xFFFFC107);
+    CHECK(dl_send(95, dl, d, 1) == 0);
+    CHECK(lvjb_canvas_pixel(cv, 50, 30, &px) && px == 0xFFFFC107);
+    CHECK(lvjb_apply_batch(u, str_update(u, 95, LVJB_PROP_CANVAS_EXPORT, "thumb")) == 0);
+    CHECK(lvjb_apply_batch(u, str_update(u, 96, LVJB_PROP_IMG_SRC, "C:thumb")) == 0);
+    lv_refr_now(NULL);
+    CHECK(px_is(200, 30, 0xFFFFC107));           /* re-exported pixels live */
+
+    /* 8) delete canvas: export unregisters, image src keeps pixels alive
+     *    (refcount discipline; no crash on refresh after delete) */
+    uint8_t del[32] = {0};
+    del[0]='L'; del[1]='J'; del[2]='B'; del[3]='1'; del[4]=1; del[6]=1;
+    del[16]=LVJB_OP_DELETE; del[17]=95;
+    CHECK(lvjb_apply_batch(del, 21) == 0);
+    CHECK(lvjb_canvas_image("C:thumb", 7) == NULL);
+    lv_refr_now(NULL);                           /* image 96 still renders */
+    CHECK(px_is(200, 30, 0xFFFFC107));           /* old pixels survived */
+
+    /* delete the image too: last user gone, pixels freed (no leak/crash) */
+    del[17]=96;
+    CHECK(lvjb_apply_batch(del, 21) == 0);
+    lv_refr_now(NULL);
+
+    lvjb_core_deinit();
+    port->deinit();
+#endif
+}
+
 int main(int argc, char **argv)
 {
     printf("RUN ring tests\n");
@@ -2407,6 +2526,9 @@ int main(int argc, char **argv)
 
     printf("RUN complete draw family (D1e)\n");
     test_draw_family();
+
+    printf("RUN canvas widget (D2)\n");
+    test_canvas();
 
     if (argc > 1) {
         fprintf(stderr, "W4 step 18-pre: entering wire block\n"); fflush(stderr);

@@ -90,6 +90,7 @@ Every feature ships a runnable example in `io.lvjb.examples`:
 | Custom Java-side widgets: GaugeDial / StarRating / SegBar + clip control + partial redraw, zero C changes | `CustomWidgetExample` | yes |
 | Full draw family in op order 1..29: vector paths, clip regions, native rect/arc/line/text/image, fill/border/shadow/triangle, blur/mask/textExt/lineExt/fillGrad (D1d+D1e) | `DrawFamilyExample` | yes |
 | Clip usage patterns: partial fill over full-width gradient, rounded crop, nested clips, mask-vs-clip (D1d) | `ClipShowcaseExample` | yes |
+| Canvas: buffered draw target reusing the display list, clip on canvas, export buffer as "C:" image, clear (D2) | `CanvasExample` | yes |
 | SDL port smoke + real input (M4) | `SdlSmokeExample` | yes (`build/cm-sdl`) |
 
 Run all: `tools/run-examples.sh` (requires `tools/run-java-tests.sh` first;

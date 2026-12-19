@@ -13,6 +13,7 @@
 #include "lvjb/lvjb_nav.h"
 #include "lvjb/lvjb_display.h"
 #include "lvjb/lvjb_media2.h"
+#include "lvjb/lvjb_canvas.h"
 /* lv_lottie_class is defined in lv_lottie.c but not declared in any 9.6.1
  * header. PUBLIC-API workaround: create a throwaway instance at vtable
  * init and read its class via lv_obj_get_class — no extern symbol, no
@@ -195,6 +196,11 @@ static bool image_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
     switch (p) {
         case LVJB_PROP_IMG_SRC: {
             if (v->type != LVJB_VT_STR) return false;
+            /* D2: "C:<name>" resolves to an exported canvas buffer (dsc);
+             * holds a widget ref so pixels survive canvas deletion */
+            const void *cdsc = lvjb_canvas_image_src(o, v->str, v->str_len);
+            if (cdsc) { lv_image_set_src(o, cdsc); return true; }
+            lvjb_canvas_src_release(o);          /* replaced with a file src */
             char *s = dup_str(v);
             if (!s) return true;
             /* LVGL strdups file srcs internally; short-lived dup is safe */
@@ -212,6 +218,30 @@ static bool image_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
 }
 
 static const lvjb_widget_vt vt_image = { &lv_image_class, image_create, image_set };
+
+/* --- CANVAS (D2: buffered draw target, same display-list engine) ------------ */
+
+static lv_obj_t *canvas_create(lv_obj_t *parent) { return lv_canvas_create(parent); }
+
+static bool canvas_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
+{
+    uint32_t id = lvjb_registry_id_of(o);
+    switch (p) {
+        case LVJB_PROP_CANVAS_BUFFER:
+            return v->type == LVJB_VT_BLOB && lvjb_canvas_buffer(o, id, v->blob, v->blob_len);
+        case LVJB_PROP_CANVAS_CLEAR:
+            return lvjb_canvas_clear(o, id, (uint32_t)v->i32);
+        case LVJB_PROP_CANVAS_EXPORT:
+            return v->type == LVJB_VT_STR && lvjb_canvas_export(o, id, v->str, v->str_len);
+        case LVJB_PROP_DISPLAY_LIST:
+            /* route to the canvas renderer (buffer required first); the
+             * generic path would only attach + invalidate, never render */
+            return v->type == LVJB_VT_BLOB && lvjb_canvas_display_list(o, id, v->blob, v->blob_len);
+        default: return false;
+    }
+}
+
+static const lvjb_widget_vt vt_canvas = { &lv_canvas_class, canvas_create, canvas_set };
 
 /* --- LINE (W0: heap-owned point arrays) ------------------------------------- */
 
@@ -789,6 +819,7 @@ static const lvjb_widget_vt *g_vtables[] = {
     [LVJB_WIDGET_BARCODE]      = &vt_barcode,
     [LVJB_WIDGET_GIF]          = &vt_gif,
     [LVJB_WIDGET_LOTTIE]       = &vt_lottie,
+    [LVJB_WIDGET_CANVAS]       = &vt_canvas,
 };
 
 const lvjb_widget_vt *lvjb_widget_vtable(uint16_t widget_type)

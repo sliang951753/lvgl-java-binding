@@ -98,7 +98,8 @@ public final class BatchWriter {
                 boolean unsigned = propId == PropId.BG_COLOR || propId == PropId.TEXT_COLOR
                         || propId == PropId.BORDER_COLOR || propId == PropId.LED_COLOR
                         || propId == PropId.QR_DARK || propId == PropId.QR_LIGHT
-                        || propId == PropId.BC_DARK || propId == PropId.BC_LIGHT;
+                        || propId == PropId.BC_DARK || propId == PropId.BC_LIGHT
+                        || propId == PropId.CANVAS_CLEAR;
                 buf.put((byte) (unsigned ? VT_U32 : VT_I32)).putInt(iv);
             } else if (v instanceof Float) {
                 buf.put((byte) VT_F32).putFloat((Float) v);

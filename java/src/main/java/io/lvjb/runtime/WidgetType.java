@@ -46,7 +46,10 @@ public enum WidgetType {
     QRCODE(36),
     BARCODE(37),
     GIF(38),
-    LOTTIE(39);
+    LOTTIE(39),
+    // D2: buffered draw target (append-only). Reuses DISPLAY_LIST; the C
+    // side renders into an owned ARGB8888 buffer (CANVAS_BUFFER first).
+    CANVAS(40);
 
     public final int wire;
 

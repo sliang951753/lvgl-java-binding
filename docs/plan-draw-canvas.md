@@ -155,42 +155,54 @@ Examples: `DrawFamilyExample` (5 rows, ops in ascending order) and
 `ClipShowcaseExample` (partial fill over a full-width gradient — the
 value-window use case; rounded crop; nested clips; mask-vs-clip contrast).
 
-## D2: CANVAS widget (id 40) — buffered target, same commands
+## D2: CANVAS widget (id 40) — buffered target, same commands — DONE
+
+Status: implemented + verified (ctest 2/2 with test_canvas 8 groups,
+Java 119/119, CanvasExample headless + X11 screenshot-checked).
 
 ```
-WidgetType.CANVAS = 40 (append; 40 is free — last used 39 LOTTIE)
+WidgetType.CANVAS = 40 (append; last used 39 LOTTIE)
 Props (append from 118; 114..116 D1b clip control, 117 D1c INVALIDATE_AREA):
-  CANVAS_BUFFER = 118  BLOB: w i32 | h i32 | cf u8 (0 ARGB8888) | pad3
-                       -> C allocates lv_draw_buf_create, lv_canvas_set_buffer
-  DISPLAY_LIST  = 21   (REUSED — same blob, same engine)
-  CANVAS_CLEAR  = 119  I32 argb: fill background + drop retained list
+  CANVAS_BUFFER = 118  BLOB 12B: ver u8 | cf u8 (0 ARGB8888) | pad u16 |
+                       w i32 | h i32 (1..4096)
+                       -> lv_draw_buf_create + lv_canvas_set_draw_buf,
+                          cleared transparent, widget sized to the buffer,
+                          retained list re-rendered. MUST precede DISPLAY_LIST.
+  DISPLAY_LIST  = 21   (REUSED — same blob, same compile-once engine;
+                        routed by the canvas vtable, not the generic path)
+  CANVAS_CLEAR  = 119  U32 argb: lv_canvas_fill_bg + drop retained list
+  CANVAS_EXPORT = 120  STR name: publish buffer as "C:<name>"; "" unregisters
 ```
 
-Replay path: on DISPLAY_LIST set, C compiles once (shared cache), then
-`lv_canvas_init_layer` -> replay all ops into the layer -> 
-`lv_canvas_finish_layer`. Retained: re-render on invalidation is a no-op
-(buffer already holds pixels); list change re-renders buffer.
+Replay path: on DISPLAY_LIST set, C compiles once (shared cache with VECTOR
+nodes), then `lv_canvas_init_layer` -> `lvjb_vector_draw_into(obj, layer,
+0, 0)` -> `lv_canvas_finish_layer`. finish_layer explicitly dispatches
+descendant sub-layers, so D1d CLIP regions work unchanged. One-shot: pixels
+stay in the buffer; later screen refreshes are a plain image blit (the
+canvas widget IS an lv_image subclass showing its own draw buf).
 
-Buffer-as-image (user requirement): `lv_canvas_get_image()` returns
-`lv_image_dsc_t*`. Expose via asset-style indirection, zero upcalls:
-```
-  CANVAS_EXPORT = 120  STR name: registers the canvas's lv_image_dsc_t in
-                       the asset table under "C:<name>"; IMAGE/IMAGEBUTTON/
-                       draw IMAGE op can use src "C:<name>".
-                       Lifetime: export holds a ref on the canvas node;
-                       deleting the canvas unregisters the name (registry
-                       forget hook), in-flight image users keep the dsc
-                       alive via existing refcount discipline.
-```
-('C:' is a name prefix inside the existing asset lookup, NOT a new fs
-driver — the dsc is already decoded pixels, no fs involved. IMG_SRC setter
-gains a branch: "C:" -> lv_image_set_src(dsc) instead of file path.)
+Buffer-as-image: `lv_canvas_get_image()` (public) returns the draw buf as
+`lv_image_dsc_t*`. Export copies header+data-ptr into a heap dsc with a
+refcount (table ref + one per open 'C:' fs cursor + one per live widget
+src — VARIABLE srcs bypass the fs driver, so IMG_SRC setters acquire an
+explicit widget ref, released on delete/src-replace). Deleting the canvas
+unregisters the name; in-flight users keep the OLD pixels alive until
+last release (ownership of the draw buf transfers to the export entry).
+**The export is a SNAPSHOT**: after changing buffer contents, re-export
+AND re-set IMG_SRC to publish (same value dedups in Node.set — vary or
+re-set in a later batch).
 
-Java: `Canvas` helper (buffer/clear/export descriptors) + tests.
-C tests: buffer alloc, pixel spot-check after RECT replay (get_px),
-export -> IMAGE src resolves, canvas delete unregisters.
-Example: `CanvasExample` — draw primitives into canvas, export "C:thumb",
-show it in an IMAGE widget scaled/rotated (buffer reused as image proof).
+Java: `Canvas` helper (buffer/clear/export/unexport/src) + CanvasTest
+(7 tests: ids, blob encoding, U32 clear, STR export, guards, list reuse).
+C tests: test_canvas 8 groups — list-before-buffer rejected, buffer alloc
++ transparent clear + bounds, native+clip render into buffer (pixel
+readback via lv_draw_buf_goto_xy), screen blit, export -> IMAGE src
+resolves + blits, clear drops list, re-render + re-export, delete
+unregisters while the image keeps rendering old pixels.
+Example: `CanvasExample` — canvas with gradient bar + clip + vector star,
+export "C:thumb", IMAGE at 120% zoom (visible-box math: LVGL zooms around
+the src CENTER, obj pos = desired visible top-left + (scaled-src)/2),
+re-render 35%->80% + re-export, CANVAS_CLEAR card.
 
 ## Out of scope (explicitly deferred)
 

@@ -77,6 +77,10 @@ bool lvjb_vector_has(uint32_t node_id);
 /** Replay into the current layer (call from LV_EVENT_DRAW_MAIN). */
 void lvjb_vector_draw(lv_obj_t *obj, lv_layer_t *layer);
 
+/** D2: replay at an explicit origin (canvas buffer: 0,0). Same engine. */
+void lvjb_vector_draw_into(lv_obj_t *obj, lv_layer_t *layer,
+                           int32_t ox, int32_t oy);
+
 #ifdef __cplusplus
 }
 #endif

@@ -20,6 +20,7 @@
 #include "lvjb/lvjb_display.h"
 #include "lvjb/lvjb_assets.h"
 #include "lvjb/lvjb_media2.h"
+#include "lvjb/lvjb_canvas.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -261,7 +262,7 @@ static int op_update(cursor *c)
         if (rec_type != 0xFFFF) vt = lvjb_widget_vtable(rec_type);
         if (!vt) {
             const lv_obj_class_t *cls = lv_obj_get_class(obj);
-            for (uint16_t t = 0; t <= LVJB_WIDGET_LOTTIE; t++) {
+            for (uint16_t t = 0; t <= LVJB_WIDGET_CANVAS; t++) {
                 const lvjb_widget_vt *cand = lvjb_widget_vtable(t);
                 if (cand && cand->class_p == cls) { vt = cand; break; }
             }
@@ -344,6 +345,8 @@ static void on_registry_remove(lv_obj_t *obj)
     lvjb_nav_forget(lvjb_registry_id_of(obj));
     lvjb_display_forget(lvjb_registry_id_of(obj));
     lvjb_media2_forget(lvjb_registry_id_of(obj));
+    lvjb_canvas_forget(lvjb_registry_id_of(obj));
+    lvjb_canvas_src_release(obj);
 }
 
 int lvjb_core_init(void)

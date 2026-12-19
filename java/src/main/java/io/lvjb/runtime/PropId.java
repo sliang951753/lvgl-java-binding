@@ -156,4 +156,28 @@ public final class PropId {
                 .order(java.nio.ByteOrder.LITTLE_ENDIAN)
                 .putInt(x).putInt(y).putInt(w).putInt(h).array();
     }
+
+    // --- D2: CANVAS widget (append-only) ---
+    /** BLOB {@link #canvasBuffer}: allocate the canvas draw buffer.
+     *  MUST be sent before DISPLAY_LIST on a CANVAS node (the C renderer
+     *  rejects a list without a buffer). Re-sending re-allocates and
+     *  re-renders the retained list. */
+    public static final int CANVAS_BUFFER = 118; // BLOB 12B: ver|cf|pad16|w|h
+    /** U32 ARGB {@link #CANVAS_CLEAR}: fill the buffer, drop the retained
+     *  display list. The buffer itself stays allocated. */
+    public static final int CANVAS_CLEAR  = 119; // U32 ARGB
+    /** STR {@link #CANVAS_EXPORT}: publish the buffer as image "C:name".
+     *  Empty string unregisters. The export is a SNAPSHOT: after changing
+     *  the buffer contents, re-export (and re-set IMG_SRC) to publish. */
+    public static final int CANVAS_EXPORT = 120; // STR name ("" = unregister)
+
+    /** Buffer descriptor for {@link #CANVAS_BUFFER}. v1: ARGB8888 only. */
+    public static byte[] canvasBuffer(int w, int h) {
+        if (w <= 0 || h <= 0 || w > 4096 || h > 4096)
+            throw new IllegalArgumentException("canvas size 1..4096");
+        return java.nio.ByteBuffer.allocate(12)
+                .order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                .put((byte) 1).put((byte) 0).putShort((short) 0)
+                .putInt(w).putInt(h).array();
+    }
 }

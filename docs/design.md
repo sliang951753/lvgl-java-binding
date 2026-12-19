@@ -426,3 +426,28 @@ wire IDs; per-type C vtable; facades stay state-only).
     recomputed with public lv_point_transform (declared in
     include/lvgl/core/lv_area.h — note 9.6 moved public declarations
     from src/misc/*.h to include/lvgl/**, grep both when hunting APIs).
+39. **Canvas reuses the engine at origin (0,0) (D2)**: CANVAS(40) routes
+    DISPLAY_LIST through its vtable to lv_canvas_init_layer ->
+    lvjb_vector_draw_into(obj, layer, 0, 0) -> lv_canvas_finish_layer.
+    The replay engine needed only an origin-parameterized entry point —
+    clip sub-layers work because finish_layer dispatches descendants.
+    CANVAS_BUFFER(118) must precede the list (rejected otherwise, batch
+    survives — return true from set_prop to consume, false would fall
+    through to the generic path and compile WITHOUT rendering).
+    lv_canvas_set_draw_buf (heap lv_draw_buf_create) not set_buffer
+    (static, alignment-sensitive). The canvas widget is an lv_image
+    subclass: after rendering, screen refresh is a plain blit.
+40. **Export lifetime: three ref kinds + snapshot semantics (D2)**:
+    "C:name" exports copy header+data-ptr into a heap dsc; refs = table
+    + open fs cursors + LIVE WIDGET SRCS (variable srcs bypass the fs
+    driver entirely — an IMAGE holding the dsc never opens a cursor, so
+    IMG_SRC must acquire an explicit widget ref, released on delete or
+    src replacement; without it, canvas delete frees pixels under a
+    live image). Export is a SNAPSHOT: re-render + re-export + re-set
+    IMG_SRC to publish new pixels; old in-flight users keep old pixels
+    (draw buf ownership transfers to the orphaned export entry).
+41. **lv_image zoom anchors at the src CENTER**: visible top-left =
+    obj_pos + (src_size - scaled_size)/2. To place a zoomed image's
+    visible box at (X,Y): obj pos = (X,Y) + (scaled - src)/2. The
+    CanvasExample 150% card overlapped its neighbor until this math was
+    applied (120% = 307/256 of 140x90 -> 167x107, offset (-13,-8)).

@@ -12,6 +12,7 @@
 #include "lvjb/lvjb_vector.h"
 #include "lvjb/lvjb_registry.h"
 #include "lvjb/lvjb_style.h"
+#include "lvjb/lvjb_canvas.h"
 /* PUBLIC-API ONLY policy (user directive): no *_private.h includes, no
  * private struct fields. lv_draw_vector_dsc_t is opaque in 9.6 and has
  * no public base.obj setter, so we simply don't set it: DRAW_TASK_ADDED
@@ -803,14 +804,21 @@ static void native_draw(const dl_cmd *cmd, lv_layer_t *layer, lv_obj_t *obj,
             lv_draw_image_dsc_init(&dsc);
             lv_obj_init_draw_image_dsc(obj, LV_PART_MAIN, &dsc);
             dsc.base.drop_shadow_opa = 0;
-            dsc.src = cmd->text;           /* fs path; LVGL decoder resolves ('A:'/'J:') */
+            /* D2: "C:<name>" resolves to an exported canvas buffer (dsc);
+             * otherwise an fs path the LVGL decoder resolves ('A:'/'J:') */
+            const void *cdsc = lvjb_canvas_image(cmd->text, (uint32_t)strlen(cmd->text));
+            dsc.src = cdsc ? cdsc : cmd->text;
             dsc.scale_x = dsc.scale_y = cmd->i[0] > 0 ? cmd->i[0] : 256;
             dsc.rotation = cmd->i[1];
             dsc.opa = LV_OPA_COVER;
             int32_t x = ox + (int32_t)cmd->f[0];
             int32_t y = oy + (int32_t)cmd->f[1];
             lv_image_header_t hdr;
-            if (lv_image_decoder_get_info(cmd->text, &hdr) != LV_RESULT_OK) break;
+            if (cdsc) {
+                hdr = ((const lv_image_dsc_t *)cdsc)->header;
+            } else if (lv_image_decoder_get_info(cmd->text, &hdr) != LV_RESULT_OK) {
+                break;
+            }
             dsc.pivot.x = hdr.w / 2;
             dsc.pivot.y = hdr.h / 2;
             /* LVGL contract: coords is the UNSCALED source box; the draw
@@ -1002,6 +1010,15 @@ static void native_draw(const dl_cmd *cmd, lv_layer_t *layer, lv_obj_t *obj,
 
 void lvjb_vector_draw(lv_obj_t *obj, lv_layer_t *layer)
 {
+    /* object-local coordinates: translate to the object's content origin */
+    lv_area_t coords;
+    lv_obj_get_coords(obj, &coords);
+    lvjb_vector_draw_into(obj, layer, coords.x1, coords.y1);
+}
+
+void lvjb_vector_draw_into(lv_obj_t *obj, lv_layer_t *layer,
+                           int32_t ox, int32_t oy)
+{
     uint32_t node_id = lvjb_registry_id_of(obj);
     node_dl *slot = node_slot(node_id, false);
     if (!slot || !slot->dl || slot->dl->cmd_count == 0) return;
@@ -1010,11 +1027,7 @@ void lvjb_vector_draw(lv_obj_t *obj, lv_layer_t *layer)
     /* NOTE: no base.obj assignment on vector dscs — public API only.
      * Consequence: vector tasks don't emit DRAW_TASK_ADDED to this obj
      * (LVGL gates the event on base.obj). Rendering is unaffected. */
-
-    /* object-local coordinates: translate to the object's content origin */
-    lv_area_t coords;
-    lv_obj_get_coords(obj, &coords);
-    replay_cmds(dl, 0, dl->cmd_count, obj, layer, coords.x1, coords.y1, 0);
+    replay_cmds(dl, 0, dl->cmd_count, obj, layer, ox, oy, 0);
 }
 
 #else /* !LV_USE_VECTOR_GRAPHIC */
@@ -1024,5 +1037,7 @@ void lvjb_vector_set_transform(uint32_t n, const uint8_t *b, uint32_t l) { (void
 void lvjb_vector_forget(uint32_t n) { (void)n; }
 bool lvjb_vector_has(uint32_t n) { (void)n; return false; }
 void lvjb_vector_draw(lv_obj_t *o, lv_layer_t *l) { (void)o; (void)l; }
+void lvjb_vector_draw_into(lv_obj_t *o, lv_layer_t *l, int32_t x, int32_t y)
+{ (void)o; (void)l; (void)x; (void)y; }
 
 #endif
