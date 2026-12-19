@@ -1,26 +1,277 @@
 /**
  * @file lvjb_core.c
- * @brief Renderer core skeleton: registry + batch applier (M2 fills this in).
+ * @brief Wire v1 batch decoder + applier. Java owns state; this file only
+ *        translates declarative ops into LVGL calls on the render thread.
+ *
+ * Decoder is strictly bounds-checked: a malformed/truncated batch stops at
+ * the first bad op and returns a negative error (docs/design.md §7.2).
  */
+#include "lvjb/lvjb_core.h"
 #include "lvjb/lvjb_batch.h"
-#include "lvjb/lvjb_port.h"
-#include <lvgl.h>
-#include <string.h>
-#include <stdio.h>
+#include "lvjb/lvjb_registry.h"
+#include "lvjb/lvjb_widget.h"
 
-/* --- object registry (javaId -> lv_obj_t*), placeholder map for M0 --- */
+#include <stdio.h>
+#include <string.h>
+
+/* --- little-endian cursor ------------------------------------------------ */
+
+typedef struct {
+    const uint8_t *p;
+    const uint8_t *end;
+    bool bad;
+} cursor;
+
+static uint8_t rd_u8(cursor *c)
+{
+    if (c->p + 1 > c->end) { c->bad = true; return 0; }
+    return *c->p++;
+}
+
+static uint16_t rd_u16(cursor *c)
+{
+    if (c->p + 2 > c->end) { c->bad = true; return 0; }
+    uint16_t v = (uint16_t)(c->p[0] | (c->p[1] << 8));
+    c->p += 2;
+    return v;
+}
+
+static uint32_t rd_u32(cursor *c)
+{
+    if (c->p + 4 > c->end) { c->bad = true; return 0; }
+    uint32_t v = (uint32_t)c->p[0] | ((uint32_t)c->p[1] << 8)
+               | ((uint32_t)c->p[2] << 16) | ((uint32_t)c->p[3] << 24);
+    c->p += 4;
+    return v;
+}
+
+static const uint8_t *rd_bytes(cursor *c, uint32_t n)
+{
+    if (c->p + n > c->end) { c->bad = true; return NULL; }
+    const uint8_t *p = c->p;
+    c->p += n;
+    return p;
+}
+
+/* --- generic property path (shared by all widgets) ----------------------- */
+
+static lv_color_t argb_to_color(uint32_t argb)
+{
+    return lv_color_make((argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF);
+}
+
+static bool apply_generic_prop(lv_obj_t *obj, uint16_t prop, const lvjb_value_view *v)
+{
+    switch (prop) {
+        case LVJB_PROP_X:            lv_obj_set_x(obj, v->i32); return true;
+        case LVJB_PROP_Y:            lv_obj_set_y(obj, v->i32); return true;
+        case LVJB_PROP_WIDTH:        lv_obj_set_width(obj, v->i32); return true;
+        case LVJB_PROP_HEIGHT:       lv_obj_set_height(obj, v->i32); return true;
+        case LVJB_PROP_ALIGN:        lv_obj_set_align(obj, (lv_align_t)v->i32); return true;
+        case LVJB_PROP_BG_COLOR:
+            lv_obj_set_style_bg_color(obj, argb_to_color((uint32_t)v->i32), LV_PART_MAIN);
+            lv_obj_set_style_bg_opa(obj, (lv_opa_t)((uint32_t)v->i32 >> 24), LV_PART_MAIN);
+            return true;
+        case LVJB_PROP_TEXT_COLOR:
+            lv_obj_set_style_text_color(obj, argb_to_color((uint32_t)v->i32), LV_PART_MAIN);
+            return true;
+        case LVJB_PROP_RADIUS:       lv_obj_set_style_radius(obj, v->i32, LV_PART_MAIN); return true;
+        case LVJB_PROP_BORDER_WIDTH: lv_obj_set_style_border_width(obj, v->i32, LV_PART_MAIN); return true;
+        case LVJB_PROP_BORDER_COLOR:
+            lv_obj_set_style_border_color(obj, argb_to_color((uint32_t)v->i32), LV_PART_MAIN);
+            return true;
+        case LVJB_PROP_PAD_ALL:
+            lv_obj_set_style_pad_all(obj, v->i32, LV_PART_MAIN);
+            return true;
+        case LVJB_PROP_OPA:          lv_obj_set_style_opa(obj, (lv_opa_t)v->i32, LV_PART_MAIN); return true;
+        case LVJB_PROP_HIDDEN:
+            if (v->i32) lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);
+            else lv_obj_remove_flag(obj, LV_OBJ_FLAG_HIDDEN);
+            return true;
+        case LVJB_PROP_DISABLED:
+            if (v->i32) lv_obj_add_state(obj, LV_STATE_DISABLED);
+            else lv_obj_remove_state(obj, LV_STATE_DISABLED);
+            return true;
+        case LVJB_PROP_CHECKED:
+            if (v->i32) lv_obj_add_state(obj, LV_STATE_CHECKED);
+            else lv_obj_remove_state(obj, LV_STATE_CHECKED);
+            return true;
+        default: return false;
+    }
+}
+
+/* --- value decoding ------------------------------------------------------- */
+
+static bool rd_value(cursor *c, lvjb_value_view *v)
+{
+    v->type = rd_u8(c);
+    switch (v->type) {
+        case LVJB_VT_I32:
+        case LVJB_VT_U32:
+            v->i32 = (int32_t)rd_u32(c);
+            return !c->bad;
+        case LVJB_VT_F32: {
+            uint32_t bits = rd_u32(c);
+            memcpy(&v->f32, &bits, 4);
+            return !c->bad;
+        }
+        case LVJB_VT_STR: {
+            uint16_t n = rd_u16(c);
+            v->str = (const char *)rd_bytes(c, n);
+            v->str_len = n;
+            return !c->bad;
+        }
+        case LVJB_VT_BLOB: {
+            uint32_t n = rd_u32(c);
+            v->blob = rd_bytes(c, n);
+            v->blob_len = n;
+            return !c->bad;
+        }
+        default:
+            c->bad = true;
+            return false;
+    }
+}
+
+/* --- ops ------------------------------------------------------------------ */
+
+static int op_create(cursor *c)
+{
+    uint32_t id = rd_u32(c);
+    uint32_t parent_id = rd_u32(c);
+    uint16_t type = rd_u16(c);
+    uint32_t mask = rd_u32(c);
+    if (c->bad) return -4;
+    (void)mask; /* event trampoline wiring lands in M3 */
+
+    if (id == LVJB_PARENT_SCREEN || lvjb_registry_get(id)) {
+        fprintf(stderr, "lvjb: CREATE dup/invalid id %u\n", id);
+        return -4;
+    }
+    const lvjb_widget_vt *vt = lvjb_widget_vtable(type);
+    if (!vt || !vt->create) {
+        fprintf(stderr, "lvjb: unsupported widget type %u (node %u skipped)\n", type, id);
+        return 0; /* tolerate unknown types: skip, keep batch alive */
+    }
+    lv_obj_t *parent = parent_id == LVJB_PARENT_SCREEN
+                     ? lv_screen_active() : lvjb_registry_get(parent_id);
+    if (!parent) {
+        fprintf(stderr, "lvjb: CREATE node %u: unknown parent %u\n", id, parent_id);
+        return -4;
+    }
+    lv_obj_t *obj = vt->create(parent);
+    if (!obj || lvjb_registry_put(id, obj) != 0) return -4;
+    return 0;
+}
+
+static int op_update(cursor *c)
+{
+    uint32_t id = rd_u32(c);
+    uint16_t n = rd_u16(c);
+    if (c->bad) return -4;
+    lv_obj_t *obj = lvjb_registry_get(id);
+    const lvjb_widget_vt *vt = NULL;
+    if (obj) {
+        /* exact class match: subclasses (slider extends bar) must find
+         * their own vtable, not the base class one */
+        const lv_obj_class_t *cls = lv_obj_get_class(obj);
+        for (uint16_t t = 0; t <= LVJB_WIDGET_VECTOR; t++) {
+            const lvjb_widget_vt *cand = lvjb_widget_vtable(t);
+            if (cand && cand->class_p == cls) { vt = cand; break; }
+        }
+    }
+    for (uint16_t i = 0; i < n; i++) {
+        uint16_t prop = rd_u16(c);
+        lvjb_value_view v;
+        memset(&v, 0, sizeof v);
+        if (!rd_value(c, &v)) return -4;
+        if (!obj) continue; /* node skipped earlier (unknown type): drain props */
+        if (vt && vt->set_prop && vt->set_prop(obj, prop, &v)) continue;
+        if (!apply_generic_prop(obj, prop, &v))
+            fprintf(stderr, "lvjb: node %u: unknown prop %u ignored\n", id, prop);
+    }
+    return 0;
+}
+
+static int op_delete(cursor *c)
+{
+    uint32_t id = rd_u32(c);
+    if (c->bad) return -4;
+    lvjb_registry_remove(id, true);
+    return 0;
+}
+
+static int op_reparent(cursor *c)
+{
+    uint32_t id = rd_u32(c);
+    uint32_t parent_id = rd_u32(c);
+    uint16_t index = rd_u16(c);
+    if (c->bad) return -4;
+    lv_obj_t *obj = lvjb_registry_get(id);
+    lv_obj_t *parent = parent_id == LVJB_PARENT_SCREEN
+                     ? lv_screen_active() : lvjb_registry_get(parent_id);
+    if (!obj || !parent) return -4;
+    lv_obj_set_parent(obj, parent);
+    lv_obj_move_to_index(obj, index);
+    return 0;
+}
+
+static int op_reorder(cursor *c)
+{
+    uint32_t id = rd_u32(c);
+    uint16_t index = rd_u16(c);
+    if (c->bad) return -4;
+    lv_obj_t *obj = lvjb_registry_get(id);
+    if (!obj) return -4;
+    lv_obj_move_to_index(obj, index);
+    return 0;
+}
+
+/* --- entry points ---------------------------------------------------------- */
+
+int lvjb_core_init(void)
+{
+    lv_init();
+    return lvjb_registry_init();
+}
+
+void lvjb_core_deinit(void)
+{
+    lvjb_registry_deinit();
+}
 
 int lvjb_apply_batch(const void *buf, uint32_t len)
 {
-    if (len < sizeof(lvjb_batch_header)) return -1;
-    lvjb_batch_header h;
-    memcpy(&h, buf, sizeof h);
-    if (h.magic != 0x31424A4Cu /* 'LJB1' LE */) return -2;
-    if (h.version != LVJB_BATCH_SCHEMA_VERSION) {
+    if (!buf || len < sizeof(lvjb_batch_header)) return -1;
+    cursor c = { (const uint8_t *)buf, (const uint8_t *)buf + len, false };
+
+    uint32_t magic = rd_u32(&c);
+    uint16_t version = rd_u16(&c);
+    uint16_t op_count = rd_u16(&c);
+    uint32_t seq = rd_u32(&c);
+    (void)rd_u32(&c); /* reserved */
+    (void)seq;
+    if (magic != LVJB_BATCH_MAGIC) return -2;
+    if (version != LVJB_BATCH_SCHEMA_VERSION) {
         fprintf(stderr, "lvjb: batch schema mismatch (%u != %u)\n",
-                h.version, LVJB_BATCH_SCHEMA_VERSION);
+                version, LVJB_BATCH_SCHEMA_VERSION);
         return -3;
     }
-    /* TODO(M2): decode ops, reconcile registry, apply to LVGL. */
+    for (uint16_t i = 0; i < op_count; i++) {
+        uint8_t op = rd_u8(&c);
+        if (c.bad) return -4;
+        int rc;
+        switch (op) {
+            case LVJB_OP_CREATE:   rc = op_create(&c); break;
+            case LVJB_OP_UPDATE:   rc = op_update(&c); break;
+            case LVJB_OP_DELETE:   rc = op_delete(&c); break;
+            case LVJB_OP_REPARENT: rc = op_reparent(&c); break;
+            case LVJB_OP_REORDER:  rc = op_reorder(&c); break;
+            default:
+                fprintf(stderr, "lvjb: unknown op %u\n", op);
+                return -4;
+        }
+        if (rc != 0) return rc;
+    }
     return 0;
 }

@@ -1,0 +1,52 @@
+/**
+ * @file lvjb_port_headless.c
+ * @brief Headless backend: real lv_display with a malloc draw buffer and a
+ *        flush callback that just signals ready. Used by unit tests and CI
+ *        (no windowing system needed). Also the reference minimal port.
+ */
+#include "lvjb/lvjb_port.h"
+#include <lvgl.h>
+#include <stdlib.h>
+
+#define HL_HOR_RES 320
+#define HL_VER_RES 240
+
+static lv_display_t *g_disp;
+static uint8_t *g_buf;
+
+static void hl_flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
+{
+    (void)area; (void)px_map;
+    lv_display_flush_ready(disp);
+}
+
+static int hl_init(const lvjb_port_cfg *cfg)
+{
+    int w = cfg && cfg->width > 0 ? cfg->width : HL_HOR_RES;
+    int h = cfg && cfg->height > 0 ? cfg->height : HL_VER_RES;
+    g_buf = malloc((size_t)w * h * sizeof(lv_color32_t));
+    if (!g_buf) return -1;
+    g_disp = lv_display_create(w, h);
+    if (!g_disp) { free(g_buf); g_buf = NULL; return -1; }
+    lv_display_set_color_format(g_disp, LV_COLOR_FORMAT_ARGB8888);
+    lv_display_set_buffers(g_disp, g_buf, NULL,
+                           (size_t)w * h * sizeof(lv_color32_t),
+                           LV_DISPLAY_RENDER_MODE_DIRECT);
+    lv_display_set_flush_cb(g_disp, hl_flush_cb);
+    return 0;
+}
+
+static void hl_run(void)
+{
+    /* test harness drives lv_timer_handler itself; nothing to loop here */
+}
+
+static void hl_deinit(void)
+{
+    if (g_disp) { lv_display_delete(g_disp); g_disp = NULL; }
+    free(g_buf); g_buf = NULL;
+}
+
+static const lvjb_port port_headless = { hl_init, hl_run, hl_deinit };
+
+const lvjb_port *lvjb_port_get(void) { return &port_headless; }

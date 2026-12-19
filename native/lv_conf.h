@@ -1,0 +1,51 @@
+/**
+ * @file lv_conf.h
+ * @brief lvgl-java-binding project LVGL configuration (v9.6.1).
+ *
+ * Minimal explicit config; everything else falls back to
+ * lv_conf_internal.h defaults. Vector graphics is always-on per design
+ * (design-events-and-vector.md §4 Q4); backend chosen per port.
+ */
+#ifndef LV_CONF_H
+#define LV_CONF_H
+
+/* clang-format off */
+
+#define LV_COLOR_FORMAT_DEFAULT LV_COLOR_FORMAT_ARGB8888
+
+/* stdlib: builtin malloc pool keeps MCU/Termux builds uniform */
+#define LV_USE_STDLIB_MALLOC    LV_STDLIB_BUILTIN
+#define LV_USE_STDLIB_STRING    LV_STDLIB_BUILTIN
+#define LV_USE_STDLIB_SPRINTF   LV_STDLIB_BUILTIN
+#define LV_MEM_SIZE (512 * 1024U)
+
+#define LV_USE_OS   LV_OS_NONE      /* binding owns threading in the port */
+#define LV_DEF_REFR_PERIOD 33
+
+/* Widgets exposed by WidgetType (M2 set) */
+#define LV_USE_LABEL    1
+#define LV_USE_BUTTON   1
+#define LV_USE_SLIDER   1
+#define LV_USE_ARC      1
+#define LV_USE_BAR      1
+#define LV_USE_SWITCH   1
+#define LV_USE_CHECKBOX 1
+#define LV_USE_IMAGE    1
+#define LV_USE_LINE     1
+
+/* Vector graphics: always-on (design decision). SW backend via ThorVG
+ * internal for the headless/SDL ports; GPU backends override per-port. */
+#define LV_USE_FLOAT 1              /* required by LV_USE_MATRIX in 9.6 */
+#define LV_USE_VECTOR_GRAPHIC 1
+#define LV_USE_MATRIX 1
+#define LV_USE_THORVG 1
+#define LV_USE_THORVG_INTERNAL 1
+
+/* Diagnostics: asserts on for development; log off (quiet tests) */
+#define LV_USE_ASSERT_NULL          1
+#define LV_USE_ASSERT_MALLOC        1
+#define LV_USE_ASSERT_OBJ           1
+#define LV_USE_LOG 0
+
+/* clang-format on */
+#endif /* LV_CONF_H */

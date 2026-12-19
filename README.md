@@ -61,3 +61,15 @@ LVGL checkout expected at `build/lvgl-961` (or set `LVGL_DIR`).
 - Java state core done (pre-M3): Node/StateStore/BatchWriter/EventRecord/
   EventDispatcher/DisplayList/Color — all `java.base`-only, unit-tested.
 - Next: M2 (C SDL port + applier), then M3 (JNI wiring).
+
+## Native build & tests (M2, headless track)
+
+```bash
+cmake -S . -B build/cm -G Ninja -DLVJB_PORT=headless \
+      -DFETCHCONTENT_SOURCE_DIR_LVGL=$PWD/build/lvgl-961
+cmake --build build/cm --target test_batch -j4
+ctest --test-dir build/cm --output-on-failure
+```
+
+Headless port = real LVGL display with malloc buffer + no-op flush; runs
+anywhere (CI/Termux, no windowing). SDL window port is the smoke track.

@@ -1,0 +1,128 @@
+/**
+ * @file lvjb_registry.c
+ * @brief javaId -> lv_obj_t* registry. Open-addressing hash map, render
+ *        thread only (no locking by design).
+ */
+#include "lvjb/lvjb_registry.h"
+#include <stdlib.h>
+#include <string.h>
+
+#define REG_INIT_CAP 64
+
+typedef struct {
+    uint32_t id;      /* 0 = empty slot */
+    lv_obj_t *obj;
+} reg_slot;
+
+static reg_slot *g_slots;
+static uint32_t g_cap;
+static uint32_t g_count;
+
+static uint32_t hash32(uint32_t x)
+{
+    x ^= x >> 16; x *= 0x7feb352dU;
+    x ^= x >> 15; x *= 0x846ca68bU;
+    x ^= x >> 16;
+    return x;
+}
+
+static reg_slot *find_slot(uint32_t id)
+{
+    uint32_t i = hash32(id) & (g_cap - 1);
+    while (g_slots[i].id != 0 && g_slots[i].id != id)
+        i = (i + 1) & (g_cap - 1);
+    return &g_slots[i];
+}
+
+static int grow(void)
+{
+    uint32_t new_cap = g_cap ? g_cap * 2 : REG_INIT_CAP;
+    reg_slot *ns = calloc(new_cap, sizeof(reg_slot));
+    if (!ns) return -1;
+    reg_slot *old = g_slots;
+    uint32_t old_cap = g_cap;
+    g_slots = ns; g_cap = new_cap; g_count = 0;
+    for (uint32_t i = 0; i < old_cap; i++)
+        if (old[i].id) lvjb_registry_put(old[i].id, old[i].obj);
+    free(old);
+    return 0;
+}
+
+int lvjb_registry_init(void)
+{
+    if (g_slots) return 0;
+    return grow();
+}
+
+void lvjb_registry_deinit(void)
+{
+    for (uint32_t i = 0; i < g_cap; i++)
+        if (g_slots[i].id && g_slots[i].obj)
+            lv_obj_delete(g_slots[i].obj);
+    free(g_slots);
+    g_slots = NULL; g_cap = 0; g_count = 0;
+}
+
+int lvjb_registry_put(uint32_t id, lv_obj_t *obj)
+{
+    if (id == 0 || !obj) return -1;
+    if ((g_count + 1) * 10 >= g_cap * 7) { if (grow() != 0) return -1; }
+    reg_slot *s = find_slot(id);
+    if (s->id == 0) g_count++;
+    s->id = id; s->obj = obj;
+    return 0;
+}
+
+lv_obj_t *lvjb_registry_get(uint32_t id)
+{
+    if (!g_slots || id == 0) return NULL;
+    reg_slot *s = find_slot(id);
+    return s->id == id ? s->obj : NULL;
+}
+
+/* remove without deleting the lv object; returns the next slot index to
+ * resume scanning from (tombstone rehashes the cluster, so entries may move
+ * backwards — callers must rescan from the returned index). */
+static uint32_t tombstone(uint32_t id)
+{
+    if (!g_slots) return 0;
+    reg_slot *s = find_slot(id);
+    if (s->id != id) return 0;
+    uint32_t hole = (uint32_t)(s - g_slots);
+    s->id = 0; s->obj = NULL; g_count--;
+    /* rehash the probe cluster after the hole */
+    uint32_t j = (hole + 1) & (g_cap - 1);
+    while (g_slots[j].id) {
+        reg_slot tmp = g_slots[j];
+        g_slots[j].id = 0; g_slots[j].obj = NULL; g_count--;
+        lvjb_registry_put(tmp.id, tmp.obj);
+        j = (j + 1) & (g_cap - 1);
+    }
+    return hole;
+}
+
+void lvjb_registry_remove(uint32_t id, bool delete_obj)
+{
+    lv_obj_t *obj = lvjb_registry_get(id);
+    if (!obj) return;
+    if (delete_obj) {
+        /* LVGL deletes the whole subtree; drop ALL descendant mappings.
+         * Scan with restart-from-hole semantics: tombstone() rehashes the
+         * probe cluster and entries can move to lower indices. All reads
+         * happen BEFORE lv_obj_delete frees anything. */
+        uint32_t k = 0;
+        while (k < g_cap) {
+            if (!g_slots[k].id || g_slots[k].obj == obj) { k++; continue; }
+            bool descendant = false;
+            for (lv_obj_t *p = lv_obj_get_parent(g_slots[k].obj); p; p = lv_obj_get_parent(p)) {
+                if (p == obj) { descendant = true; break; }
+            }
+            if (descendant) k = tombstone(g_slots[k].id); /* rescan from hole */
+            else k++;
+        }
+        lv_obj_delete(obj);
+    }
+    tombstone(id);
+}
+
+uint32_t lvjb_registry_count(void) { return g_count; }

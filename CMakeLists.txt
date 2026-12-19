@@ -1,49 +1,62 @@
 cmake_minimum_required(VERSION 3.20)
-project(lvgl_java_binding C)
+project(lvgl_java_binding C CXX)  # CXX: ThorVG internal (vector backend)
 
 set(CMAKE_C_STANDARD 99)
+set(CMAKE_CXX_STANDARD 14)
 
 # ---- Options ---------------------------------------------------------------
-set(LVJB_PORT "sdl" CACHE STRING "Platform backend: sdl | egl | fb")
-option(LVJB_BUILD_JNI "Build JNI bridge into lvjb_native" ON)
+set(LVJB_PORT "headless" CACHE STRING "Platform backend: headless | sdl | egl | fb")
+option(LVJB_BUILD_JNI "Build JNI bridge into lvjb_native" OFF)
+option(LVJB_BUILD_TESTS "Build native unit tests" ON)
 
 # ---- LVGL via FetchContent (no system packages) ----------------------------
 include(FetchContent)
+set(LV_BUILD_CONF_PATH ${CMAKE_CURRENT_SOURCE_DIR}/native/lv_conf.h CACHE STRING "" FORCE)
 FetchContent_Declare(
     lvgl
     GIT_REPOSITORY https://github.com/lvgl/lvgl.git
     GIT_TAG        v9.6.1   # pinned; bump deliberately + re-run codegen
     GIT_SHALLOW    TRUE
+    SOURCE_DIR     ${CMAKE_CURRENT_SOURCE_DIR}/build/lvgl-961  # reuse local checkout if present
 )
-# LVGL config: use our project-local lv_conf.h
-set(LV_BUILD_CONF_PATH ${CMAKE_CURRENT_SOURCE_DIR}/native/lv_conf.h CACHE STRING "" FORCE)
 FetchContent_MakeAvailable(lvgl)
 
-# ---- Binding native library -------------------------------------------------
-add_library(lvjb_native SHARED
+# ---- Binding native core ----------------------------------------------------
+add_library(lvjb_core STATIC
     native/src/core/lvjb_core.c
+    native/src/core/lvjb_registry.c
+    native/src/core/lvjb_widgets.c
 )
-target_include_directories(lvjb_native PUBLIC native/include)
-target_link_libraries(lvjb_native PRIVATE lvgl)
+target_include_directories(lvjb_core PUBLIC native/include)
+target_link_libraries(lvjb_core PUBLIC lvgl)
 
-if(LVJB_PORT STREQUAL "sdl")
-    target_sources(lvjb_native PRIVATE native/src/port/lvjb_port_sdl.c)
-    target_compile_definitions(lvjb_native PRIVATE LVJB_PORT_SDL=1)
-    # SDL comes from source too when cross-building; on-host dev may use
-    # FetchContent as well. Wiring lands in M2.
-endif()
+# ---- Port backend (all platform code lives here) ----------------------------
+add_library(lvjb_port STATIC native/src/port/lvjb_port_${LVJB_PORT}.c)
+target_link_libraries(lvjb_port PUBLIC lvjb_core)
 
+# ---- Shared lib (JNI wiring lands in M3) -------------------------------------
+add_library(lvjb_native SHARED native/src/lvjb_native.c)
+target_link_libraries(lvjb_native PRIVATE lvjb_port)
 if(LVJB_BUILD_JNI)
     find_package(JNI REQUIRED)
     target_include_directories(lvjb_native PRIVATE ${JNI_INCLUDE_DIRS})
     target_compile_definitions(lvjb_native PRIVATE LVJB_WITH_JNI=1)
 endif()
 
-# ---- Codegen target (M1) ----------------------------------------------------
+# ---- Codegen target -----------------------------------------------------------
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
 add_custom_target(lvjb_codegen
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/codegen/run.py
             --lvgl-dir ${lvgl_SOURCE_DIR}
             --out ${CMAKE_CURRENT_SOURCE_DIR}/java/src/main/java
+            --model-json ${CMAKE_CURRENT_BINARY_DIR}/codegen/lvgl-api.json
     COMMENT "Generating Java types from LVGL public headers"
 )
+
+# ---- Tests ---------------------------------------------------------------------
+if(LVJB_BUILD_TESTS)
+    enable_testing()
+    add_executable(test_batch native/test/test_batch.c)
+    target_link_libraries(test_batch PRIVATE lvjb_port)
+    add_test(NAME batch_applier COMMAND test_batch)
+endif()

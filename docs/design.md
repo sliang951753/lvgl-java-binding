@@ -157,8 +157,10 @@ REORDER (7 B) : op u8=5 | id u32 | index u16
 
 - **M0 (done):** repo + skeleton + design doc.
 - **M1 (done):** codegen extracts enums/constants from pinned LVGL v9.6.1 → generated Java compiles.
-- **M2:** C port SDL + core applier renders a static widget tree from one hardcoded batch.
-- **M3:** Java StateStore + diff batches + JNI bridge; counter/button demo end-to-end.
+- **M2 (done, headless track):** C decoder + registry + applier + widget
+  vtables render batches on a real headless LVGL display; CTest green on
+  Termux aarch64. SDL window port still pending (smoke-only track).
+- **M3:** JNI bridge wiring (Java pump already unit-tested); counter/button demo end-to-end.
 - **M4:** events back-channel, styles, layout (flex/grid descriptors).
 - **M5:** aarch64 EGL port + real-device validation.
 
@@ -174,3 +176,25 @@ wire IDs; per-type C vtable; facades stay state-only).
 - LVGL header parse coverage: style property enums are macro-generated in LVGL 9 → codegen may need a curated extraction list per LVGL minor version.
 - Event upcall from render thread → must not call JNIEnv of another thread; use AttachCurrentThread once per render thread or a polled queue (prefer polled queue first).
 - Text/fonts: font assets and glyph caching strategy deferred to M4 (avoid whole-label canvas fill; prefer LVGL label + cached fonts).
+
+## 10. Implementation lessons (M2, verified on Termux aarch64)
+
+1. **LVGL 9.6 config:** `LV_COLOR_DEPTH` is deprecated → use
+   `LV_COLOR_FORMAT_DEFAULT`; `LV_USE_MATRIX` hard-requires `LV_USE_FLOAT 1`.
+2. **Flush callback signature (9.6):**
+   `void (lv_display_t*, const lv_area_t*, uint8_t*)` — older
+   `(disp, px_map, px_size)` examples on the web are stale.
+3. **Widget type identification must use EXACT class match**
+   (`lv_obj_get_class(obj) == vt->class_p`), not `lv_obj_has_class`:
+   slider extends bar, so base-class matching routes slider props to the
+   bar vtable and silently drops them.
+4. **Open-addressing registry deletion:** tombstone + cluster rehash can
+   move entries to LOWER indices; any scan that deletes while iterating
+   must rescan from the hole (classic backward-shift deletion trap).
+5. **Subtree delete:** LVGL `lv_obj_delete` frees the whole subtree; the
+   registry must drop ALL descendant mappings (walk parents), and must do
+   so BEFORE the delete frees the objects.
+6. **ASan is unusable on Termux** (crashes inside the Android linker);
+   debug via staged printf probes or a real Linux host.
+7. LVGL state toggling uses explicit `lv_obj_add_state/remove_state`
+   (DEFAULT==0 trap), as already noted in the LVGL9 pitfalls.
