@@ -160,7 +160,10 @@ REORDER (7 B) : op u8=5 | id u32 | index u16
 - **M2 (done, headless track):** C decoder + registry + applier + widget
   vtables render batches on a real headless LVGL display; CTest green on
   Termux aarch64. SDL window port still pending (smoke-only track).
-- **M3:** JNI bridge wiring (Java pump already unit-tested); counter/button demo end-to-end.
+- **M3 (done, headless track):** JNI bridge (4 methods) + render thread +
+  SPSC event ring + batch queue; Java RuntimePump; cross-language wire test
+  (Java-written batch applied by C, LVGL getters assert); HeadlessDemo
+  end-to-end green on Termux aarch64. SDL window smoke still pending.
 - **M4:** events back-channel, styles, layout (flex/grid descriptors).
 - **M5:** aarch64 EGL port + real-device validation.
 
@@ -198,3 +201,15 @@ wire IDs; per-type C vtable; facades stay state-only).
    debug via staged printf probes or a real Linux host.
 7. LVGL state toggling uses explicit `lv_obj_add_state/remove_state`
    (DEFAULT==0 trap), as already noted in the LVGL9 pitfalls.
+8. **JNI direct buffers expose no position/limit** to native code — only
+   base address + capacity. The Java pump must size-slice each batch into
+   an exact-capacity direct buffer before `applyBatch` (RuntimePump.submit).
+9. **CMake FindJNI fails on Termux/Android** (missing AWT NativeHelper);
+   we only need headers: locate `jni.h` via JAVA_HOME/PREFIX include dirs.
+10. **Static libs into a shared lib need `-fPIC`**
+    (`CMAKE_POSITION_INDEPENDENT_CODE ON`) — aarch64 relocations against
+    LVGL globals fail at link otherwise.
+11. **SPSC overflow record ordering:** the consumer must NOT write into
+    ring slots to prepend a synthetic OVERFLOW record (producer owns
+    unwritten slots); emit it directly into the consumer's output buffer
+    as a prefix instead.

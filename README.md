@@ -60,7 +60,16 @@ LVGL checkout expected at `build/lvgl-961` (or set `LVGL_DIR`).
   LVGL v9.6.1 public headers (`include/lvgl/**`).
 - Java state core done (pre-M3): Node/StateStore/BatchWriter/EventRecord/
   EventDispatcher/DisplayList/Color — all `java.base`-only, unit-tested.
-- Next: M2 (C SDL port + applier), then M3 (JNI wiring).
+- Next: M4 (event trampolines from real input, styles, display-list replay).
+
+## End-to-end demo (M3, headless)
+
+```bash
+tools/run-java-tests.sh                      # Java tests + wire fixture
+cmake --build build/cm -j4                   # native + JNI shared lib
+java -Djava.library.path=build/cm -cp build/classes io.lvjb.demo.HeadlessDemo
+# -> DEMO OK: batches pumped, clean shutdown
+```
 
 ## Native build & tests (M2, headless track)
 
