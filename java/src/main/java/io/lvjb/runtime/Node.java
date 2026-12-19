@@ -42,12 +42,17 @@ public final class Node {
     public List<Node> children() { return java.util.Collections.unmodifiableList(children); }
     public int parentId() { return parent == null ? SCREEN : parent.id; }
 
-    /** Set a property. Equal value => no dirty marking (echo suppression aid). */
+    /** Set a property. Equal value => no dirty marking (echo suppression aid).
+     * byte[] compares by content (blobs are value data, not identities). */
     public Node set(int propId, Object value) {
         Objects.requireNonNull(value, "value");
         checkAlive();
         Object old = props.get(propId);
-        if (Objects.equals(old, value)) return this;
+        boolean equal = Objects.equals(old, value);
+        if (!equal && old instanceof byte[] && value instanceof byte[]) {
+            equal = java.util.Arrays.equals((byte[]) old, (byte[]) value);
+        }
+        if (equal) return this;
         props.put(propId, value);
         dirtyProps.put(propId, value);
         return this;

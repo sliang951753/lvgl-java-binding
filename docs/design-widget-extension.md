@@ -111,13 +111,15 @@ Rules for facades:
 - Facades live in `io.lvjb.widgets`, hand-written (they are API, not
   LVGL-derived data). Generated code stays confined to `io.lvjb.generated`.
 
-### Step 4: tests (required for merge)
+### Step 4: tests + example (required for merge)
 
 1. Java: facade sets expected props/mask on the Node (pure state test).
 2. Java: batch bytes for the new IDs match the wire spec (BatchWriter test).
 3. C: applier unit test feeds a hand-built batch and asserts LVGL object
    state via LVGL getters (M2 harness, headless display).
 4. Golden example snapshot once SDL port lands (M2+).
+5. **Runnable example** in `io.lvjb.examples` + row in README examples
+   table + registered in tools/run-examples.sh. Every feature ships one.
 
 ### Step 5: docs
 

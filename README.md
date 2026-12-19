@@ -62,13 +62,29 @@ LVGL checkout expected at `build/lvgl-961` (or set `LVGL_DIR`).
   EventDispatcher/DisplayList/Color — all `java.base`-only, unit-tested.
 - Next: M4 (event trampolines from real input, styles, display-list replay).
 
+## Examples (one per feature — mandatory)
+
+Every feature ships a runnable example in `io.lvjb.examples`:
+
+| Feature | Example | Needs native lib |
+|---------|---------|------------------|
+| Codegen constants (M1) | `CodegenConstantsExample` | no |
+| State tree + diff | `StateTreeExample` | no |
+| Event pipeline | `EventPipelineExample` | no |
+| Vector display list | `VectorDisplayListExample` | no |
+| JNI bridge (M3) | `JniBridgeExample` | yes |
+
+Run all: `tools/run-examples.sh` (requires `tools/run-java-tests.sh` first;
+JNI example additionally needs `cmake --build build/cm`).
+New features MUST add an example + a row here before merge.
+
 ## End-to-end demo (M3, headless)
 
 ```bash
 tools/run-java-tests.sh                      # Java tests + wire fixture
 cmake --build build/cm -j4                   # native + JNI shared lib
-java -Djava.library.path=build/cm -cp build/classes io.lvjb.demo.HeadlessDemo
-# -> DEMO OK: batches pumped, clean shutdown
+java -Djava.library.path=build/cm -cp build/classes io.lvjb.examples.JniBridgeExample
+# -> EXAMPLE OK: JniBridgeExample (batches pumped, clean shutdown)
 ```
 
 ## Native build & tests (M2, headless track)

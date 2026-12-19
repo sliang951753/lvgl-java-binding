@@ -132,6 +132,18 @@ class StateStoreTest {
     }
 
     @Test
+    void equalBlobContentDoesNotDirty() {
+        StateStore s = new StateStore();
+        Node n = s.create(WidgetType.VECTOR, null);
+        n.set(PropId.DISPLAY_LIST, new byte[]{1, 2, 3});
+        s.collectDiff();
+        n.set(PropId.DISPLAY_LIST, new byte[]{1, 2, 3}); // same content, new array
+        assertNull(s.collectDiff());
+        n.set(PropId.DISPLAY_LIST, new byte[]{1, 2, 4});
+        assertNotNull(s.collectDiff());
+    }
+
+    @Test
     void seqMonotonic() {
         StateStore s = new StateStore();
         Node n = s.create(WidgetType.OBJ, null);

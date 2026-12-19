@@ -1,4 +1,4 @@
-package io.lvjb.demo;
+package io.lvjb.examples;
 
 import io.lvjb.runtime.EventDispatcher;
 import io.lvjb.runtime.EventMask;
@@ -11,13 +11,14 @@ import io.lvjb.runtime.WidgetType;
 import io.lvjb.runtime.Color;
 
 /**
- * M3 end-to-end demo on the headless port (no windowing needed):
- * Java state thread builds a counter UI, pumps diffs through JNI to the
- * native render thread, simulates ticks, then shuts down cleanly.
+ * Feature: JNI bridge + render thread (M3), end-to-end on the headless
+ * port (no windowing needed). Java state thread builds a counter UI,
+ * pumps diffs through JNI to the native render thread, simulates ticks,
+ * then shuts down cleanly.
  *
- * Run: java -Djava.library.path=build/cm -cp build/classes io.lvjb.demo.HeadlessDemo
+ * Run: java -Djava.library.path=build/cm -cp build/classes io.lvjb.examples.JniBridgeExample
  */
-public final class HeadlessDemo {
+public final class JniBridgeExample {
     public static void main(String[] args) throws Exception {
         NativeBridge.loadLibrary();
         NativeBridge.start(320, 240, "lvjb-demo");
@@ -60,6 +61,6 @@ public final class HeadlessDemo {
         }
 
         NativeBridge.stop();
-        System.out.println("DEMO OK: batches pumped, clean shutdown");
+        System.out.println("EXAMPLE OK: JniBridgeExample (batches pumped, clean shutdown)");
     }
 }
