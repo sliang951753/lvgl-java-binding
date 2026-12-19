@@ -69,6 +69,16 @@
 #define LV_USE_LED      1
 #define LV_USE_SPINNER  1
 
+/* W4: media & code widgets. qrcode selects canvas; lottie needs
+ * vector+ThorVG (already on above). gif = bundled AnimatedGIF, no ext dep. */
+#define LV_USE_ANIMIMG    1
+#define LV_USE_IMAGEBUTTON 1
+#define LV_USE_CANVAS     1
+#define LV_USE_QRCODE     1
+#define LV_USE_BARCODE    1
+#define LV_USE_GIF        1
+#define LV_USE_LOTTIE     1
+
 /* W0: file assets (image src) + PNG decode. Platform fs = POSIX;
  * Java passes paths as "A:/abs/path" (letter fixed here, engine-side). */
 #define LV_USE_FS_POSIX 1

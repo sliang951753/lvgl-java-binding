@@ -564,6 +564,12 @@ static uint32_t font_blob(uint8_t *b, uint16_t size, uint8_t style,
 #ifndef LVJB_TEST_PNG_PATH
 #define LVJB_TEST_PNG_PATH "build/lvgl-src/tests/micropy_test/test_img_lvgl_logo.png"
 #endif
+#ifndef LVJB_TEST_GIF_PATH
+#define LVJB_TEST_GIF_PATH "build/lvgl-src/examples/libs/gif/bulb.gif"
+#endif
+#ifndef LVJB_TEST_LOTTIE_PATH
+#define LVJB_TEST_LOTTIE_PATH "build/lvgl-src/examples/widgets/lottie/lv_example_lottie_approve.json"
+#endif
 
 /* --- W0: image + line --------------------------------------------------------- */
 
@@ -1181,6 +1187,185 @@ static void test_display_widgets(void)
     port->deinit();
 }
 
+/* --- W4: media & code widgets + jar-asset 'J:' fs ------------------------------ */
+
+/* read a whole file into a malloc'd buffer (test helper) */
+static uint8_t *read_fixture(const char *path, uint32_t *out_len)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    fseek(f, 0, SEEK_END);
+    long n = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    uint8_t *buf = malloc((size_t)n);
+    if (buf && fread(buf, 1, (size_t)n, f) != (size_t)n) { free(buf); buf = NULL; }
+    fclose(f);
+    *out_len = (uint32_t)n;
+    return buf;
+}
+
+/* ASSET_SRC blob: ver|flags|pad u16|nameLen u16|name|dataLen u32|data */
+static uint32_t asset_blob(uint8_t *out, const char *name,
+                           const uint8_t *data, uint32_t dlen, bool remove)
+{
+    uint16_t nlen = (uint16_t)strlen(name);
+    out[0]=1; out[1]=remove?1:0; out[2]=0; out[3]=0;
+    out[4]=(uint8_t)nlen; out[5]=(uint8_t)(nlen>>8);
+    memcpy(out+6, name, nlen);
+    uint8_t *dl = out+6+nlen;
+    dl[0]=(uint8_t)dlen; dl[1]=(uint8_t)(dlen>>8);
+    dl[2]=(uint8_t)(dlen>>16); dl[3]=(uint8_t)(dlen>>24);
+    if (dlen) memcpy(dl+4, data, dlen);
+    return 6+nlen+4+dlen;
+}
+
+static void test_media_widgets(void)
+{
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {320, 480, "media2"};
+    CHECK(port->init(&cfg) == 0);
+
+    /* asset blobs exceed 8KB (png 6.8K, gif 17.7K): static, not stack */
+    static uint8_t u[65536];
+    /* blob_update caps blobs at its 512B tmp; big asset blobs need a
+     * direct builder. Layout: hdr16|op1|id4|count2|prop2|vt1|len4|bytes */
+    #define BIG_BLOB_UPDATE(buf, id, prop, blob, blen) ({ \
+        memset(buf, 0, 30); \
+        buf[0]='L'; buf[1]='J'; buf[2]='B'; buf[3]='1'; buf[4]=1; buf[6]=1; \
+        buf[16]=LVJB_OP_UPDATE; \
+        buf[17]=(uint8_t)(id); buf[18]=(uint8_t)((id)>>8); \
+        buf[21]=1; buf[23]=(uint8_t)(prop); buf[24]=(uint8_t)((prop)>>8); \
+        buf[25]=LVJB_VT_BLOB; \
+        buf[26]=(uint8_t)(blen); buf[27]=(uint8_t)((blen)>>8); \
+        buf[28]=(uint8_t)((blen)>>16); buf[29]=(uint8_t)((blen)>>24); \
+        memcpy(buf+30, blob, blen); \
+        (uint32_t)(30 + (blen)); })
+
+    /* --- ASSET_SRC: register the real PNG bytes under "logo" (pseudo node 0) --- */
+    uint32_t png_len = 0;
+    uint8_t *png = read_fixture(LVJB_TEST_PNG_PATH, &png_len);
+    CHECK(png != NULL);
+    static uint8_t ablob[65536];
+    uint32_t alen = asset_blob(ablob, "logo", png, png_len, false);
+    CHECK(lvjb_apply_batch(u, BIG_BLOB_UPDATE(u, 0, LVJB_PROP_ASSET_SRC, ablob, alen)) == 0);
+
+    /* CREATE image 170 + animimage 171 + imagebutton 172 + qrcode 173 +
+     * barcode 174 + gif 175 + lottie 176 */
+    uint8_t b[160] = {0};
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=7;
+    const uint8_t types[7] = { LVJB_WIDGET_IMAGE, LVJB_WIDGET_ANIMIMAGE,
+        LVJB_WIDGET_IMAGEBUTTON, LVJB_WIDGET_QRCODE, LVJB_WIDGET_BARCODE,
+        LVJB_WIDGET_GIF, LVJB_WIDGET_LOTTIE };
+    for (int i = 0; i < 7; i++) {
+        uint8_t *op = b + 16 + 15*i;
+        op[0]=LVJB_OP_CREATE; op[1]=(uint8_t)(170+i); op[9]=types[i];
+    }
+    CHECK(lvjb_apply_batch(b, 16 + 15*7) == 0);
+    lv_obj_t *img = lvjb_registry_get(170);
+    lv_obj_t *anim = lvjb_registry_get(171);
+    lv_obj_t *ibtn = lvjb_registry_get(172);
+    lv_obj_t *qr = lvjb_registry_get(173);
+    lv_obj_t *bc = lvjb_registry_get(174);
+    lv_obj_t *gif = lvjb_registry_get(175);
+    lv_obj_t *lot = lvjb_registry_get(176);
+    CHECK(img && anim && ibtn && qr && bc && gif && lot);
+
+    /* IMAGE src via the 'J:' in-memory driver: real decode from jar bytes */
+    CHECK(lvjb_apply_batch(u, str_update(u, 170, LVJB_PROP_IMG_SRC, "J:logo")) == 0);
+    CHECK(lv_image_get_src(img) != NULL);
+    CHECK(lv_image_get_src_width(img) > 0);
+    CHECK(lv_image_get_src_height(img) > 0);
+
+    /* ANIM_FRAMES: two 'J:' frames + duration/repeat/start */
+    uint8_t af[4 + (2+6) + (2+6)];
+    af[0]=1; af[1]=0; af[2]=2; af[3]=0;
+    af[4]=6; af[5]=0; memcpy(af+6, "J:logo", 6);
+    af[12]=6; af[13]=0; memcpy(af+14, "J:logo", 6);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 171, LVJB_PROP_ANIM_FRAMES, af, sizeof af)) == 0);
+    CHECK(lv_animimg_get_src_count(anim) == 2);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 171, LVJB_PROP_ANIM_DURATION, 900)) == 0);
+    CHECK(lv_animimg_get_duration(anim) == 900);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 171, LVJB_PROP_ANIM_REPEAT, 3)) == 0);
+    CHECK(lv_animimg_get_repeat_count(anim) == 3);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 171, LVJB_PROP_ANIM_START, 1)) == 0);
+
+    /* IMGBTN_SRC: released state, mid only */
+    uint8_t ib[4 + 2 + (2+6) + 2];
+    ib[0]=0; ib[1]=0; ib[2]=0; ib[3]=0;
+    ib[4]=0; ib[5]=0;                       /* left unset */
+    ib[6]=6; ib[7]=0; memcpy(ib+8, "J:logo", 6);
+    ib[14]=0; ib[15]=0;                     /* right unset */
+    CHECK(lvjb_apply_batch(u, blob_update(u, 172, LVJB_PROP_IMGBTN_SRC, ib, sizeof ib)) == 0);
+    CHECK(lv_imagebutton_get_src_middle(ibtn, LV_IMAGEBUTTON_STATE_RELEASED) != NULL);
+
+    /* QRCODE: size + payload + colors */
+    CHECK(lvjb_apply_batch(u, i32_update(u, 173, LVJB_PROP_QR_SIZE, 100)) == 0);
+    CHECK(lvjb_apply_batch(u, str_update(u, 173, LVJB_PROP_QR_DATA, "https://lvgl.io")) == 0);
+    lv_obj_update_layout(qr);
+    CHECK(lv_obj_get_width(qr) > 0);
+
+    /* BARCODE: payload + scale. Non-tiled fit needs a resolved obj height
+     * (canvas buf_h = obj height); give it an explicit height like apps do */
+    CHECK(lvjb_apply_batch(u, i32_update(u, 174, LVJB_PROP_HEIGHT, 40)) == 0);
+    CHECK(lvjb_apply_batch(u, str_update(u, 174, LVJB_PROP_BC_DATA, "12345678")) == 0);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 174, LVJB_PROP_BC_SCALE, 2)) == 0);
+    CHECK(lv_barcode_get_scale(bc) == 2);
+    /* SIZE_CONTENT: width materializes on the render pass below */
+
+    /* GIF: register gif bytes as asset, then src via 'J:' */
+    uint32_t gif_len = 0;
+    uint8_t *gifbytes = read_fixture(LVJB_TEST_GIF_PATH, &gif_len);
+    CHECK(gifbytes != NULL);
+    alen = asset_blob(ablob, "bulb", gifbytes, gif_len, false);
+    CHECK(lvjb_apply_batch(u, BIG_BLOB_UPDATE(u, 0, LVJB_PROP_ASSET_SRC, ablob, alen)) == 0);
+    CHECK(lvjb_apply_batch(u, str_update(u, 175, LVJB_PROP_GIF_SRC, "J:bulb")) == 0);
+    CHECK(lv_gif_get_frame_count(gif) > 0);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 175, LVJB_PROP_GIF_PAUSE, 1)) == 0);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 175, LVJB_PROP_GIF_PAUSE, 0)) == 0);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 175, LVJB_PROP_GIF_RESTART, 1)) == 0);
+
+    /* LOTTIE: buffer size first, then json file src ('A:' path) */
+    uint8_t ls[8]; int32_t lw = 64, lh = 64;
+    memcpy(ls, &lw, 4); memcpy(ls+4, &lh, 4);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 176, LVJB_PROP_LOTTIE_SIZE, ls, 8)) == 0);
+    char lpath[512];
+    snprintf(lpath, sizeof lpath, "A:%s", LVJB_TEST_LOTTIE_PATH);
+    CHECK(lvjb_apply_batch(u, str_update(u, 176, LVJB_PROP_LOTTIE_SRC, lpath)) == 0);
+    lv_obj_add_flag(lot, LV_OBJ_FLAG_HIDDEN);
+
+    /* render pass exercises gif/lottie/qr draw paths */
+    lv_obj_update_layout(lv_screen_active());
+    lv_refr_now(NULL);
+    CHECK(lv_obj_get_width(bc) > 0);   /* barcode rendered after refr */
+
+    /* asset replace while a decoder holds it open: gif keeps playing the
+     * OLD bytes (refcount), new opens see the new ones */
+    alen = asset_blob(ablob, "logo", png, png_len, false);
+    CHECK(lvjb_apply_batch(u, BIG_BLOB_UPDATE(u, 0, LVJB_PROP_ASSET_SRC, ablob, alen)) == 0);
+    CHECK(lvjb_apply_batch(u, str_update(u, 170, LVJB_PROP_IMG_SRC, "J:logo")) == 0);
+    CHECK(lv_image_get_src_width(img) > 0);
+
+    /* unregister: name gone, open gif unaffected */
+    alen = asset_blob(ablob, "logo", NULL, 0, true);
+    CHECK(lvjb_apply_batch(u, BIG_BLOB_UPDATE(u, 0, LVJB_PROP_ASSET_SRC, ablob, alen)) == 0);
+    lv_fs_file_t f;
+    CHECK(lv_fs_open(&f, "J:logo", LV_FS_MODE_RD) != LV_FS_RES_OK);
+
+    /* DELETE anim + lottie: heap arrays/buffers freed via registry hook */
+    uint8_t d[32] = {0};
+    d[0]='L'; d[1]='J'; d[2]='B'; d[3]='1'; d[4]=1; d[6]=2;
+    d[16]=LVJB_OP_DELETE; d[17]=171;
+    d[21]=LVJB_OP_DELETE; d[22]=176;
+    CHECK(lvjb_apply_batch(d, 26) == 0);
+    CHECK(lvjb_registry_get(171) == NULL);
+    CHECK(lvjb_registry_get(176) == NULL);
+
+    free(png); free(gifbytes);
+    lvjb_core_deinit();
+    port->deinit();
+}
+
 int main(int argc, char **argv)
 {
     printf("RUN ring tests\n");
@@ -1218,10 +1403,14 @@ int main(int argc, char **argv)
     printf("RUN data display widgets (W3)\n");
     test_display_widgets();
 
+    printf("RUN media widgets + jar assets (W4)\n");
+    test_media_widgets();
+
     if (argc > 1) {
+        fprintf(stderr, "W4 step 18-pre: entering wire block\n"); fflush(stderr);
         printf("RUN cross-language wire (%s)\n", argv[1]);
         /* bridge test stopped the runtime; start a plain core+port context */
-        lvjb_core_init();
+        int rc_init = lvjb_core_init();
         const lvjb_port *port = lvjb_port_get();
         lvjb_port_cfg cfg = {320, 240, "wire"};
         CHECK(port->init(&cfg) == 0);

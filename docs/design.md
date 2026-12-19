@@ -305,4 +305,21 @@ wire IDs; per-type C vtable; facades stay state-only).
     implemented as 12B (phantom extra u16) — Java allocated 24B for a
     22B payload and the C side read values 2 bytes off. The byte-level
     Java test caught the Java side; the C value assertions caught the
-    C side. Header is 10B; both sides + tests now agree.
+    C side. Header is 10B; both sides + tests now agree.25. **Jar assets (W4 Plan A): bytes cross JNI once, as data.** Java reads
+    its own classpath (`getResourceAsStream`) and registers name->bytes
+    via ASSET_SRC on pseudo node 0; C serves them through a runtime-
+    registered in-memory fs driver (`lv_fs_drv_register`, letter 'J').
+    Zero upcalls. Buffers are refcounted: an open decoder cursor holds
+    its own ref, so replace/unregister mid-decode is safe (old bytes die
+    with the last cursor).
+26. **lv_lottie_class is not declared in the 9.6.1 public header** (only
+    defined in lv_lottie.c) — vtable users need an explicit extern.
+27. **Non-tiled barcode needs a resolved object HEIGHT before update**:
+    `barcode_fit` sizes the canvas buffer as bars_px x obj-height; with
+    SIZE_CONTENT height 0 the render fails silently (draw buf stays
+    NULL). Set HEIGHT explicitly (or use tiled mode) before BC_DATA.
+28. **Test buffers must fit the biggest blob**: a 17KB gif asset in an
+    8KB stack batch buffer smashed the stack (segfault far from the
+    write, after the test "passed"). Use static/heap buffers sized to
+    the fixture, and remember `blob_update`-style helpers may cap blob
+    length at their internal tmp size.

@@ -12,6 +12,10 @@
 #include "lvjb/lvjb_forms.h"
 #include "lvjb/lvjb_nav.h"
 #include "lvjb/lvjb_display.h"
+#include "lvjb/lvjb_media2.h"
+/* lv_lottie_class is defined in lv_lottie.c but not declared in the
+ * public header (9.6.1); declare it here for the vtable class_p. */
+extern const lv_obj_class_t lv_lottie_class;
 #include <stdlib.h>
 #include <string.h>
 
@@ -591,6 +595,148 @@ static bool spinner_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
 }
 static const lvjb_widget_vt vt_spinner = { &lv_spinner_class, spinner_create, spinner_set };
 
+/* --- W4: media & code widgets ------------------------------------------------ */
+
+static lv_obj_t *animimage_create(lv_obj_t *parent) { return lv_animimg_create(parent); }
+static bool animimage_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
+{
+    switch (p) {
+        case LVJB_PROP_ANIM_FRAMES:
+            return v->type == LVJB_VT_BLOB &&
+                   lvjb_media2_anim_frames(o, lvjb_registry_id_of(o), v->blob, v->blob_len);
+        case LVJB_PROP_ANIM_DURATION: lv_animimg_set_duration(o, (uint32_t)v->i32); return true;
+        case LVJB_PROP_ANIM_REPEAT:   lv_animimg_set_repeat_count(o, (uint32_t)v->i32); return true;
+        case LVJB_PROP_ANIM_START:    if (v->i32) lv_animimg_start(o); return true;
+        default: return false;
+    }
+}
+static const lvjb_widget_vt vt_animimage = { &lv_animimg_class, animimage_create, animimage_set };
+
+static lv_obj_t *imagebutton_create(lv_obj_t *parent) { return lv_imagebutton_create(parent); }
+static bool imagebutton_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
+{
+    if (p != LVJB_PROP_IMGBTN_SRC || v->type != LVJB_VT_BLOB) return false;
+    /* blob: state u8 | pad u8 | pad u16 | 3 * (len u16 | path); len 0 = NULL part */
+    const uint8_t *b = v->blob; uint32_t len = v->blob_len;
+    if (len < 4) return false;
+    uint8_t state = b[0];
+    if (state >= LV_IMAGEBUTTON_STATE_NUM) return false;
+    char *parts[3] = {NULL, NULL, NULL};
+    uint32_t off = 4;
+    for (int i = 0; i < 3; i++) {
+        if (off + 2 > len) goto fail;
+        uint16_t n = (uint16_t)(b[off] | b[off+1] << 8);
+        off += 2;
+        if (off + n > len) goto fail;
+        if (n > 0) {
+            parts[i] = malloc((size_t)n + 1);
+            if (!parts[i]) goto fail;
+            memcpy(parts[i], b + off, n); parts[i][n] = '\0';
+        }
+        off += n;
+    }
+    if (off != len) goto fail;
+    /* LVGL strdups file srcs internally; short-lived dups are safe */
+    lv_imagebutton_set_src(o, (lv_imagebutton_state_t)state,
+                           parts[0], parts[1], parts[2]);
+    for (int i = 0; i < 3; i++) free(parts[i]);
+    return true;
+fail:
+    for (int i = 0; i < 3; i++) free(parts[i]);
+    return false;
+}
+static const lvjb_widget_vt vt_imagebutton = { &lv_imagebutton_class, imagebutton_create, imagebutton_set };
+
+static lv_obj_t *qrcode_create(lv_obj_t *parent) { return lv_qrcode_create(parent); }
+static bool qrcode_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
+{
+    switch (p) {
+        case LVJB_PROP_QR_DATA: {
+            if (v->type != LVJB_VT_STR) return false;
+            char *s = dup_str(v);
+            if (!s) return true;
+            lv_qrcode_update(o, s, v->str_len);   /* LVGL copies the payload */
+            free(s);
+            return true;
+        }
+        case LVJB_PROP_QR_SIZE:  lv_qrcode_set_size(o, v->i32); return true;
+        case LVJB_PROP_QR_DARK:
+            lv_qrcode_set_dark_color(o, lv_color_make((v->i32>>16)&0xFF,(v->i32>>8)&0xFF,v->i32&0xFF));
+            return true;
+        case LVJB_PROP_QR_LIGHT:
+            lv_qrcode_set_light_color(o, lv_color_make((v->i32>>16)&0xFF,(v->i32>>8)&0xFF,v->i32&0xFF));
+            return true;
+        default: return false;
+    }
+}
+static const lvjb_widget_vt vt_qrcode = { &lv_qrcode_class, qrcode_create, qrcode_set };
+
+static lv_obj_t *barcode_create(lv_obj_t *parent) { return lv_barcode_create(parent); }
+static bool barcode_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
+{
+    switch (p) {
+        case LVJB_PROP_BC_DATA: {
+            if (v->type != LVJB_VT_STR) return false;
+            char *s = dup_str(v);
+            if (!s) return true;
+            lv_barcode_update(o, s);
+            free(s);
+            return true;
+        }
+        case LVJB_PROP_BC_SCALE: lv_barcode_set_scale(o, (uint16_t)v->i32); return true;
+        case LVJB_PROP_BC_DIR:   lv_barcode_set_direction(o, (lv_dir_t)v->i32); return true;
+        case LVJB_PROP_BC_DARK:
+            lv_barcode_set_dark_color(o, lv_color_make((v->i32>>16)&0xFF,(v->i32>>8)&0xFF,v->i32&0xFF));
+            return true;
+        case LVJB_PROP_BC_LIGHT:
+            lv_barcode_set_light_color(o, lv_color_make((v->i32>>16)&0xFF,(v->i32>>8)&0xFF,v->i32&0xFF));
+            return true;
+        default: return false;
+    }
+}
+static const lvjb_widget_vt vt_barcode = { &lv_barcode_class, barcode_create, barcode_set };
+
+static lv_obj_t *gif_create(lv_obj_t *parent) { return lv_gif_create(parent); }
+static bool gif_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
+{
+    switch (p) {
+        case LVJB_PROP_GIF_SRC: {
+            if (v->type != LVJB_VT_STR) return false;
+            char *s = dup_str(v);
+            if (!s) return true;
+            lv_gif_set_src(o, s);
+            free(s);
+            return true;
+        }
+        case LVJB_PROP_GIF_RESTART: if (v->i32) lv_gif_restart(o); return true;
+        case LVJB_PROP_GIF_PAUSE:
+            if (v->i32) lv_gif_pause(o); else lv_gif_resume(o);
+            return true;
+        default: return false;
+    }
+}
+static const lvjb_widget_vt vt_gif = { &lv_gif_class, gif_create, gif_set };
+
+static lv_obj_t *lottie_create(lv_obj_t *parent) { return lv_lottie_create(parent); }
+static bool lottie_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
+{
+    switch (p) {
+        case LVJB_PROP_LOTTIE_SRC: {
+            if (v->type != LVJB_VT_STR) return false;
+            char *s = dup_str(v);
+            if (!s) return true;
+            lv_lottie_set_src_file(o, s);
+            free(s);
+            return true;
+        }
+        case LVJB_PROP_LOTTIE_SIZE:
+            return v->type == LVJB_VT_BLOB &&
+                   lvjb_media2_lottie_size(o, lvjb_registry_id_of(o), v->blob, v->blob_len);
+        default: return false;
+    }
+}
+static const lvjb_widget_vt vt_lottie = { &lv_lottie_class, lottie_create, lottie_set };
+
 /* --- registry table (indexed by wire type) --------------------------------- */
 
 static const lvjb_widget_vt *g_vtables[] = {
@@ -624,6 +770,12 @@ static const lvjb_widget_vt *g_vtables[] = {
     [LVJB_WIDGET_ARCLABEL]     = &vt_arclabel,
     [LVJB_WIDGET_LED]          = &vt_led,
     [LVJB_WIDGET_SPINNER]      = &vt_spinner,
+    [LVJB_WIDGET_ANIMIMAGE]    = &vt_animimage,
+    [LVJB_WIDGET_IMAGEBUTTON]  = &vt_imagebutton,
+    [LVJB_WIDGET_QRCODE]       = &vt_qrcode,
+    [LVJB_WIDGET_BARCODE]      = &vt_barcode,
+    [LVJB_WIDGET_GIF]          = &vt_gif,
+    [LVJB_WIDGET_LOTTIE]       = &vt_lottie,
 };
 
 const lvjb_widget_vt *lvjb_widget_vtable(uint16_t widget_type)

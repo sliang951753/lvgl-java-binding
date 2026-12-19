@@ -28,7 +28,7 @@ public final class BatchWriter {
     public static final int VT_STR = 4;
     public static final int VT_BLOB = 5;
 
-    private final ByteBuffer buf;
+    private ByteBuffer buf;
     private int opCount;
 
     public BatchWriter(int capacity) {
@@ -36,23 +36,41 @@ public final class BatchWriter {
         buf.position(HEADER_SIZE); // header patched in finish()
     }
 
+    /** Grow the direct buffer when a large blob (e.g. jar asset bytes)
+     * would overflow. Position/opCount survive; capacity doubles. */
+    private void ensure(int extra) {
+        if (buf.remaining() >= extra) return;
+        int cap = buf.capacity();
+        int pos = buf.position();
+        while (cap - pos < extra) cap *= 2;
+        ByteBuffer nb = ByteBuffer.allocateDirect(cap).order(ByteOrder.LITTLE_ENDIAN);
+        buf.flip();
+        nb.put(buf);
+        nb.position(pos);
+        buf = nb;
+    }
+
     public void create(int id, int parentId, WidgetType type, int eventMask) {
+        ensure(15);
         buf.put((byte) OP_CREATE).putInt(id).putInt(parentId)
            .putShort((short) type.wire).putInt(eventMask);
         opCount++;
     }
 
     public void delete(int id) {
+        ensure(5);
         buf.put((byte) OP_DELETE).putInt(id);
         opCount++;
     }
 
     public void reparent(int id, int newParentId, int index) {
+        ensure(11);
         buf.put((byte) OP_REPARENT).putInt(id).putInt(newParentId).putShort((short) index);
         opCount++;
     }
 
     public void reorder(int id, int index) {
+        ensure(7);
         buf.put((byte) OP_REORDER).putInt(id).putShort((short) index);
         opCount++;
     }
@@ -61,6 +79,14 @@ public final class BatchWriter {
     public void update(int id, Map<Integer, Object> props) {
         if (props.isEmpty()) throw new IllegalArgumentException("empty UPDATE");
         if (props.size() > 0xFFFF) throw new IllegalArgumentException("too many props");
+        int need = 7;
+        for (Object v : props.values()) {
+            need += 3;
+            if (v instanceof String) need += 2 + ((String) v).getBytes(StandardCharsets.UTF_8).length;
+            else if (v instanceof byte[]) need += 4 + ((byte[]) v).length;
+            else need += 4;
+        }
+        ensure(need);
         buf.put((byte) OP_UPDATE).putInt(id).putShort((short) props.size());
         for (Map.Entry<Integer, Object> e : props.entrySet()) {
             int propId = e.getKey();
@@ -70,7 +96,9 @@ public final class BatchWriter {
                 int iv = (Integer) v;
                 // color props travel as U32, everything else I32
                 boolean unsigned = propId == PropId.BG_COLOR || propId == PropId.TEXT_COLOR
-                        || propId == PropId.BORDER_COLOR;
+                        || propId == PropId.BORDER_COLOR || propId == PropId.LED_COLOR
+                        || propId == PropId.QR_DARK || propId == PropId.QR_LIGHT
+                        || propId == PropId.BC_DARK || propId == PropId.BC_LIGHT;
                 buf.put((byte) (unsigned ? VT_U32 : VT_I32)).putInt(iv);
             } else if (v instanceof Float) {
                 buf.put((byte) VT_F32).putFloat((Float) v);

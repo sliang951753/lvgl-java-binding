@@ -65,6 +65,8 @@ add_library(lvjb_core STATIC
     native/src/core/lvjb_forms.c
     native/src/core/lvjb_nav.c
     native/src/core/lvjb_display.c
+    native/src/core/lvjb_assets.c
+    native/src/core/lvjb_media2.c
 )
 target_include_directories(lvjb_core PUBLIC native/include)
 target_link_libraries(lvjb_core PUBLIC lvgl)
@@ -131,7 +133,9 @@ if(LVJB_BUILD_TESTS)
         LVJB_TEST_TTF_PATH="${lvgl_SOURCE_DIR}/examples/libs/tiny_ttf/Ubuntu-Medium.ttf"
         LVJB_TEST_TTF2_PATH="${lvgl_SOURCE_DIR}/examples/libs/freetype/Lato-Regular.ttf")
     target_compile_definitions(test_bridge PRIVATE
-        LVJB_TEST_PNG_PATH="${lvgl_SOURCE_DIR}/tests/micropy_test/test_img_lvgl_logo.png")
+        LVJB_TEST_PNG_PATH="${lvgl_SOURCE_DIR}/tests/micropy_test/test_img_lvgl_logo.png"
+        LVJB_TEST_GIF_PATH="${lvgl_SOURCE_DIR}/examples/libs/gif/bulb.gif"
+        LVJB_TEST_LOTTIE_PATH="${lvgl_SOURCE_DIR}/examples/widgets/lottie/lv_example_lottie_approve.json")
     # cross-language fixture: Java test writes build/wire-fixture.bin;
     # run tools/run-java-tests.sh first, then ctest picks it up.
     add_test(NAME bridge_and_wire

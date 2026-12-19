@@ -26,6 +26,10 @@ python tools/codegen/run.py --lvgl-dir "$LVGL_DIR" --out java/src/main/java \
 echo "== compile (release 11) =="
 mkdir -p build/classes build/test-classes
 javac --release 11 -d build/classes $(find java/src/main/java -name '*.java')
+# classpath resources (jar-packed assets for AssetRegistry examples/tests)
+if [ -d java/src/main/resources ]; then
+    cp -r java/src/main/resources/. build/classes/
+fi
 javac --release 11 -cp "build/classes:$JUNIT_JAR" -d build/test-classes \
     $(find java/src/test/java -name '*.java')
 

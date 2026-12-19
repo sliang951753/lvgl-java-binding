@@ -107,4 +107,25 @@ public final class PropId {
     public static final int LED_COLOR    = 91;  // U32 ARGB (led)
     public static final int SPIN_TIME    = 92;  // I32 ms (spinner)
     public static final int SPIN_ARC     = 93;  // I32 deg sweep (spinner)
+    // --- W4: media & code widgets (append-only) ---
+    public static final int ASSET_SRC    = 94;  // BLOB AssetRegistry (pseudo node 0, 'J:' fs)
+    public static final int ANIM_FRAMES  = 95;  // BLOB Media2.animFrames
+    public static final int ANIM_DURATION= 96;  // I32 ms (animimage)
+    public static final int ANIM_REPEAT  = 97;  // I32 count, 0xFFFFFFFF infinite
+    public static final int ANIM_START   = 98;  // I32 1: (re)start playback
+    public static final int IMGBTN_SRC   = 99;  // BLOB Media2.imageButtonSrc
+    public static final int QR_DATA      = 100; // STR payload (qrcode)
+    public static final int QR_SIZE      = 101; // I32 px (qrcode)
+    public static final int QR_DARK      = 102; // U32 ARGB (qrcode)
+    public static final int QR_LIGHT     = 103; // U32 ARGB (qrcode)
+    public static final int BC_DATA      = 104; // STR CODE128 payload (barcode)
+    public static final int BC_SCALE     = 105; // I32 (barcode)
+    public static final int BC_DIR       = 106; // I32 LvDir (barcode)
+    public static final int BC_DARK      = 107; // U32 ARGB (barcode)
+    public static final int BC_LIGHT     = 108; // U32 ARGB (barcode)
+    public static final int GIF_SRC      = 109; // STR fs path (gif)
+    public static final int GIF_RESTART  = 110; // I32 1: restart
+    public static final int GIF_PAUSE    = 111; // I32 1 pause / 0 resume
+    public static final int LOTTIE_SRC   = 112; // STR fs path to .json (lottie)
+    public static final int LOTTIE_SIZE  = 113; // BLOB Media2.lottieSize
 }

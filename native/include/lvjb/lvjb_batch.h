@@ -86,6 +86,13 @@ enum lvjb_widget_type {
     LVJB_WIDGET_ARCLABEL     = 31,
     LVJB_WIDGET_LED          = 32,
     LVJB_WIDGET_SPINNER      = 33,
+    /* W4: media & code widgets (append-only) */
+    LVJB_WIDGET_ANIMIMAGE    = 34,
+    LVJB_WIDGET_IMAGEBUTTON  = 35,
+    LVJB_WIDGET_QRCODE       = 36,
+    LVJB_WIDGET_BARCODE      = 37,
+    LVJB_WIDGET_GIF          = 38,
+    LVJB_WIDGET_LOTTIE       = 39,
     LVJB_WIDGET_TAB_PAGE     = 17,  /* parent must be TABVIEW; TEXT = tab name */
     LVJB_WIDGET_TILE         = 18,  /* parent must be TILEVIEW; TILE_DESC */
 };
@@ -190,6 +197,27 @@ enum lvjb_prop_id {
     LVJB_PROP_LED_COLOR    = 91,  /* U32 ARGB (led) */
     LVJB_PROP_SPIN_TIME    = 92,  /* I32 ms (spinner) */
     LVJB_PROP_SPIN_ARC     = 93,  /* I32 deg sweep (spinner) */
+    /* W4: media & code props (append-only) */
+    LVJB_PROP_ASSET_SRC    = 94,  /* BLOB AssetRegistry (pseudo node 0, 'J:' fs) */
+    LVJB_PROP_ANIM_FRAMES  = 95,  /* BLOB: ver|pad|count u16|count*(len u16|path) */
+    LVJB_PROP_ANIM_DURATION= 96,  /* I32 ms (animimage) */
+    LVJB_PROP_ANIM_REPEAT  = 97,  /* I32 count, 0xFFFFFFFF = infinite */
+    LVJB_PROP_ANIM_START   = 98,  /* I32 1: (re)start playback */
+    LVJB_PROP_IMGBTN_SRC   = 99,  /* BLOB: state u8|pad u8|pad u16|3*(len u16|path) */
+    LVJB_PROP_QR_DATA      = 100, /* STR payload (qrcode) */
+    LVJB_PROP_QR_SIZE      = 101, /* I32 px (qrcode) */
+    LVJB_PROP_QR_DARK      = 102, /* U32 ARGB (qrcode) */
+    LVJB_PROP_QR_LIGHT     = 103, /* U32 ARGB (qrcode) */
+    LVJB_PROP_BC_DATA      = 104, /* STR payload CODE128 (barcode) */
+    LVJB_PROP_BC_SCALE     = 105, /* I32 1..n (barcode) */
+    LVJB_PROP_BC_DIR       = 106, /* I32 LvDir (barcode) */
+    LVJB_PROP_BC_DARK      = 107, /* U32 ARGB (barcode) */
+    LVJB_PROP_BC_LIGHT     = 108, /* U32 ARGB (barcode) */
+    LVJB_PROP_GIF_SRC      = 109, /* STR fs path (gif) */
+    LVJB_PROP_GIF_RESTART  = 110, /* I32 1: restart playback */
+    LVJB_PROP_GIF_PAUSE    = 111, /* I32 1 pause / 0 resume */
+    LVJB_PROP_LOTTIE_SRC   = 112, /* STR fs path to .json (lottie) */
+    LVJB_PROP_LOTTIE_SIZE  = 113, /* BLOB: w i32 | h i32 (allocates draw buffer) */
 };
 
 /** Event mask bits (mirrors EventMask.java). */

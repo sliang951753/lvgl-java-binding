@@ -97,7 +97,7 @@ Codegen: LvChartType/LvChartAxis/LvScaleMode/LvArclabelDir (25 classes,
 288 constants). `Display.java` helpers + DisplayTest (10). C display
 test group + DataDisplayExample. Java 75/75, ctest 2/2, examples 13/13.
 
-## W4 — media & code widgets (T1, external libs)
+## W4 — media & code widgets (T1) (DONE, canvas descoped)
 
 | widget | dependency | strategy |
 |--------|-----------|----------|
@@ -111,6 +111,23 @@ test group + DataDisplayExample. Java 75/75, ctest 2/2, examples 13/13.
 
 - Example: `MediaExample` (animimage frames + qrcode + barcode + gif).
   Commit W4.
+
+Shipped: widget ids 34..39 (ANIMIMAGE/IMAGEBUTTON/QRCODE/BARCODE/GIF/
+LOTTIE), props 94..113. **Plan A jar assets implemented**: ASSET_SRC(94)
+on pseudo node 0 -> `lvjb_assets.c` name->refcounted-bytes table +
+runtime-registered 'J:' in-memory fs driver (zero upcalls; replace/
+unregister safe mid-decode). `lvjb_media2.c` owns anim frame arrays +
+lottie draw buffers (registry-hook freed). All deps internal: qrcodegen,
+code128, AnimatedGIF, ThorVG lottie — no external libs. BatchWriter grew
+auto-grow (direct-buffer doubling) for multi-MB asset blobs; color-prop
+U32 list extended. Java `AssetRegistry` (registerResource reads the
+classpath HERE) + `Media2` descriptors + Media2Test (9). C media test
+group decodes a real PNG + GIF through 'J:', lottie json via 'A:'.
+Resources ship in java/src/main/resources/assets/ (copied to
+build/classes by run-java-tests.sh). Design lessons 25-28 (lottie class
+extern, barcode HEIGHT prerequisite, test buffer sizing).
+Canvas: descoped to T3 note (pixel-upload story needs its own design).
+Java 84/84, ctest 2/2, examples 14/14.
 
 ### W4 design item: jar-packed assets (Plan A, approved)
 

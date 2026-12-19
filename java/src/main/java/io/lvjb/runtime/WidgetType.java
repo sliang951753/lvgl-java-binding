@@ -39,7 +39,14 @@ public enum WidgetType {
     SPAN(30),
     ARCLABEL(31),
     LED(32),
-    SPINNER(33);
+    SPINNER(33),
+    // W4: media & code widgets (append-only)
+    ANIMIMAGE(34),
+    IMAGEBUTTON(35),
+    QRCODE(36),
+    BARCODE(37),
+    GIF(38),
+    LOTTIE(39);
 
     public final int wire;
 

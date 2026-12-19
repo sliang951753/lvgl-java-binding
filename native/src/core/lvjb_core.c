@@ -18,6 +18,8 @@
 #include "lvjb/lvjb_forms.h"
 #include "lvjb/lvjb_nav.h"
 #include "lvjb/lvjb_display.h"
+#include "lvjb/lvjb_assets.h"
+#include "lvjb/lvjb_media2.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -216,10 +218,10 @@ static int op_update(cursor *c)
     uint32_t id = rd_u32(c);
     uint16_t n = rd_u16(c);
     if (c->bad) return -4;
-    /* node id 0 = font-config pseudo node (FONT_SRC/FONT_ALIAS): the
-     * op shape stays UPDATE, no new opcode, wire v1 unchanged */
-    bool font_cfg = (id == LVJB_PARENT_SCREEN);
-    lv_obj_t *obj = font_cfg ? NULL : lvjb_registry_get(id);
+    /* node id 0 = config pseudo node (FONT_SRC/FONT_ALIAS/ASSET_SRC):
+     * the op shape stays UPDATE, no new opcode, wire v1 unchanged */
+    bool cfg_node = (id == LVJB_PARENT_SCREEN);
+    lv_obj_t *obj = cfg_node ? NULL : lvjb_registry_get(id);
     const lvjb_widget_vt *vt = NULL;
     if (obj) {
         /* exact class match: subclasses (slider extends bar) must find
@@ -231,7 +233,7 @@ static int op_update(cursor *c)
         if (rec_type != 0xFFFF) vt = lvjb_widget_vtable(rec_type);
         if (!vt) {
             const lv_obj_class_t *cls = lv_obj_get_class(obj);
-            for (uint16_t t = 0; t <= LVJB_WIDGET_SPINNER; t++) {
+            for (uint16_t t = 0; t <= LVJB_WIDGET_LOTTIE; t++) {
                 const lvjb_widget_vt *cand = lvjb_widget_vtable(t);
                 if (cand && cand->class_p == cls) { vt = cand; break; }
             }
@@ -242,16 +244,18 @@ static int op_update(cursor *c)
         lvjb_value_view v;
         memset(&v, 0, sizeof v);
         if (!rd_value(c, &v)) return -4;
-        if (font_cfg) {
-            /* font-config pseudo node: only FONT_SRC/FONT_ALIAS allowed */
+        if (cfg_node) {
+            /* config pseudo node: FONT_SRC/FONT_ALIAS/ASSET_SRC only */
             if (v.type != LVJB_VT_BLOB) return -4;
             bool ok = false;
             if (prop == LVJB_PROP_FONT_SRC)
                 ok = lvjb_fonts_src(v.blob, v.blob_len);
             else if (prop == LVJB_PROP_FONT_ALIAS)
                 ok = lvjb_fonts_alias(v.blob, v.blob_len);
+            else if (prop == LVJB_PROP_ASSET_SRC)
+                ok = lvjb_assets_src(v.blob, v.blob_len);
             if (!ok)
-                fprintf(stderr, "lvjb: font config prop %u rejected\n", prop);
+                fprintf(stderr, "lvjb: config prop %u rejected\n", prop);
             continue; /* registration errors must not kill the batch */
         }
         if (!obj) continue; /* node skipped earlier (unknown type): drain props */
@@ -311,6 +315,7 @@ static void on_registry_remove(lv_obj_t *obj)
     lvjb_forms_forget(lvjb_registry_id_of(obj));
     lvjb_nav_forget(lvjb_registry_id_of(obj));
     lvjb_display_forget(lvjb_registry_id_of(obj));
+    lvjb_media2_forget(lvjb_registry_id_of(obj));
 }
 
 int lvjb_core_init(void)
@@ -318,12 +323,14 @@ int lvjb_core_init(void)
     lv_init();
     lvjb_registry_set_remove_cb(on_registry_remove);
     if (lvjb_fonts_init() != 0) return -1;
+    if (lvjb_assets_init() != 0) return -1;
     return lvjb_registry_init();
 }
 
 void lvjb_core_deinit(void)
 {
     lvjb_registry_deinit();
+    lvjb_assets_deinit();
     lvjb_fonts_deinit();
 }
 
