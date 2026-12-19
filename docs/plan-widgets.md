@@ -18,14 +18,18 @@ Rules that apply to EVERY batch:
 
 ---
 
-## W0 — close the two hollow shells (debt from M2/M4)
+## W0 — close the two hollow shells (DONE)
 
 | item | work |
 |------|------|
 | IMAGE | `IMG_SRC` prop (STR path; enable `LV_USE_FS_POSIX` + drive letter), `IMG_ANGLE`/`IMG_ZOOM`/`IMG_PIVOT` (I32/BLOB); C vtable set_prop; test loads a real PNG (lodepng builtin) |
 | LINE | `LINE_POINTS` prop (BLOB: count u16 + i16 x/y pairs, heap-owned like grid tracks, freed on replace/delete); test asserts point count + bbox |
 
-Example: extend `StyleLayoutExample` or new `ImageLineExample`. Commit W0.
+Shipped: `IMG_SRC`(35 STR) / `IMG_ANGLE`(36) / `IMG_ZOOM`(37) /
+`IMG_PIVOT`(38 BLOB) / `LINE_POINTS`(39 BLOB, float pairs, heap-owned,
+registry-hook freed). `LV_USE_FS_POSIX` letter 'A' + `LV_USE_LODEPNG`.
+`Media.java` helpers; C test decodes a real PNG (src_width>0), asserts
+rotation/scale/pivot getters, point replace + delete; `ImageLineExample`.
 
 ## W1 — form basics (T1, highest user value)
 

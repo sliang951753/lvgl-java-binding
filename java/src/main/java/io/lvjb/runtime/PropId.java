@@ -45,4 +45,10 @@ public final class PropId {
     public static final int FONT_SRC     = 32;  // BLOB FontRegistry (pseudo node 0)
     public static final int FONT_ALIAS   = 33;  // BLOB FontRegistry (pseudo node 0)
     public static final int FONT         = 34;  // BLOB FontRegistry.font (fallback chain)
+    // --- W0: image + line (append-only) ---
+    public static final int IMG_SRC      = 35;  // STR LVGL fs path ("A:/abs/path.png")
+    public static final int IMG_ANGLE    = 36;  // I32 0.1-degree units
+    public static final int IMG_ZOOM     = 37;  // I32 256 = 100%
+    public static final int IMG_PIVOT    = 38;  // BLOB Media.pivot
+    public static final int LINE_POINTS  = 39;  // BLOB Media.linePoints
 }

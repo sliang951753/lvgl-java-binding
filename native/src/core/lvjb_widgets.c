@@ -7,6 +7,8 @@
 #include "lvjb/lvjb_widget.h"
 #include "lvjb/lvjb_batch.h"
 #include "lvjb/lvjb_vector.h"
+#include "lvjb/lvjb_media.h"
+#include "lvjb/lvjb_registry.h"
 #include <stdlib.h>
 #include <string.h>
 
@@ -142,15 +144,46 @@ static bool checkbox_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
 
 static const lvjb_widget_vt vt_checkbox = { &lv_checkbox_class, checkbox_create, checkbox_set };
 
-/* --- IMAGE (src wiring lands with asset story, M4) ------------------------- */
+/* --- IMAGE (W0: file src via LVGL fs + transform setters) ------------------- */
 
 static lv_obj_t *image_create(lv_obj_t *parent) { return lv_image_create(parent); }
-static const lvjb_widget_vt vt_image = { &lv_image_class, image_create, NULL };
 
-/* --- LINE ------------------------------------------------------------------ */
+static bool image_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
+{
+    switch (p) {
+        case LVJB_PROP_IMG_SRC: {
+            if (v->type != LVJB_VT_STR) return false;
+            char *s = dup_str(v);
+            if (!s) return true;
+            /* LVGL strdups file srcs internally; short-lived dup is safe */
+            lv_image_set_src(o, s);
+            free(s);
+            return true;
+        }
+        case LVJB_PROP_IMG_ANGLE: lv_image_set_rotation(o, v->i32); return true;
+        case LVJB_PROP_IMG_ZOOM:  lv_image_set_scale(o, (uint32_t)v->i32); return true;
+        case LVJB_PROP_IMG_PIVOT:
+            return v->type == LVJB_VT_BLOB &&
+                   lvjb_media_pivot(o, v->blob, v->blob_len);
+        default: return false;
+    }
+}
+
+static const lvjb_widget_vt vt_image = { &lv_image_class, image_create, image_set };
+
+/* --- LINE (W0: heap-owned point arrays) ------------------------------------- */
 
 static lv_obj_t *line_create(lv_obj_t *parent) { return lv_line_create(parent); }
-static const lvjb_widget_vt vt_line = { &lv_line_class, line_create, NULL };
+
+static bool line_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
+{
+    if (p == LVJB_PROP_LINE_POINTS && v->type == LVJB_VT_BLOB)
+        return lvjb_media_line_points(o, lvjb_registry_id_of(o),
+                                      v->blob, v->blob_len);
+    return false;
+}
+
+static const lvjb_widget_vt vt_line = { &lv_line_class, line_create, line_set };
 
 /* --- VECTOR (display-list replay, M4) -------------------------------------- */
 

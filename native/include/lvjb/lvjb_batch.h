@@ -102,6 +102,12 @@ enum lvjb_prop_id {
     LVJB_PROP_FONT_SRC     = 32,
     LVJB_PROP_FONT_ALIAS   = 33,
     LVJB_PROP_FONT         = 34,
+    /* W0: image + line props (append-only) */
+    LVJB_PROP_IMG_SRC      = 35,  /* STR: LVGL fs path, e.g. "A:/abs/path.png" */
+    LVJB_PROP_IMG_ANGLE    = 36,  /* I32: 0.1 deg units (LVGL rotation) */
+    LVJB_PROP_IMG_ZOOM     = 37,  /* I32: 256 = 100% (LVGL scale) */
+    LVJB_PROP_IMG_PIVOT    = 38,  /* BLOB: x i32 | y i32 */
+    LVJB_PROP_LINE_POINTS  = 39,  /* BLOB: ver u8|pad u8|count u16|f32 x,y pairs */
 };
 
 /** Event mask bits (mirrors EventMask.java). */

@@ -14,6 +14,7 @@
 #include "lvjb/lvjb_vector.h"
 #include "lvjb/lvjb_style.h"
 #include "lvjb/lvjb_fonts.h"
+#include "lvjb/lvjb_media.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -296,6 +297,7 @@ static void on_registry_remove(lv_obj_t *obj)
     lvjb_vector_forget(lvjb_registry_id_of(obj));
     lvjb_layout_forget(lvjb_registry_id_of(obj));
     lvjb_fonts_forget(lvjb_registry_id_of(obj));
+    lvjb_media_forget(lvjb_registry_id_of(obj));
 }
 
 int lvjb_core_init(void)

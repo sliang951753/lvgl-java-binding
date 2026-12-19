@@ -44,6 +44,13 @@
 #define LV_USE_IMAGE    1
 #define LV_USE_LINE     1
 
+/* W0: file assets (image src) + PNG decode. Platform fs = POSIX;
+ * Java passes paths as "A:/abs/path" (letter fixed here, engine-side). */
+#define LV_USE_FS_POSIX 1
+#define LV_FS_POSIX_LETTER 'A'
+#define LV_FS_POSIX_PATH ""
+#define LV_USE_LODEPNG 1
+
 /* Vector graphics: always-on (design decision). SW backend via ThorVG
  * internal for the headless/SDL ports; GPU backends override per-port. */
 #define LV_USE_FLOAT 1              /* required by LV_USE_MATRIX in 9.6 */

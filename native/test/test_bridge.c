@@ -13,6 +13,7 @@
 #include "lvjb/lvjb_vector.h"
 #include "lvjb/lvjb_style.h"
 #include "lvjb/lvjb_fonts.h"
+#include "lvjb/lvjb_media.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -560,6 +561,103 @@ static uint32_t font_blob(uint8_t *b, uint16_t size, uint8_t style,
 #ifndef LVJB_TEST_TTF2_PATH
 #define LVJB_TEST_TTF2_PATH "build/lvgl-src/examples/libs/freetype/Lato-Regular.ttf"
 #endif
+#ifndef LVJB_TEST_PNG_PATH
+#define LVJB_TEST_PNG_PATH "build/lvgl-src/tests/micropy_test/test_img_lvgl_logo.png"
+#endif
+
+/* --- W0: image + line --------------------------------------------------------- */
+
+/* UPDATE with one STR prop (img src). */
+static uint32_t str_update(uint8_t *buf, uint32_t id, uint16_t prop, const char *s)
+{
+    uint16_t n = (uint16_t)strlen(s);
+    memset(buf, 0, 32 + n);
+    buf[0]='L'; buf[1]='J'; buf[2]='B'; buf[3]='1'; buf[4]=1; buf[6]=1;
+    buf[16]=LVJB_OP_UPDATE;
+    buf[17]=(uint8_t)id; buf[18]=(uint8_t)(id>>8);
+    buf[21]=1; buf[22]=0;
+    buf[23]=(uint8_t)prop; buf[24]=(uint8_t)(prop>>8);
+    buf[25]=LVJB_VT_STR;
+    buf[26]=(uint8_t)n; buf[27]=(uint8_t)(n>>8);
+    memcpy(buf+28, s, n);
+    return 28 + n;
+}
+
+static void test_image_line(void)
+{
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {320, 240, "media"};
+    CHECK(port->init(&cfg) == 0);
+
+    /* CREATE image id=120, line id=121 */
+    uint8_t b[64] = {0};
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=2;
+    b[16]=LVJB_OP_CREATE; b[17]=120; b[25]=LVJB_WIDGET_IMAGE;
+    b[31]=LVJB_OP_CREATE; b[32]=121; b[40]=LVJB_WIDGET_LINE;
+    CHECK(lvjb_apply_batch(b, 46) == 0);
+    lv_obj_t *img = lvjb_registry_get(120), *line = lvjb_registry_get(121);
+    CHECK(img && line);
+
+    uint8_t u[1024];
+
+    /* IMG_SRC: real PNG through the POSIX fs driver ('A:' letter) */
+    char path[512];
+    snprintf(path, sizeof path, "A:%s", LVJB_TEST_PNG_PATH);
+    CHECK(lvjb_apply_batch(u, str_update(u, 120, LVJB_PROP_IMG_SRC, path)) == 0);
+    CHECK(lv_image_get_src(img) != NULL);
+    CHECK(lv_image_get_src_width(img) > 0);   /* decoder really opened it */
+    CHECK(lv_image_get_src_height(img) > 0);
+
+    /* angle/zoom/pivot setters */
+    uint8_t a[64] = {0};
+    a[0]='L'; a[1]='J'; a[2]='B'; a[3]='1'; a[4]=1; a[6]=1;
+    a[16]=LVJB_OP_UPDATE; a[17]=120; a[21]=2;
+    a[23]=LVJB_PROP_IMG_ANGLE; a[25]=LVJB_VT_I32;
+    a[26]=0x84; a[27]=0x03;                    /* 900 = 90.0 deg */
+    a[30]=LVJB_PROP_IMG_ZOOM; a[32]=LVJB_VT_I32; a[33]=0x80; a[34]=0x01; /* 384 = 150% */
+    CHECK(lvjb_apply_batch(a, 37) == 0);
+    CHECK(lv_image_get_rotation(img) == 900);
+    CHECK(lv_image_get_scale(img) == 384);
+    uint8_t piv[8]; int32_t px=40, py=30;
+    memcpy(piv,&px,4); memcpy(piv+4,&py,4);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 120, LVJB_PROP_IMG_PIVOT, piv, 8)) == 0);
+    lv_point_t got_piv;
+    lv_image_get_pivot(img, &got_piv);
+    CHECK(got_piv.x == 40 && got_piv.y == 30);
+
+    /* LINE_POINTS: 3-point polyline, float coords */
+    uint8_t lp[4 + 3*8];
+    lp[0]=1; lp[1]=0; lp[2]=3; lp[3]=0;
+    float coords[6] = {0,0, 100,80, 50,120};
+    memcpy(lp+4, coords, 24);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 121, LVJB_PROP_LINE_POINTS, lp, sizeof lp)) == 0);
+    CHECK(lv_line_get_point_count(line) == 3);
+    const lv_point_precise_t *pts = lv_line_get_points(line);
+    CHECK(pts && (int)pts[1].x == 100 && (int)pts[2].y == 120);
+
+    /* replace with 2 points: old array freed, count updated */
+    uint8_t lp2[4 + 2*8];
+    lp2[0]=1; lp2[1]=0; lp2[2]=2; lp2[3]=0;
+    float c2[4] = {5,5, 60,60};
+    memcpy(lp2+4, c2, 16);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 121, LVJB_PROP_LINE_POINTS, lp2, sizeof lp2)) == 0);
+    CHECK(lv_line_get_point_count(line) == 2);
+
+    /* bad blob (count mismatch) rejected, state unchanged */
+    CHECK(lvjb_apply_batch(u, blob_update(u, 121, LVJB_PROP_LINE_POINTS, lp, sizeof lp - 8)) == 0);
+    CHECK(lv_line_get_point_count(line) == 2);
+
+    /* DELETE frees heap-owned points via registry hook (no leak/crash) */
+    uint8_t d[32] = {0};
+    d[0]='L'; d[1]='J'; d[2]='B'; d[3]='1'; d[4]=1; d[6]=1;
+    d[16]=LVJB_OP_DELETE; d[17]=121;
+    CHECK(lvjb_apply_batch(d, 21) == 0);
+    CHECK(lvjb_registry_get(121) == NULL);
+
+    lvjb_core_deinit();
+    port->deinit();
+}
 
 static void test_fonts_ttf(void)
 {
@@ -663,6 +761,9 @@ int main(int argc, char **argv)
 
     printf("RUN TTF fonts (M4d)\n");
     test_fonts_ttf();
+
+    printf("RUN image + line (W0)\n");
+    test_image_line();
 
     if (argc > 1) {
         printf("RUN cross-language wire (%s)\n", argv[1]);

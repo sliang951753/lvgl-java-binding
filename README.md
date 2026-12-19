@@ -80,6 +80,7 @@ Every feature ships a runnable example in `io.lvjb.examples`:
 | Vector render + matrix animation (M4b) | `VectorRenderExample` | yes |
 | Style + layout descriptors (M4c) | `StyleLayoutExample` | yes |
 | TTF fonts: register/alias/fallback (M4d) | `FontTtfExample` | yes |
+| Image file src + transform, line points (W0) | `ImageLineExample` | yes |
 | SDL port smoke + real input (M4) | `SdlSmokeExample` | yes (`build/cm-sdl`) |
 
 Run all: `tools/run-examples.sh` (requires `tools/run-java-tests.sh` first;
