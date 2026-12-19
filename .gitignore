@@ -1,0 +1,20 @@
+# Build
+build/
+build-*/
+cmake-build-*/
+*.o
+*.so
+*.a
+*.class
+*.jar
+
+# Generated Java (produced by tools/codegen; regenerate, don't edit)
+java/src/main/java/**/generated/
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# OS
+.DS_Store
