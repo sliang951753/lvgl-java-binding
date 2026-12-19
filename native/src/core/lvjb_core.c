@@ -12,6 +12,7 @@
 #include "lvjb/lvjb_widget.h"
 #include "lvjb/lvjb_events.h"
 #include "lvjb/lvjb_vector.h"
+#include "lvjb/lvjb_style.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -109,6 +110,30 @@ static bool apply_generic_prop(lv_obj_t *obj, uint16_t prop, const lvjb_value_vi
             if (v->type == LVJB_VT_BLOB)
                 lvjb_vector_set_transform(lvjb_registry_id_of(obj), v->blob, v->blob_len);
             return true;
+        case LVJB_PROP_BG_GRAD:
+            return v->type == LVJB_VT_BLOB &&
+                   lvjb_style_bg_grad(obj, v->blob, v->blob_len);
+        case LVJB_PROP_SHADOW:
+            return v->type == LVJB_VT_BLOB &&
+                   lvjb_style_shadow(obj, v->blob, v->blob_len);
+        case LVJB_PROP_TEXT_STYLE:
+            return v->type == LVJB_VT_BLOB &&
+                   lvjb_style_text(obj, v->blob, v->blob_len);
+        case LVJB_PROP_STYLE_EXT:
+            return v->type == LVJB_VT_BLOB &&
+                   lvjb_style_ext(obj, v->blob, v->blob_len);
+        case LVJB_PROP_FLEX:
+            return v->type == LVJB_VT_BLOB &&
+                   lvjb_layout_flex(obj, v->blob, v->blob_len);
+        case LVJB_PROP_FLEX_ITEM:
+            return v->type == LVJB_VT_BLOB &&
+                   lvjb_layout_flex_item(obj, v->blob, v->blob_len);
+        case LVJB_PROP_GRID:
+            return v->type == LVJB_VT_BLOB &&
+                   lvjb_layout_grid(obj, lvjb_registry_id_of(obj), v->blob, v->blob_len);
+        case LVJB_PROP_GRID_CELL:
+            return v->type == LVJB_VT_BLOB &&
+                   lvjb_layout_grid_cell(obj, v->blob, v->blob_len);
         default: return false;
     }
 }
@@ -249,6 +274,7 @@ static void on_registry_remove(lv_obj_t *obj)
 {
     lvjb_events_forget(obj);
     lvjb_vector_forget(lvjb_registry_id_of(obj));
+    lvjb_layout_forget(lvjb_registry_id_of(obj));
 }
 
 int lvjb_core_init(void)

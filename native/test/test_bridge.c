@@ -11,6 +11,7 @@
 #include "lvjb/lvjb_port.h"
 #include "lvjb/lvjb_events.h"
 #include "lvjb/lvjb_vector.h"
+#include "lvjb/lvjb_style.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -279,6 +280,201 @@ static void test_vector_display_list(void)
     port->deinit();
 }
 
+/* --- M4c: style descriptors -------------------------------------------------- */
+
+/* helper: build an UPDATE batch with one BLOB prop into buf, return len.
+ * Wire layout: hdr16 | op1 | id4 | count2 | prop2 | vt1 | len4 | bytes
+ * so prop@23, vt@25, len@26..29, blob@30. */
+static uint32_t blob_update(uint8_t *buf, uint32_t id, uint16_t prop,
+                            const uint8_t *blob, uint32_t blen)
+{
+    /* copy blob FIRST: buf and blob may alias (same array in tests) */
+    uint8_t tmp[512];
+    if (blen > sizeof tmp) blen = sizeof tmp;
+    memmove(tmp, blob, blen);
+    memset(buf, 0, 30 + blen);
+    buf[0]='L'; buf[1]='J'; buf[2]='B'; buf[3]='1'; buf[4]=1; buf[6]=1;
+    buf[16]=LVJB_OP_UPDATE;
+    buf[17]=(uint8_t)id; buf[18]=(uint8_t)(id>>8);
+    buf[19]=(uint8_t)(id>>16); buf[20]=(uint8_t)(id>>24);
+    buf[21]=1; buf[22]=0;                        /* prop count u16 */
+    buf[23]=(uint8_t)prop; buf[24]=(uint8_t)(prop>>8);
+    buf[25]=LVJB_VT_BLOB;
+    buf[26]=(uint8_t)blen; buf[27]=(uint8_t)(blen>>8);
+    buf[28]=(uint8_t)(blen>>16); buf[29]=(uint8_t)(blen>>24);
+    memcpy(buf+30, tmp, blen);
+    return 30 + blen;
+}
+
+static void test_style_descriptors(void)
+{
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {320, 240, "style"};
+    CHECK(port->init(&cfg) == 0);
+
+    /* CREATE button id=90 */
+    uint8_t b[64] = {0};
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=1;
+    b[16]=LVJB_OP_CREATE; b[17]=90; b[25]=LVJB_WIDGET_BUTTON;
+    CHECK(lvjb_apply_batch(b, 31) == 0);
+    lv_obj_t *btn = lvjb_registry_get(90);
+    CHECK(btn != NULL);
+
+    uint8_t u[256];
+
+    /* BG_GRAD: vertical red->blue (LvGradDir: 1=VER, 2=HOR) */
+    uint8_t grad[12] = {1, LV_GRAD_DIR_VER, 0, 0};
+    uint32_t red = 0xFFFF0000, blue = 0xFF0000FF;
+    memcpy(grad+4, &red, 4); memcpy(grad+8, &blue, 4);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 90, LVJB_PROP_BG_GRAD, grad, 12)) == 0);
+    CHECK(lv_obj_get_style_bg_grad_dir(btn, LV_PART_MAIN) == LV_GRAD_DIR_VER);
+    lv_color_t gc = lv_obj_get_style_bg_grad_color(btn, LV_PART_MAIN);
+    CHECK(gc.blue == 0xFF && gc.red == 0x00);
+
+    /* SHADOW (24B): hdr4 + width + ofsX + ofsY + spread + argb */
+    uint8_t sh[24]; memset(sh, 0, 24); sh[0]=1; sh[1]=200;
+    int32_t w=12, ox=2, oy=3, sp=1; uint32_t sc=0xFF203040;
+    memcpy(sh+4,&w,4); memcpy(sh+8,&ox,4); memcpy(sh+12,&oy,4);
+    memcpy(sh+16,&sp,4); memcpy(sh+20,&sc,4);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 90, LVJB_PROP_SHADOW, sh, 24)) == 0);
+    CHECK(lv_obj_get_style_shadow_width(btn, LV_PART_MAIN) == 12);
+    CHECK(lv_obj_get_style_shadow_opa(btn, LV_PART_MAIN) == 200);
+
+    /* TEXT_STYLE: font 20, align center, spaces */
+    uint8_t tx[12] = {1, 20, 1, 0};
+    int32_t ls=2, ln=4; memcpy(tx+4,&ls,4); memcpy(tx+8,&ln,4);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 90, LVJB_PROP_TEXT_STYLE, tx, 12)) == 0);
+    CHECK(lv_obj_get_style_text_font(btn, LV_PART_MAIN) == &lv_font_montserrat_20);
+    CHECK(lv_obj_get_style_text_letter_space(btn, LV_PART_MAIN) == 2);
+
+    /* STYLE_EXT: PRESSED-state bg color + INDICATOR radius.
+     * Entry = sel u32 + id u8 + vt u8 + val u32 = 10 bytes (NOT 9!). */
+    uint8_t ext[3 + 2*10];
+    ext[0]=1; ext[1]=2; ext[2]=0;
+    uint32_t sel_pressed = 0 | (8 << 8);        /* MAIN | PRESSED */
+    uint32_t sel_ind = 1;                        /* INDICATOR */
+    uint32_t green = 0xFF00FF00;
+    memcpy(ext+3, &sel_pressed, 4); ext[7]=1 /*BG_COLOR*/; ext[8]=2; memcpy(ext+9,&green,4);
+    int32_t radius = 7;
+    memcpy(ext+13, &sel_ind, 4); ext[17]=4 /*RADIUS*/; ext[18]=1; memcpy(ext+19,&radius,4);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 90, LVJB_PROP_STYLE_EXT, ext, sizeof ext)) == 0);
+    lv_style_value_t sv;
+    CHECK(lv_obj_get_local_style_prop(btn, LV_STYLE_BG_COLOR, &sv,
+                                      LV_PART_MAIN | LV_STATE_PRESSED) == LV_STYLE_RES_FOUND);
+    CHECK(sv.color.green == 0xFF && sv.color.red == 0x00);
+    CHECK(lv_obj_get_local_style_prop(btn, LV_STYLE_RADIUS, &sv,
+                                      LV_PART_INDICATOR) == LV_STYLE_RES_FOUND);
+    CHECK(sv.num == 7);
+    /* default-state radius untouched */
+    CHECK(lv_obj_get_local_style_prop(btn, LV_STYLE_RADIUS, &sv,
+                                      LV_PART_MAIN) != LV_STYLE_RES_FOUND);
+
+    /* bad blob rejected (wrong length) */
+    CHECK(lvjb_apply_batch(u, blob_update(u, 90, LVJB_PROP_BG_GRAD, grad, 11)) == 0);
+    /* applier tolerates: returns false -> logged, batch continues */
+
+    lvjb_core_deinit();
+    port->deinit();
+}
+
+/* --- M4c: layout descriptors -------------------------------------------------- */
+
+static void test_layout_descriptors(void)
+{
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {320, 240, "layout"};
+    CHECK(port->init(&cfg) == 0);
+
+    /* CREATE ops are 15B each: op1 + id4 + parent4 + type2 + mask4.
+     * 4 creates: offsets 16, 31, 46, 61; total 16 + 60 = 76. */
+    uint8_t b[128] = {0};
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=4;
+    b[16]=LVJB_OP_CREATE; b[17]=95; b[25]=LVJB_WIDGET_OBJ;
+    b[31]=LVJB_OP_CREATE; b[32]=96; b[36]=95; b[40]=LVJB_WIDGET_LABEL;
+    b[46]=LVJB_OP_CREATE; b[47]=97; b[51]=95; b[55]=LVJB_WIDGET_LABEL;
+    b[61]=LVJB_OP_CREATE; b[62]=98; b[66]=95; b[70]=LVJB_WIDGET_LABEL;
+    CHECK(lvjb_apply_batch(b, 76) == 0);
+    lv_obj_t *cont = lvjb_registry_get(95);
+    CHECK(cont != NULL);
+
+    uint8_t u[256];
+
+    /* container 300x200, flex ROW, main CENTER, cross CENTER, gaps 5 */
+    uint8_t sz[64] = {0};
+    sz[0]='L'; sz[1]='J'; sz[2]='B'; sz[3]='1'; sz[4]=1; sz[6]=1;
+    sz[16]=LVJB_OP_UPDATE; sz[17]=95; sz[21]=2;
+    sz[23]=LVJB_PROP_WIDTH; sz[25]=LVJB_VT_I32; sz[26]=300; sz[27]=1;
+    sz[30]=LVJB_PROP_HEIGHT; sz[32]=LVJB_VT_I32; sz[33]=200;
+    CHECK(lvjb_apply_batch(sz, 37) == 0);
+
+    uint8_t flex[14] = {1, LV_FLEX_FLOW_ROW, LV_FLEX_ALIGN_CENTER,
+                        LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, 0};
+    int32_t gap=5; memcpy(flex+6,&gap,4); memcpy(flex+10,&gap,4);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 95, LVJB_PROP_FLEX, flex, 14)) == 0);
+    CHECK(lv_obj_get_style_layout(cont, LV_PART_MAIN) == LV_LAYOUT_FLEX);
+    CHECK(lv_obj_get_style_flex_flow(cont, LV_PART_MAIN) == LV_FLEX_FLOW_ROW);
+
+    /* FLEX_ITEM grow=1 on label 96 */
+    uint8_t item[4] = {1, 1, 0, 0};
+    CHECK(lvjb_apply_batch(u, blob_update(u, 96, LVJB_PROP_FLEX_ITEM, item, 4)) == 0);
+    CHECK(lv_obj_get_style_flex_grow(lvjb_registry_get(96), LV_PART_MAIN) == 1);
+
+    /* real layout pass: children laid out horizontally, non-overlapping */
+    lv_obj_update_layout(cont);
+    lv_obj_t *l96 = lvjb_registry_get(96), *l97 = lvjb_registry_get(97);
+    CHECK(lv_obj_get_x(l97) > lv_obj_get_x(l96));
+
+    /* pct + content size round-trip through WIDTH/HEIGHT I32 props */
+    uint8_t ps[64] = {0};
+    ps[0]='L'; ps[1]='J'; ps[2]='B'; ps[3]='1'; ps[4]=1; ps[6]=1;
+    ps[16]=LVJB_OP_UPDATE; ps[17]=97; ps[21]=1;
+    ps[23]=LVJB_PROP_WIDTH; ps[25]=LVJB_VT_I32;
+    int32_t pct50 = LV_PCT(50); memcpy(ps+26, &pct50, 4);
+    CHECK(lvjb_apply_batch(ps, 30) == 0);
+    lv_obj_update_layout(cont);
+    /* flex_grow on 96 complicates exact widths; just verify pct decoded: */
+    CHECK(lv_obj_get_style_width(l97, LV_PART_MAIN) == pct50);
+
+    /* switch container to GRID 2 cols x 2 rows, FR tracks */
+    uint8_t grid[4 + 4*4];
+    grid[0]=1; grid[1]=2; grid[2]=2; grid[3]=0;
+    int32_t tracks[4] = { LV_GRID_FR(1), LV_GRID_FR(2), 80, LV_GRID_CONTENT };
+    memcpy(grid+4, tracks, 16);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 95, LVJB_PROP_GRID, grid, sizeof grid)) == 0);
+    CHECK(lv_obj_get_style_layout(cont, LV_PART_MAIN) == LV_LAYOUT_GRID);
+
+    /* GRID_CELL: label 98 at col1 row1 span1 */
+    uint8_t cell[8] = {1, 1, 1, 1, 1, LV_GRID_ALIGN_CENTER, LV_GRID_ALIGN_CENTER, 0};
+    CHECK(lvjb_apply_batch(u, blob_update(u, 98, LVJB_PROP_GRID_CELL, cell, 8)) == 0);
+    CHECK(lv_obj_get_style_grid_cell_column_pos(lvjb_registry_get(98), LV_PART_MAIN) == 1);
+    lv_obj_update_layout(cont);
+    CHECK(lv_obj_get_x(lvjb_registry_get(98)) > lv_obj_get_x(lvjb_registry_get(96)));
+
+    /* re-send GRID with different tracks: old arrays freed, no crash */
+    tracks[0] = 100; tracks[1] = 150;
+    memcpy(grid+4, tracks, 16);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 95, LVJB_PROP_GRID, grid, sizeof grid)) == 0);
+    lv_obj_update_layout(cont);
+
+    /* flex clear sentinel (14B) */
+    uint8_t clr[14] = {1, 0xFF, 0,0,0,0, 0,0,0,0, 0,0,0,0};
+    CHECK(lvjb_apply_batch(u, blob_update(u, 95, LVJB_PROP_FLEX, clr, 14)) == 0);
+    CHECK(lv_obj_get_style_layout(cont, LV_PART_MAIN) == LV_LAYOUT_NONE);
+
+    /* delete container: grid arrays freed via remove hook (valgrind-free
+     * smoke: just no crash + registry empty) */
+    uint8_t d[32] = {0};
+    d[0]='L'; d[1]='J'; d[2]='B'; d[3]='1'; d[4]=1; d[6]=1;
+    d[16]=LVJB_OP_DELETE; d[17]=95;
+    CHECK(lvjb_apply_batch(d, 21) == 0);
+    CHECK(lvjb_registry_get(95) == NULL);
+
+    lvjb_core_deinit();
+    port->deinit();
+}
+
 /* --- cross-language wire test ----------------------------------------------- */
 
 static void test_java_written_batch(const char *path)
@@ -326,6 +522,12 @@ int main(int argc, char **argv)
 
     printf("RUN vector display list (M4b)\n");
     test_vector_display_list();
+
+    printf("RUN style descriptors (M4c)\n");
+    test_style_descriptors();
+
+    printf("RUN layout descriptors (M4c)\n");
+    test_layout_descriptors();
 
     if (argc > 1) {
         printf("RUN cross-language wire (%s)\n", argv[1]);

@@ -31,4 +31,14 @@ public final class PropId {
     public static final int DISPLAY_LIST = 21;  // BLOB (vector display list)
     public static final int TRANSFORM    = 22;  // BLOB (6 x F32 affine matrix)
     public static final int EVENT_MASK   = 23;  // I32 (EventMask bits, re-subscribe)
+    // --- M4c: style descriptors (append-only) ---
+    public static final int BG_GRAD      = 24;  // BLOB StyleDescriptor.gradient
+    public static final int SHADOW       = 25;  // BLOB StyleDescriptor.shadow
+    public static final int TEXT_STYLE   = 26;  // BLOB StyleDescriptor.text (font size id/align/spaces)
+    public static final int STYLE_EXT    = 27;  // BLOB StyleDescriptor.props (part/state scoped entries)
+    // --- M4c: layout descriptors ---
+    public static final int FLEX         = 28;  // BLOB Layout.flexContainer
+    public static final int FLEX_ITEM    = 29;  // BLOB Layout.flexItem
+    public static final int GRID         = 30;  // BLOB Layout.gridContainer
+    public static final int GRID_CELL    = 31;  // BLOB Layout.gridCell
 }

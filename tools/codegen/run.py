@@ -36,9 +36,18 @@ ENUM_ALLOWLIST = {
     "lv_gradient_spread_t": ("LvGradientSpread", "draw/lv_draw_vector.h"),
     "lv_vector_gradient_spread_t": ("LvVectorGradientSpread", "draw/lv_draw_vector.h"),
     "lv_vector_gradient_style_t": ("LvVectorGradientStyle", "draw/lv_draw_vector.h"),
+    "lv_flex_align_t": ("LvFlexAlign", "layouts/lv_flex.h"),
+    "lv_flex_flow_t": ("LvFlexFlow", "layouts/lv_flex.h"),
+    "lv_grid_align_t": ("LvGridAlign", "layouts/lv_grid.h"),
+    "lv_text_align_t": ("LvTextAlign", "font/lv_text.h"),
+    "lv_grad_dir_t": ("LvGradDir", "core/lv_style.h"),
 }
 
 COMMENT_RE = re.compile(r"/\*.*?\*/|//[^\n]*", re.S)
+# plain integer/bit-shift #defines used inside enum expressions (e.g.
+# LV_FLEX_COLUMN feeding lv_flex_flow_t). Only simple literal idioms.
+DEFINE_RE = re.compile(
+    r"^\s*#define\s+(LV_\w+)\s+\(?\s*(\d+|1\s*<<\s*\d+)\s*\)?\s*$", re.M)
 # typedef enum { ... } name_t;
 ENUM_RE = re.compile(r"typedef\s+enum\s*\{(.*?)\}\s*(\w+)\s*;", re.S)
 ENTRY_RE = re.compile(r"(LV_\w+)\s*(?:=\s*([^,\n]+))?\s*,?")
@@ -64,8 +73,16 @@ def parse_enums(header_text: str) -> dict:
     """Return {enum_typedef: [(name, value), ...]} for one header."""
     text = strip_comments(header_text)
     out = {}
+    # seed known constants from plain #defines so enum expressions like
+    # LV_FLEX_FLOW_COLUMN = LV_FLEX_COLUMN resolve
+    defines = {}
+    for name, expr in DEFINE_RE.findall(text):
+        try:
+            defines[name] = eval_expr(expr, {})
+        except ValueError:
+            pass
     for body, tname in ENUM_RE.findall(text):
-        known: dict = {}
+        known: dict = dict(defines)
         entries = []
         next_val = 0
         for m in ENTRY_RE.finditer(body):

@@ -89,6 +89,15 @@ enum lvjb_prop_id {
     LVJB_PROP_DISPLAY_LIST = 21,
     LVJB_PROP_TRANSFORM    = 22,
     LVJB_PROP_EVENT_MASK   = 23,
+    /* M4c: style + layout descriptors (BLOB payloads; append-only) */
+    LVJB_PROP_BG_GRAD      = 24,
+    LVJB_PROP_SHADOW       = 25,
+    LVJB_PROP_TEXT_STYLE   = 26,
+    LVJB_PROP_STYLE_EXT    = 27,
+    LVJB_PROP_FLEX         = 28,
+    LVJB_PROP_FLEX_ITEM    = 29,
+    LVJB_PROP_GRID         = 30,
+    LVJB_PROP_GRID_CELL    = 31,
 };
 
 /** Event mask bits (mirrors EventMask.java). */

@@ -52,6 +52,15 @@
 #define LV_USE_THORVG 1
 #define LV_USE_THORVG_INTERNAL 1
 
+/* Built-in fonts for TEXT_STYLE descriptor size ids (StyleDescriptor.text).
+ * 14 is LVGL's default; enable the rest of the v1 size set. */
+#define LV_FONT_MONTSERRAT_12 1
+#define LV_FONT_MONTSERRAT_16 1
+#define LV_FONT_MONTSERRAT_18 1
+#define LV_FONT_MONTSERRAT_20 1
+#define LV_FONT_MONTSERRAT_24 1
+#define LV_FONT_MONTSERRAT_28 1
+
 /* Diagnostics: asserts on for development; log off (quiet tests) */
 #define LV_USE_ASSERT_NULL          1
 #define LV_USE_ASSERT_MALLOC        1
