@@ -61,6 +61,15 @@
 #define LV_FONT_MONTSERRAT_24 1
 #define LV_FONT_MONTSERRAT_28 1
 
+/* M4d TTF fonts: engine is a PLATFORM decision (FreeType here, resolved
+ * by LVGL's cmake via pkg-config). Java only registers names/aliases/
+ * fallback chains + file paths; it never sees the engine. */
+#define LV_USE_FONT_MANAGER 1
+#define LV_FONT_MANAGER_NAME_MAX_LEN 32   /* per-name cap in a family chain */
+#define LV_USE_FREETYPE 1
+#define LV_FREETYPE_USE_LVGL_PORT 0       /* platform libc file I/O */
+#define LV_FREETYPE_CACHE_FT_GLYPH_CNT 256
+
 /* Diagnostics: asserts on for development; log off (quiet tests) */
 #define LV_USE_ASSERT_NULL          1
 #define LV_USE_ASSERT_MALLOC        1

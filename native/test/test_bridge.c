@@ -12,6 +12,7 @@
 #include "lvjb/lvjb_events.h"
 #include "lvjb/lvjb_vector.h"
 #include "lvjb/lvjb_style.h"
+#include "lvjb/lvjb_fonts.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -507,6 +508,137 @@ static void test_java_written_batch(const char *path)
     }
 }
 
+/* --- M4d: TTF fonts via font manager (engine = FreeType, platform-side) ------ */
+
+/* UPDATE on pseudo node 0 carrying one BLOB prop (font config). */
+static uint32_t font_cfg_update(uint8_t *buf, uint16_t prop,
+                                const uint8_t *blob, uint32_t blen)
+{
+    memset(buf, 0, 32 + blen);
+    buf[0]='L'; buf[1]='J'; buf[2]='B'; buf[3]='1'; buf[4]=1; buf[6]=1;
+    buf[16]=LVJB_OP_UPDATE;                        /* id 0 = font config */
+    buf[21]=1; buf[22]=0;
+    buf[23]=(uint8_t)prop; buf[24]=(uint8_t)(prop>>8);
+    buf[25]=LVJB_VT_BLOB;
+    buf[26]=(uint8_t)blen; buf[27]=(uint8_t)(blen>>8);
+    buf[28]=(uint8_t)(blen>>16); buf[29]=(uint8_t)(blen>>24);
+    memcpy(buf+30, blob, blen);
+    return 30 + blen;
+}
+
+/* build FONT_SRC / FONT_ALIAS blob: ver|flags|pad|name|payload */
+static uint32_t name_blob(uint8_t *b, uint8_t flags,
+                          const char *name, const char *payload)
+{
+    uint16_t nl = (uint16_t)strlen(name), pl = (uint16_t)strlen(payload);
+    b[0]=1; b[1]=flags; b[2]=0; b[3]=0;
+    b[4]=(uint8_t)nl; b[5]=(uint8_t)(nl>>8); memcpy(b+6, name, nl);
+    b[6+nl]=(uint8_t)pl; b[7+nl]=(uint8_t)(pl>>8); memcpy(b+8+nl, payload, pl);
+    return 8 + nl + pl;
+}
+
+/* build FONT blob: ver|style|kerning|render|size u16|count u16|names */
+static uint32_t font_blob(uint8_t *b, uint16_t size, uint8_t style,
+                          const char **names, uint16_t count)
+{
+    b[0]=1; b[1]=style; b[2]=0; b[3]=0;
+    b[4]=(uint8_t)size; b[5]=(uint8_t)(size>>8);
+    b[6]=(uint8_t)count; b[7]=(uint8_t)(count>>8);
+    uint32_t off = 8;
+    for (uint16_t i = 0; i < count; i++) {
+        uint16_t n = (uint16_t)strlen(names[i]);
+        b[off]=(uint8_t)n; b[off+1]=(uint8_t)(n>>8);
+        memcpy(b+off+2, names[i], n);
+        off += 2 + n;
+    }
+    return off;
+}
+
+#ifndef LVJB_TEST_TTF_PATH
+#define LVJB_TEST_TTF_PATH "build/lvgl-src/examples/libs/tiny_ttf/Ubuntu-Medium.ttf"
+#endif
+#ifndef LVJB_TEST_TTF2_PATH
+#define LVJB_TEST_TTF2_PATH "build/lvgl-src/examples/libs/freetype/Lato-Regular.ttf"
+#endif
+
+static void test_fonts_ttf(void)
+{
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {320, 240, "fonts"};
+    CHECK(port->init(&cfg) == 0);
+
+    uint8_t u[1024], blob[512];
+    uint32_t n;
+
+    /* register two real TTF files by name -> path */
+    n = name_blob(blob, 0, "ubuntu", LVJB_TEST_TTF_PATH);
+    CHECK(lvjb_apply_batch(u, font_cfg_update(u, LVJB_PROP_FONT_SRC, blob, n)) == 0);
+    n = name_blob(blob, 0, "lato", LVJB_TEST_TTF2_PATH);
+    CHECK(lvjb_apply_batch(u, font_cfg_update(u, LVJB_PROP_FONT_SRC, blob, n)) == 0);
+
+    /* alias chain: ui -> brand -> ubuntu */
+    n = name_blob(blob, 0, "brand", "ubuntu");
+    CHECK(lvjb_apply_batch(u, font_cfg_update(u, LVJB_PROP_FONT_ALIAS, blob, n)) == 0);
+    n = name_blob(blob, 0, "ui", "brand");
+    CHECK(lvjb_apply_batch(u, font_cfg_update(u, LVJB_PROP_FONT_ALIAS, blob, n)) == 0);
+
+    /* CREATE label id=110 */
+    uint8_t b[64] = {0};
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=1;
+    b[16]=LVJB_OP_CREATE; b[17]=110; b[25]=LVJB_WIDGET_LABEL;
+    CHECK(lvjb_apply_batch(b, 31) == 0);
+    lv_obj_t *lbl = lvjb_registry_get(110);
+    CHECK(lbl != NULL);
+
+    /* FONT via alias, size 24: real FreeType load through font manager */
+    const char *chain1[] = { "ui" };
+    n = font_blob(blob, 24, 0, chain1, 1);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 110, LVJB_PROP_FONT, blob, n)) == 0);
+    const lv_font_t *f1 = lv_obj_get_style_text_font(lbl, LV_PART_MAIN);
+    CHECK(f1 != NULL);
+    CHECK(f1 != LV_FONT_DEFAULT);
+    CHECK(f1->line_height >= 24);          /* real TTF metrics, not builtin */
+    CHECK(lvjb_fonts_used() == 1);
+
+    /* fallback chain: primary has no CJK glyph -> lato -> LV_FONT_DEFAULT.
+     * font manager appends the builtin default at the chain tail. */
+    const char *chain2[] = { "ubuntu", "lato" };
+    n = font_blob(blob, 18, 0, chain2, 2);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 110, LVJB_PROP_FONT, blob, n)) == 0);
+    const lv_font_t *f2 = lv_obj_get_style_text_font(lbl, LV_PART_MAIN);
+    CHECK(f2 != NULL && f2 != f1);         /* replaced */
+    CHECK(f2->fallback != NULL);           /* chain linked */
+    CHECK(lvjb_fonts_used() == 1);         /* old reference released */
+
+    /* render real text with the TTF font: exercise glyph callbacks */
+    lv_label_set_text(lbl, "Font 24px");
+    lv_obj_update_layout(lbl);
+    CHECK(lv_obj_get_width(lbl) > 0);
+
+    /* unknown name rejected without killing the batch */
+    const char *bad[] = { "nope" };
+    n = font_blob(blob, 16, 0, bad, 1);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 110, LVJB_PROP_FONT, blob, n)) == 0);
+    CHECK(lv_obj_get_style_text_font(lbl, LV_PART_MAIN) == f2); /* unchanged */
+
+    /* DELETE releases the binding's font reference */
+    uint8_t d[32] = {0};
+    d[0]='L'; d[1]='J'; d[2]='B'; d[3]='1'; d[4]=1; d[6]=1;
+    d[16]=LVJB_OP_DELETE; d[17]=110;
+    CHECK(lvjb_apply_batch(d, 21) == 0);
+    CHECK(lvjb_fonts_used() == 0);
+
+    /* now unreferenced: unregister succeeds */
+    n = name_blob(blob, 1, "ubuntu", "");
+    CHECK(lvjb_apply_batch(u, font_cfg_update(u, LVJB_PROP_FONT_SRC, blob, n)) == 0);
+    n = name_blob(blob, 1, "lato", "");
+    CHECK(lvjb_apply_batch(u, font_cfg_update(u, LVJB_PROP_FONT_SRC, blob, n)) == 0);
+
+    lvjb_core_deinit();
+    port->deinit();
+}
+
 int main(int argc, char **argv)
 {
     printf("RUN ring tests\n");
@@ -528,6 +660,9 @@ int main(int argc, char **argv)
 
     printf("RUN layout descriptors (M4c)\n");
     test_layout_descriptors();
+
+    printf("RUN TTF fonts (M4d)\n");
+    test_fonts_ttf();
 
     if (argc > 1) {
         printf("RUN cross-language wire (%s)\n", argv[1]);

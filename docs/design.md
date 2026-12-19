@@ -153,6 +153,29 @@ REORDER (7 B) : op u8=5 | id u32 | index u16
 - `event_mask`: bit per subscribable event; bit index = generated
   `LvEvent` ordinal subset (codegen emits `mask()` helpers).
 
+### 7.3 Font descriptors (M4d, wire v1 unchanged)
+
+The font ENGINE is a platform decision (FreeType via LVGL's font manager
+on this port). Java registers pure DATA — names, file paths, aliases,
+ordered fallback chains — and never sees engine types.
+
+- `FONT_SRC` (prop 32) / `FONT_ALIAS` (prop 33) ride in ordinary UPDATE
+  ops on **pseudo node id 0** (no new opcode, no schema bump). One
+  registration per UPDATE op; `FontRegistry.collectDiff()` orders
+  removals → sources → aliases.
+- `FONT` (prop 34) is a normal node prop: resolves the chain (aliases may
+  be multi-hop), builds LVGL's comma family string, and asks
+  `lv_font_manager_create_font` (reference-counted). LVGL appends
+  `LV_FONT_DEFAULT` at the chain tail for symbol fallback.
+- Blob formats (LE, u8 version=1 first): see `lvjb_fonts.h` /
+  `FontRegistry.java` — mirrored byte-for-byte, unit-tested both sides.
+- Lifecycle: one binding-held reference per node; released on FONT
+  replace and on node delete (registry remove hook → `lvjb_fonts_forget`).
+  `FONT_SRC` replace/unregister is refused by LVGL while any font still
+  references the resource; delete/re-point users first.
+- Names: 1..31 UTF-8 bytes, no ',' (LVGL family separator). Rejected
+  registrations log and are skipped — they never kill the batch.
+
 ## 8. Milestones
 
 - **M0 (done):** repo + skeleton + design doc.
@@ -163,10 +186,12 @@ REORDER (7 B) : op u8=5 | id u32 | index u16
   SPSC event ring + batch queue; Java RuntimePump; cross-language wire test
   (Java-written batch applied by C, LVGL getters assert); HeadlessDemo
   end-to-end green on Termux aarch64.
-- **M4 (done, core parts):** event trampolines (declarative masks, echo
-  suppression, EVENT_MASK re-subscribe prop) + display-list compile/cache/
-  ThorVG replay on DRAW_MAIN + matrix-only animation. Styles/layout
-  descriptors still pending.
+- **M4 (done):** event trampolines (declarative masks, echo suppression,
+  EVENT_MASK re-subscribe prop) + display-list compile/cache/ThorVG
+  replay on DRAW_MAIN + matrix-only animation + style/layout descriptors
+  (M4c: BG_GRAD/SHADOW/TEXT_STYLE/STYLE_EXT + flex/grid) + TTF fonts
+  (M4d: FontRegistry names/aliases/fallback → LVGL font manager +
+  FreeType, engine chosen by the platform).
 - **SDL smoke (done):** real window port via LVGL's built-in SDL2 driver
   (`-DLVJB_PORT=sdl`, separate build tree `build/cm-sdl`). Two tracks in
   `tools/sdl-smoke.sh`: (1) SDL offscreen driver — no display server, CI
@@ -240,3 +265,17 @@ wire IDs; per-type C vtable; facades stay state-only).
     the default theme insets the track (padding + knob radius). Grab at
     the knob's rendered position and move in steps with delays so SDL
     delivers motion-while-pressed (xdotool one-shot warps miss it).
+17. **LVGL cmake dependency gates are `CONFIG_LV_USE_*`**, derived from
+    lv_conf.h only when `LV_BUILD_SET_CONFIG_OPTS` parses it. When
+    enabling FreeType from the parent project, set
+    `CONFIG_LV_USE_FREETYPE ON` explicitly or LVGL never adds the
+    freetype include dirs (`ft2build.h not found`).
+18. **freetype includes are PRIVATE to the lvgl target**, but
+    `lvgl_examples`/`lvgl_demos` include `lv_freetype_private.h` without
+    them → disable both (`CONFIG_LV_BUILD_EXAMPLES/DEMOS OFF`; note the
+    gates are CONFIG_*, not LV_BUILD_*). Final binaries must link
+    freetype themselves (same PRIVATE-static-lib rule as SDL2, lesson 15).
+19. **Font manager name limit:** family chains are parsed into
+    `char[LV_FONT_MANAGER_NAME_MAX_LEN]` per element — cap binding font
+    names at 31 bytes and reject ',' on the Java side, or LVGL silently
+    truncates the chain.

@@ -13,6 +13,7 @@
 #include "lvjb/lvjb_events.h"
 #include "lvjb/lvjb_vector.h"
 #include "lvjb/lvjb_style.h"
+#include "lvjb/lvjb_fonts.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -134,6 +135,10 @@ static bool apply_generic_prop(lv_obj_t *obj, uint16_t prop, const lvjb_value_vi
         case LVJB_PROP_GRID_CELL:
             return v->type == LVJB_VT_BLOB &&
                    lvjb_layout_grid_cell(obj, v->blob, v->blob_len);
+        case LVJB_PROP_FONT:
+            return v->type == LVJB_VT_BLOB &&
+                   lvjb_fonts_apply(obj, lvjb_registry_id_of(obj),
+                                    v->blob, v->blob_len);
         default: return false;
     }
 }
@@ -207,7 +212,10 @@ static int op_update(cursor *c)
     uint32_t id = rd_u32(c);
     uint16_t n = rd_u16(c);
     if (c->bad) return -4;
-    lv_obj_t *obj = lvjb_registry_get(id);
+    /* node id 0 = font-config pseudo node (FONT_SRC/FONT_ALIAS): the
+     * op shape stays UPDATE, no new opcode, wire v1 unchanged */
+    bool font_cfg = (id == LVJB_PARENT_SCREEN);
+    lv_obj_t *obj = font_cfg ? NULL : lvjb_registry_get(id);
     const lvjb_widget_vt *vt = NULL;
     if (obj) {
         /* exact class match: subclasses (slider extends bar) must find
@@ -223,6 +231,18 @@ static int op_update(cursor *c)
         lvjb_value_view v;
         memset(&v, 0, sizeof v);
         if (!rd_value(c, &v)) return -4;
+        if (font_cfg) {
+            /* font-config pseudo node: only FONT_SRC/FONT_ALIAS allowed */
+            if (v.type != LVJB_VT_BLOB) return -4;
+            bool ok = false;
+            if (prop == LVJB_PROP_FONT_SRC)
+                ok = lvjb_fonts_src(v.blob, v.blob_len);
+            else if (prop == LVJB_PROP_FONT_ALIAS)
+                ok = lvjb_fonts_alias(v.blob, v.blob_len);
+            if (!ok)
+                fprintf(stderr, "lvjb: font config prop %u rejected\n", prop);
+            continue; /* registration errors must not kill the batch */
+        }
         if (!obj) continue; /* node skipped earlier (unknown type): drain props */
         if (vt && vt->set_prop && vt->set_prop(obj, prop, &v)) continue;
         if (!apply_generic_prop(obj, prop, &v))
@@ -275,18 +295,21 @@ static void on_registry_remove(lv_obj_t *obj)
     lvjb_events_forget(obj);
     lvjb_vector_forget(lvjb_registry_id_of(obj));
     lvjb_layout_forget(lvjb_registry_id_of(obj));
+    lvjb_fonts_forget(lvjb_registry_id_of(obj));
 }
 
 int lvjb_core_init(void)
 {
     lv_init();
     lvjb_registry_set_remove_cb(on_registry_remove);
+    if (lvjb_fonts_init() != 0) return -1;
     return lvjb_registry_init();
 }
 
 void lvjb_core_deinit(void)
 {
     lvjb_registry_deinit();
+    lvjb_fonts_deinit();
 }
 
 int lvjb_apply_batch(const void *buf, uint32_t len)

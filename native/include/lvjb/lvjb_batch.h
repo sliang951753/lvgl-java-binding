@@ -98,6 +98,10 @@ enum lvjb_prop_id {
     LVJB_PROP_FLEX_ITEM    = 29,
     LVJB_PROP_GRID         = 30,
     LVJB_PROP_GRID_CELL    = 31,
+    /* M4d: TTF fonts (BLOB payloads; append-only). Engine = platform. */
+    LVJB_PROP_FONT_SRC     = 32,
+    LVJB_PROP_FONT_ALIAS   = 33,
+    LVJB_PROP_FONT         = 34,
 };
 
 /** Event mask bits (mirrors EventMask.java). */

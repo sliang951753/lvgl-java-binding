@@ -41,4 +41,8 @@ public final class PropId {
     public static final int FLEX_ITEM    = 29;  // BLOB Layout.flexItem
     public static final int GRID         = 30;  // BLOB Layout.gridContainer
     public static final int GRID_CELL    = 31;  // BLOB Layout.gridCell
+    // --- M4d: TTF fonts (append-only). Engine is a platform decision. ---
+    public static final int FONT_SRC     = 32;  // BLOB FontRegistry (pseudo node 0)
+    public static final int FONT_ALIAS   = 33;  // BLOB FontRegistry (pseudo node 0)
+    public static final int FONT         = 34;  // BLOB FontRegistry.font (fallback chain)
 }

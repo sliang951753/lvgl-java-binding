@@ -20,6 +20,24 @@ endif()
 option(LVJB_BUILD_JNI "Build JNI bridge into lvjb_native" OFF)
 option(LVJB_BUILD_TESTS "Build native unit tests" ON)
 
+# ---- FreeType (M4d TTF fonts; engine is a platform decision) ----------------
+# LVGL links freetype PRIVATE into its static lib, so every final binary
+# (shared lib AND test executables) must carry -lfreetype itself. Same rule
+# as SDL2 (design.md lesson 15).
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(FREETYPE REQUIRED IMPORTED_TARGET freetype2)
+set(LV_USE_PKG_CONFIG_FREETYPE ON CACHE BOOL "" FORCE)
+# LVGL's dependencies.cmake gates on CONFIG_LV_USE_FREETYPE, which is only
+# auto-derived when LV_BUILD_SET_CONFIG_OPTS parses lv_conf.h. Set it
+# explicitly so LVGL's own cmake adds the freetype include dirs.
+set(CONFIG_LV_USE_FREETYPE ON CACHE BOOL "" FORCE)
+# freetype includes are PRIVATE to the lvgl target, but lvgl_examples /
+# lvgl_demos include lv_freetype_private.h without them -> keep them off
+# (the binding never uses LVGL's example/demo code). The gates are the
+# CONFIG_LV_BUILD_* options, not LV_BUILD_*.
+set(CONFIG_LV_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(CONFIG_LV_BUILD_DEMOS OFF CACHE BOOL "" FORCE)
+
 # ---- LVGL via FetchContent (no system packages) ----------------------------
 include(FetchContent)
 set(LV_BUILD_CONF_PATH ${CMAKE_CURRENT_SOURCE_DIR}/native/lv_conf.h CACHE STRING "" FORCE)
@@ -42,6 +60,7 @@ add_library(lvjb_core STATIC
     native/src/core/lvjb_events.c
     native/src/core/lvjb_vector.c
     native/src/core/lvjb_style.c
+    native/src/core/lvjb_fonts.c
 )
 target_include_directories(lvjb_core PUBLIC native/include)
 target_link_libraries(lvjb_core PUBLIC lvgl)
@@ -58,6 +77,7 @@ endif()
 # ---- Shared lib + JNI ---------------------------------------------------------
 add_library(lvjb_native SHARED native/src/lvjb_native.c)
 target_link_libraries(lvjb_native PRIVATE lvjb_port)
+target_link_libraries(lvjb_native PRIVATE PkgConfig::FREETYPE)
 if(LVJB_BUILD_JNI)
     # FindJNI fails on Termux/Android (no AWT native helper); we only need
     # the headers. Locate jni.h under JAVA_HOME or the system include dir.
@@ -95,10 +115,17 @@ if(LVJB_BUILD_TESTS)
     enable_testing()
     add_executable(test_batch native/test/test_batch.c)
     target_link_libraries(test_batch PRIVATE lvjb_port)
+    target_link_libraries(test_batch PRIVATE PkgConfig::FREETYPE)
     add_test(NAME batch_applier COMMAND test_batch)
 
     add_executable(test_bridge native/test/test_bridge.c)
     target_link_libraries(test_bridge PRIVATE lvjb_port)
+    target_link_libraries(test_bridge PRIVATE PkgConfig::FREETYPE)
+    # real TTF files from the pinned LVGL checkout; absolute paths so ctest
+    # works regardless of its working directory
+    target_compile_definitions(test_bridge PRIVATE
+        LVJB_TEST_TTF_PATH="${lvgl_SOURCE_DIR}/examples/libs/tiny_ttf/Ubuntu-Medium.ttf"
+        LVJB_TEST_TTF2_PATH="${lvgl_SOURCE_DIR}/examples/libs/freetype/Lato-Regular.ttf")
     # cross-language fixture: Java test writes build/wire-fixture.bin;
     # run tools/run-java-tests.sh first, then ctest picks it up.
     add_test(NAME bridge_and_wire

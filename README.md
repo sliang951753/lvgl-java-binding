@@ -60,7 +60,10 @@ LVGL checkout expected at `build/lvgl-961` (or set `LVGL_DIR`).
   LVGL v9.6.1 public headers (`include/lvgl/**`).
 - Java state core done (pre-M3): Node/StateStore/BatchWriter/EventRecord/
   EventDispatcher/DisplayList/Color — all `java.base`-only, unit-tested.
-- Next: M4 remainder (style/layout descriptors), M5 EGL.
+- M4 done: events + vector render + style/layout descriptors (M4c) +
+  TTF fonts (M4d: Java registers names/aliases/paths/fallback chains;
+  the C platform layer owns the engine — LVGL font manager + FreeType).
+- Next: M5 EGL.
 
 ## Examples (one per feature — mandatory)
 
@@ -75,6 +78,8 @@ Every feature ships a runnable example in `io.lvjb.examples`:
 | JNI bridge (M3) | `JniBridgeExample` | yes |
 | Native events + echo suppression (M4a) | `NativeEventsExample` | yes |
 | Vector render + matrix animation (M4b) | `VectorRenderExample` | yes |
+| Style + layout descriptors (M4c) | `StyleLayoutExample` | yes |
+| TTF fonts: register/alias/fallback (M4d) | `FontTtfExample` | yes |
 | SDL port smoke + real input (M4) | `SdlSmokeExample` | yes (`build/cm-sdl`) |
 
 Run all: `tools/run-examples.sh` (requires `tools/run-java-tests.sh` first;
