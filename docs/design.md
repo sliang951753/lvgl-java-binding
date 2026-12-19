@@ -355,3 +355,15 @@ wire IDs; per-type C vtable; facades stay state-only).
     (`lv_obj_remove_style_all`), so a BG_COLOR-only backdrop must be
     an OBJ node, not VECTOR; on a dark screen prefer a full-size OBJ
     with just WIDTH/HEIGHT/BG_COLOR over restyling the screen.
+33. **Clip control is node state, not draw-command state (D1b)**: LVGL
+    clips EVERY draw task to `layer->_clip_area`, which `lv_obj_redraw`
+    derives as (parent clip ∩ obj coords + ext_draw_size). The three
+    Java knobs: EXT_DRAW_SIZE(115) widens the margin (glow / needle
+    overshoot / stroke caps), OVERFLOW_VISIBLE(114) relaxes the CHILD
+    clip to coords+ext, CLIP_CORNER(116) clips children to the rounded
+    radius (needs RADIUS>0). The display list itself carries NO clip
+    commands — the same oversized list re-clips instantly when a knob
+    changes, because clipping happens at task dispatch, not compile.
+    Caveats: ext growth is intersected with the parent clip (negative
+    coords clamp at the screen edge); `lv_obj_get_ext_draw_size` lives
+    in `core/lv_obj_draw_private.h` in 9.6.

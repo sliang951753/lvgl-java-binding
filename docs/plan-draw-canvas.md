@@ -76,11 +76,11 @@ Example: `NativeDrawExample` — one VECTOR node mixing RECT(rounded+gradient)
 
 ```
 WidgetType.CANVAS = 40 (append; 40 is free — last used 39 LOTTIE)
-Props (append from 114):
-  CANVAS_BUFFER = 114  BLOB: w i32 | h i32 | cf u8 (0 ARGB8888) | pad3
+Props (append from 117; 114..116 taken by D1b clip control):
+  CANVAS_BUFFER = 117  BLOB: w i32 | h i32 | cf u8 (0 ARGB8888) | pad3
                        -> C allocates lv_draw_buf_create, lv_canvas_set_buffer
   DISPLAY_LIST  = 21   (REUSED — same blob, same engine)
-  CANVAS_CLEAR  = 115  I32 argb: fill background + drop retained list
+  CANVAS_CLEAR  = 118  I32 argb: fill background + drop retained list
 ```
 
 Replay path: on DISPLAY_LIST set, C compiles once (shared cache), then
@@ -91,7 +91,7 @@ Replay path: on DISPLAY_LIST set, C compiles once (shared cache), then
 Buffer-as-image (user requirement): `lv_canvas_get_image()` returns
 `lv_image_dsc_t*`. Expose via asset-style indirection, zero upcalls:
 ```
-  CANVAS_EXPORT = 116  STR name: registers the canvas's lv_image_dsc_t in
+  CANVAS_EXPORT = 119  STR name: registers the canvas's lv_image_dsc_t in
                        the asset table under "C:<name>"; IMAGE/IMAGEBUTTON/
                        draw IMAGE op can use src "C:<name>".
                        Lifetime: export holds a ref on the canvas node;

@@ -87,7 +87,7 @@ Every feature ships a runnable example in `io.lvjb.examples`:
 | Media & code: animimage/imagebutton/qrcode/barcode/gif/lottie + jar assets 'J:' fs (W4) | `MediaExample` | yes |
 | Comprehensive showcase: 4 tabs, 35+ widgets, jar assets, vector overlay, events, layout | `ShowcaseExample` | yes |
 | Unified draw primitives: native rect/arc/line/text/image + vector paths in one display list (D1) | `NativeDrawExample` | yes |
-| Custom Java-side widgets: GaugeDial / StarRating / SegBar, zero C changes per widget | `CustomWidgetExample` | yes |
+| Custom Java-side widgets: GaugeDial / StarRating / SegBar + clip control, zero C changes per widget | `CustomWidgetExample` | yes |
 | SDL port smoke + real input (M4) | `SdlSmokeExample` | yes (`build/cm-sdl`) |
 
 Run all: `tools/run-examples.sh` (requires `tools/run-java-tests.sh` first;

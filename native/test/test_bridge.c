@@ -17,6 +17,8 @@
 
 /* D1 test: draw-task introspection needs the private struct */
 #include "draw/lv_draw_private.h"
+/* D1b: ext_draw_size getter lives in a private header in 9.6 */
+#include "core/lv_obj_draw_private.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -1547,6 +1549,118 @@ static void test_native_draw(void)
     port->deinit();
 }
 
+/* --- D1b: clip control (props 114..116) -------------------------------------- */
+
+/* capture the clip area of tasks created by one obj's replay */
+static lv_area_t g_clip_seen;
+static int g_clip_hits;
+static void clip_capture_cb(lv_event_t *e)
+{
+    if (lv_event_get_code(e) != LV_EVENT_DRAW_TASK_ADDED) return;
+    lv_draw_task_t *t = lv_event_get_param(e);
+    if (!t) return;
+    g_clip_seen = t->clip_area;
+    g_clip_hits++;
+}
+
+static uint32_t clip_update(uint32_t id, uint16_t prop, int32_t val)
+{
+    uint8_t u[48] = {0};
+    u[0]='L'; u[1]='J'; u[2]='B'; u[3]='1'; u[4]=1; u[6]=1;
+    u[16]=LVJB_OP_UPDATE; u[17]=(uint8_t)id; u[21]=1;
+    u[23]=(uint8_t)prop; u[24]=(uint8_t)(prop>>8); u[25]=LVJB_VT_I32;
+    memcpy(u+26, &val, 4);
+    return lvjb_apply_batch(u, 30);
+}
+
+static void test_clip_control(void)
+{
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {320, 240, "clip"};
+    CHECK(port->init(&cfg) == 0);
+
+    /* VECTOR node 91 at (10,10), 100x60 */
+    uint8_t b[256] = {0};
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=2;
+    b[16]=LVJB_OP_CREATE; b[17]=91; b[25]=LVJB_WIDGET_VECTOR;
+    b[31]=LVJB_OP_UPDATE; b[32]=91; b[36]=4;
+    uint32_t o = 38;
+    b[o++]=LVJB_PROP_X; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=10; o+=3;
+    b[o++]=LVJB_PROP_Y; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=10; o+=3;
+    b[o++]=LVJB_PROP_WIDTH; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=100; o+=3;
+    b[o++]=LVJB_PROP_HEIGHT; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=60; o+=3;
+    CHECK(lvjb_apply_batch(b, o) == 0);
+    lv_obj_t *vec = lvjb_registry_get(91);
+    CHECK(vec != NULL);
+    lv_obj_add_event_cb(vec, clip_capture_cb, LV_EVENT_DRAW_TASK_ADDED, NULL);
+    lv_obj_set_send_draw_task_events(vec, true);
+
+    /* list: RECT far exceeding the node box (w=250 > 100) */
+    static uint8_t dl[64]; uint32_t d = 0;
+    dl[d++]=1; dl[d++]=0; dl[d++]=1; dl[d++]=0;
+    dl[d++]=16;
+    float f; int32_t iv; uint32_t uv;
+    f=0;   memcpy(dl+d,&f,4); d+=4;  f=0;  memcpy(dl+d,&f,4); d+=4;
+    f=250; memcpy(dl+d,&f,4); d+=4;  f=50; memcpy(dl+d,&f,4); d+=4;
+    iv=0;  memcpy(dl+d,&iv,4); d+=4;
+    uv=0xFF3080D0; memcpy(dl+d,&uv,4); d+=4;
+    dl[d++]=0;
+    uv=0; memcpy(dl+d,&uv,4); d+=4;
+    uv=0; memcpy(dl+d,&uv,4); d+=4;
+    iv=0; memcpy(dl+d,&iv,4); d+=4;
+    dl[d++]=0;
+    uint8_t u[128] = {0};
+    u[0]='L'; u[1]='J'; u[2]='B'; u[3]='1'; u[4]=1; u[6]=1;
+    u[16]=LVJB_OP_UPDATE; u[17]=91; u[21]=1;
+    u[23]=LVJB_PROP_DISPLAY_LIST; u[25]=LVJB_VT_BLOB;
+    u[26]=(uint8_t)d;
+    memcpy(u+30, dl, d);
+    CHECK(lvjb_apply_batch(u, 30+d) == 0);
+
+    /* 1) default: task clip == node coords (10,10)-(109,69); the 250-wide
+     *    rect task is created but the renderer clips it to the box */
+    g_clip_hits = 0;
+    lv_obj_update_layout(lv_screen_active());
+    lv_refr_now(NULL);
+    CHECK(g_clip_hits >= 1);
+    CHECK(g_clip_seen.x1 == 10 && g_clip_seen.y1 == 10);
+    CHECK(g_clip_seen.x2 == 109 && g_clip_seen.y2 == 69);
+
+    /* 2) EXT_DRAW_SIZE=20: clip grows by 20 on every side, intersected
+     *    with the parent (screen) clip — negative coords clamp to 0 */
+    CHECK(clip_update(91, LVJB_PROP_EXT_DRAW_SIZE, 20) == 0);
+    CHECK(lv_obj_get_ext_draw_size(vec) == 20);
+    lv_obj_invalidate(vec);
+    g_clip_hits = 0;
+    lv_refr_now(NULL);
+    CHECK(g_clip_hits >= 1);
+    CHECK(g_clip_seen.x1 == 0 && g_clip_seen.y1 == 0);
+    CHECK(g_clip_seen.x2 == 129 && g_clip_seen.y2 == 89);
+
+    /* 3) OVERFLOW_VISIBLE relaxes the CHILD clip to coords+ext;
+     *    the node's own task clip stays coords+ext either way */
+    CHECK(clip_update(91, LVJB_PROP_OVERFLOW_VISIBLE, 1) == 0);
+    CHECK(lv_obj_is_overflow_visible(vec));
+    CHECK(clip_update(91, LVJB_PROP_OVERFLOW_VISIBLE, 0) == 0);
+    CHECK(!lv_obj_is_overflow_visible(vec));
+
+    /* 4) CLIP_CORNER: style bit set (rounded child clipping needs radius;
+     *    here we assert the style plumbing, rendering covered visually) */
+    CHECK(clip_update(91, LVJB_PROP_CLIP_CORNER, 1) == 0);
+    CHECK(lv_obj_get_style_clip_corner(vec, LV_PART_MAIN));
+    CHECK(clip_update(91, LVJB_PROP_CLIP_CORNER, 0) == 0);
+    CHECK(!lv_obj_get_style_clip_corner(vec, LV_PART_MAIN));
+
+    uint8_t del[32] = {0};
+    del[0]='L'; del[1]='J'; del[2]='B'; del[3]='1'; del[4]=1; del[6]=1;
+    del[16]=LVJB_OP_DELETE; del[17]=91;
+    CHECK(lvjb_apply_batch(del, 21) == 0);
+
+    lvjb_core_deinit();
+    port->deinit();
+}
+
 int main(int argc, char **argv)
 {
     printf("RUN ring tests\n");
@@ -1589,6 +1703,9 @@ int main(int argc, char **argv)
 
     printf("RUN native draw ops (D1)\n");
     test_native_draw();
+
+    printf("RUN clip control (D1b)\n");
+    test_clip_control();
 
     if (argc > 1) {
         fprintf(stderr, "W4 step 18-pre: entering wire block\n"); fflush(stderr);

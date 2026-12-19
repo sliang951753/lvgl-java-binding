@@ -178,6 +178,43 @@ public final class CustomWidgetExample {
     }
 
     // ------------------------------------------------------------------
+    // Clip demo: same oversized display list on three VECTOR nodes,
+    // different clip knobs. The list draws a 260px-wide bar + a circle
+    // whose center sits OUTSIDE the 120x70 node box — what survives is
+    // decided purely by the node's clip props, not by the draw commands.
+    // ------------------------------------------------------------------
+    private static byte[] oversizeList() {
+        return DisplayList.builder()
+                // card background exactly the node box
+                .rect(0, 0, 120, 70, 10,
+                        Color.rgb(0x20, 0x26, 0x38), 0, null,
+                        Color.rgb(0x40, 0x4A, 0x66), 1, true)
+                // bar far wider than the box: clipped at x=120 by default
+                .rect(10, 12, 260, 14, 4,
+                        Color.rgb(0x30, 0x80, 0xD0), 2, Color.rgb(0x60, 0xC0, 0xF0),
+                        null, 0, false)
+                // circle centered beyond the right edge (cx=130 > w=120):
+                // only visible when EXT_DRAW_SIZE opens the margin
+                .beginPath(0)
+                .moveTo(112, 48)
+                .cubicTo(112, 24, 148, 24, 148, 48)
+                .cubicTo(148, 72, 112, 72, 112, 48).close()
+                .fill(Color.rgb(0xE0, 0x50, 0x38))
+                .build().bytes();
+    }
+
+    private static Node clipNode(StateStore store, int x, int y, String caption) {
+        Node n = store.create(WidgetType.VECTOR, null);
+        n.set(PropId.X, x).set(PropId.Y, y)
+         .set(PropId.WIDTH, 120).set(PropId.HEIGHT, 70);
+        n.set(PropId.DISPLAY_LIST, oversizeList());
+        Node cap = store.create(WidgetType.LABEL, null);
+        cap.set(PropId.TEXT, caption).set(PropId.X, x).set(PropId.Y, y + 74)
+           .set(PropId.TEXT_COLOR, Color.rgb(0x90, 0x9A, 0xB8));
+        return n;
+    }
+
+    // ------------------------------------------------------------------
 
     public static void main(String[] args) throws Exception {
         boolean interactive = System.getenv("CUSTOM_INTERACTIVE") != null;
@@ -228,6 +265,24 @@ public final class CustomWidgetExample {
         if (!pump.tick()) throw new AssertionError("click-driven diff");
         Thread.sleep(150);
 
+        // ---- D1b clip demo: same oversized list, three clip policies ----
+        Node clipDefault = clipNode(store, 10, 388, "default clip");
+        Node clipExt = clipNode(store, 170, 388, "ext=24 + overflow");
+        clipExt.set(PropId.EXT_DRAW_SIZE, 24);
+        clipExt.set(PropId.OVERFLOW_VISIBLE, 1);
+        if (!pump.tick()) throw new AssertionError("clip demo batch");
+        Thread.sleep(150);
+
+        // knob is live state: shrink the margin back, same list re-clips
+        clipExt.set(PropId.EXT_DRAW_SIZE, 0);
+        clipExt.set(PropId.OVERFLOW_VISIBLE, 0);
+        if (!pump.tick()) throw new AssertionError("clip knob diff");
+        Thread.sleep(100);
+        clipExt.set(PropId.EXT_DRAW_SIZE, 24);
+        clipExt.set(PropId.OVERFLOW_VISIBLE, 1);
+        if (!pump.tick()) throw new AssertionError("clip knob restore");
+        Thread.sleep(100);
+
         if (interactive) {
             System.out.println("CUSTOM RUNNING (interactive) — tap stars / battery");
             java.nio.ByteBuffer ev = java.nio.ByteBuffer
@@ -249,11 +304,13 @@ public final class CustomWidgetExample {
         store.delete(gauge.node);
         store.delete(rating.node);
         store.delete(battery.node);
+        store.delete(clipDefault);
+        store.delete(clipExt);
         if (!pump.tick()) throw new AssertionError("delete batch");
         Thread.sleep(80);
 
         NativeBridge.stop();
-        System.out.println("EXAMPLE OK: CustomWidgetExample (GaugeDial + StarRating + SegBar, pure Java, zero C changes)");
+        System.out.println("EXAMPLE OK: CustomWidgetExample (GaugeDial + StarRating + SegBar + clip control, pure Java, zero C changes)");
     }
 
     /** Synthetic CLICKED with the exact wire bytes of a user tap. */

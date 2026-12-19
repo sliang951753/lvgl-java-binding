@@ -218,6 +218,10 @@ enum lvjb_prop_id {
     LVJB_PROP_GIF_PAUSE    = 111, /* I32 1 pause / 0 resume */
     LVJB_PROP_LOTTIE_SRC   = 112, /* STR fs path to .json (lottie) */
     LVJB_PROP_LOTTIE_SIZE  = 113, /* BLOB: w i32 | h i32 (allocates draw buffer) */
+    /* D1b: clip control for custom-drawn widgets (append-only) */
+    LVJB_PROP_OVERFLOW_VISIBLE = 114, /* I32 0/1: draw beyond own coords (children clip relaxed) */
+    LVJB_PROP_EXT_DRAW_SIZE    = 115, /* I32 px: extra draw margin around coords (glow/needle overshoot) */
+    LVJB_PROP_CLIP_CORNER      = 116, /* I32 0/1: clip children to rounded corners (needs RADIUS > 0) */
 };
 
 /** Event mask bits (mirrors EventMask.java). */

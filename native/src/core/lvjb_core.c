@@ -93,6 +93,18 @@ static bool apply_generic_prop(lv_obj_t *obj, uint16_t prop, const lvjb_value_vi
         case LVJB_PROP_PAD_ALL:
             lv_obj_set_style_pad_all(obj, v->i32, LV_PART_MAIN);
             return true;
+        /* D1b: clip control — LVGL clips every draw task to the layer's
+         * _clip_area, which refr_obj derives from the object's coords.
+         * These three props are the Java-side knobs on that derivation. */
+        case LVJB_PROP_OVERFLOW_VISIBLE:
+            lv_obj_set_overflow_visible(obj, v->i32 != 0);
+            return true;
+        case LVJB_PROP_EXT_DRAW_SIZE:
+            lv_obj_set_ext_draw_size(obj, v->i32);
+            return true;
+        case LVJB_PROP_CLIP_CORNER:
+            lv_obj_set_style_clip_corner(obj, v->i32 != 0, LV_PART_MAIN);
+            return true;
         case LVJB_PROP_OPA:          lv_obj_set_style_opa(obj, (lv_opa_t)v->i32, LV_PART_MAIN); return true;
         case LVJB_PROP_HIDDEN:
             if (v->i32) lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);

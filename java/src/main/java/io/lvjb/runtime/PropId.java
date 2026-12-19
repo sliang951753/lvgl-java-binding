@@ -128,4 +128,13 @@ public final class PropId {
     public static final int GIF_PAUSE    = 111; // I32 1 pause / 0 resume
     public static final int LOTTIE_SRC   = 112; // STR fs path to .json (lottie)
     public static final int LOTTIE_SIZE  = 113; // BLOB Media2.lottieSize
+    // --- D1b: clip control for custom-drawn widgets (append-only) ---
+    /** 0/1: let this obj's draw tasks exceed its coords (LVGL default: clip
+     *  to coords). Applies to the node's own DRAW_MAIN replay too. */
+    public static final int OVERFLOW_VISIBLE = 114; // I32 0/1
+    /** Extra draw margin in px around the node's coords. Use for glow,
+     *  stroke overshoot, needle tips that exceed the widget box. */
+    public static final int EXT_DRAW_SIZE    = 115; // I32 px
+    /** 0/1: clip children to this obj's rounded corners (RADIUS must be > 0). */
+    public static final int CLIP_CORNER      = 116; // I32 0/1
 }
