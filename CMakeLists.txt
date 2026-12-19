@@ -129,6 +129,10 @@ if(LVJB_BUILD_TESTS)
     add_executable(test_bridge native/test/test_bridge.c)
     target_link_libraries(test_bridge PRIVATE lvjb_port)
     target_link_libraries(test_bridge PRIVATE PkgConfig::FREETYPE)
+    # D1c: flush-area probe exists only in the headless port
+    if(LVJB_PORT STREQUAL "headless")
+        target_compile_definitions(test_bridge PRIVATE LVJB_PORT_HEADLESS=1)
+    endif()
     # D1 draw-task introspection includes draw/lv_draw_private.h
     target_include_directories(test_bridge PRIVATE ${lvgl_SOURCE_DIR}/src)
     # real TTF files from the pinned LVGL checkout; absolute paths so ctest

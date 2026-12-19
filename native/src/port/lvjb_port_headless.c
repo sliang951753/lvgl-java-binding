@@ -14,9 +14,15 @@
 static lv_display_t *g_disp;
 static uint8_t *g_buf;
 
+/* D1c test hook: capture flush areas (partial-redraw assertions).
+ * Optional; NULL in normal runs. */
+static lvjb_flush_probe g_probe;
+void lvjb_port_headless_set_flush_probe(lvjb_flush_probe cb) { g_probe = cb; }
+
 static void hl_flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
 {
-    (void)area; (void)px_map;
+    (void)px_map;
+    if (g_probe) g_probe(area->x1, area->y1, area->x2, area->y2);
     lv_display_flush_ready(disp);
 }
 

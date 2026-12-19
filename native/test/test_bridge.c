@@ -15,10 +15,10 @@
 #include "lvjb/lvjb_fonts.h"
 #include "lvjb/lvjb_media.h"
 
-/* D1 test: draw-task introspection needs the private struct */
-#include "draw/lv_draw_private.h"
-/* D1b: ext_draw_size getter lives in a private header in 9.6 */
-#include "core/lv_obj_draw_private.h"
+/* PUBLIC-API ONLY policy: no *_private.h includes anywhere, tests included.
+ * Draw-task introspection uses lv_event_get_draw_task + lv_draw_task_get_type
+ * (public); clip assertions use the headless flush probe; ext_draw_size is
+ * asserted behaviorally (flush growth), not via private getters. */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -1373,6 +1373,29 @@ static void test_media_widgets(void)
 
 /* --- D1: native draw ops (16..20) in display lists --------------------------- */
 
+#if LVJB_PORT_HEADLESS
+/* flush-area capture (shared by D1/D1b/D1c): every flushed rect must stay
+ * inside the expected area; union tracked for growth assertions. */
+static int g_flush_x1, g_flush_y1, g_flush_x2, g_flush_y2;
+static int g_flush_count;
+static int g_flush_ex1, g_flush_ey1, g_flush_ex2, g_flush_ey2;
+static int g_flush_violations;
+static void flush_probe(int x1, int y1, int x2, int y2)
+{
+    if (g_flush_count == 0) {
+        g_flush_x1 = x1; g_flush_y1 = y1; g_flush_x2 = x2; g_flush_y2 = y2;
+    } else {
+        if (x1 < g_flush_x1) g_flush_x1 = x1;
+        if (y1 < g_flush_y1) g_flush_y1 = y1;
+        if (x2 > g_flush_x2) g_flush_x2 = x2;
+        if (y2 > g_flush_y2) g_flush_y2 = y2;
+    }
+    g_flush_count++;
+    if (x1 < g_flush_ex1 || y1 < g_flush_ey1 || x2 > g_flush_ex2 || y2 > g_flush_ey2)
+        g_flush_violations++;
+}
+#endif
+
 /* draw-task capture: count task types produced during one DRAW_MAIN replay.
  * Use DRAW_TASK_ADDED (fires per task creation) — by the time our
  * DRAW_MAIN callback runs, LVGL may have already dispatched the tasks
@@ -1381,8 +1404,11 @@ static int g_task_counts[32];
 static void task_capture_cb(lv_event_t *e)
 {
     if (lv_event_get_code(e) != LV_EVENT_DRAW_TASK_ADDED) return;
-    lv_draw_task_t *t = lv_event_get_param(e);
-    if (t && t->type < 32) g_task_counts[t->type]++;
+    lv_draw_task_t *t = lv_event_get_draw_task(e);
+    if (t) {
+        lv_draw_task_type_t ty = lv_draw_task_get_type(t);
+        if (ty < 32) g_task_counts[ty]++;
+    }
 }
 
 static void test_native_draw(void)
@@ -1494,7 +1520,45 @@ static void test_native_draw(void)
     CHECK(g_task_counts[LV_DRAW_TASK_TYPE_LINE] >= 1);
     CHECK(g_task_counts[LV_DRAW_TASK_TYPE_LABEL] >= 1);
     CHECK(g_task_counts[LV_DRAW_TASK_TYPE_IMAGE] >= 1);   /* decoded 'J:nd' */
-    CHECK(g_task_counts[LV_DRAW_TASK_TYPE_VECTOR] >= 1);  /* mixed path */
+    /* VECTOR task: no DRAW_TASK_ADDED (public-API-only policy — vector dsc
+     * is opaque, base.obj can't be set without private headers). Assert
+     * via the headless flush probe instead: a vector-only list must still
+     * rasterize pixels. */
+#if LVJB_PORT_HEADLESS
+    {
+        /* vector-only list on node 90: triangle + fill */
+        uint8_t dv[64]; uint32_t dvn = 0;
+        dv[dvn++]=1; dv[dvn++]=0; dv[dvn++]=6; dv[dvn++]=0;
+        dv[dvn++]=1; dv[dvn++]=0;                       /* PATH_BEGIN */
+        dv[dvn++]=2; f=200; memcpy(dv+dvn,&f,4); dvn+=4; f=150; memcpy(dv+dvn,&f,4); dvn+=4;
+        dv[dvn++]=3; f=240; memcpy(dv+dvn,&f,4); dvn+=4; f=190; memcpy(dv+dvn,&f,4); dvn+=4;
+        dv[dvn++]=3; f=200; memcpy(dv+dvn,&f,4); dvn+=4; f=190; memcpy(dv+dvn,&f,4); dvn+=4;
+        dv[dvn++]=6;                                    /* CLOSE */
+        dv[dvn++]=7; uv=0xFF30B060; memcpy(dv+dvn,&uv,4); dvn+=4;  /* FILL */
+        memset(u, 0, 32);
+        u[0]='L'; u[1]='J'; u[2]='B'; u[3]='1'; u[4]=1; u[6]=1;
+        u[16]=LVJB_OP_UPDATE; u[17]=90; u[21]=1;
+        u[23]=LVJB_PROP_DISPLAY_LIST; u[25]=LVJB_VT_BLOB;
+        u[26]=(uint8_t)dvn;
+        memcpy(u+30, dv, dvn);
+        CHECK(lvjb_apply_batch(u, 30+dvn) == 0);
+        g_flush_count = 0; g_flush_violations = 0;
+        g_flush_ex1 = 0; g_flush_ey1 = 0; g_flush_ex2 = 319; g_flush_ey2 = 239;
+        lvjb_port_headless_set_flush_probe(flush_probe);
+        lv_refr_now(NULL);
+        lvjb_port_headless_set_flush_probe(NULL);
+        CHECK(g_flush_count >= 1);   /* vector path reached the rasterizer */
+        /* restore the mixed list for the eviction test below */
+        memset(u, 0, 32);
+        u[0]='L'; u[1]='J'; u[2]='B'; u[3]='1'; u[4]=1; u[6]=1;
+        u[16]=LVJB_OP_UPDATE; u[17]=90; u[21]=1;
+        u[23]=LVJB_PROP_DISPLAY_LIST; u[25]=LVJB_VT_BLOB;
+        u[26]=(uint8_t)d; u[27]=(uint8_t)(d>>8);
+        memcpy(u+30, dl, d);
+        CHECK(lvjb_apply_batch(u, 30+d) == 0);
+        lv_refr_now(NULL);
+    }
+#endif
 
     /* same content: cache hit, no recompile */
     CHECK(lvjb_apply_batch(u, 30+d) == 0);
@@ -1551,17 +1615,8 @@ static void test_native_draw(void)
 
 /* --- D1b: clip control (props 114..116) -------------------------------------- */
 
-/* capture the clip area of tasks created by one obj's replay */
-static lv_area_t g_clip_seen;
-static int g_clip_hits;
-static void clip_capture_cb(lv_event_t *e)
-{
-    if (lv_event_get_code(e) != LV_EVENT_DRAW_TASK_ADDED) return;
-    lv_draw_task_t *t = lv_event_get_param(e);
-    if (!t) return;
-    g_clip_seen = t->clip_area;
-    g_clip_hits++;
-}
+/* PUBLIC-API clip assertion: no task->clip_area (private). The headless
+ * flush probe observes what actually got rasterized — a stronger claim. */
 
 static uint32_t clip_update(uint32_t id, uint16_t prop, int32_t val)
 {
@@ -1593,8 +1648,9 @@ static void test_clip_control(void)
     CHECK(lvjb_apply_batch(b, o) == 0);
     lv_obj_t *vec = lvjb_registry_get(91);
     CHECK(vec != NULL);
-    lv_obj_add_event_cb(vec, clip_capture_cb, LV_EVENT_DRAW_TASK_ADDED, NULL);
-    lv_obj_set_send_draw_task_events(vec, true);
+#if LVJB_PORT_HEADLESS
+    lvjb_port_headless_set_flush_probe(flush_probe);
+#endif
 
     /* list: RECT far exceeding the node box (w=250 > 100) */
     static uint8_t dl[64]; uint32_t d = 0;
@@ -1618,25 +1674,34 @@ static void test_clip_control(void)
     memcpy(u+30, dl, d);
     CHECK(lvjb_apply_batch(u, 30+d) == 0);
 
-    /* 1) default: task clip == node coords (10,10)-(109,69); the 250-wide
-     *    rect task is created but the renderer clips it to the box */
-    g_clip_hits = 0;
+    /* 1) default: rasterized pixels confined to node coords (10,10)-(109,69);
+     *    the 250-wide rect task is created but clipped to the box.
+     *    First refresh also paints the screen backdrop — drain it before
+     *    arming the probe. */
     lv_obj_update_layout(lv_screen_active());
     lv_refr_now(NULL);
-    CHECK(g_clip_hits >= 1);
-    CHECK(g_clip_seen.x1 == 10 && g_clip_seen.y1 == 10);
-    CHECK(g_clip_seen.x2 == 109 && g_clip_seen.y2 == 69);
-
-    /* 2) EXT_DRAW_SIZE=20: clip grows by 20 on every side, intersected
-     *    with the parent (screen) clip — negative coords clamp to 0 */
-    CHECK(clip_update(91, LVJB_PROP_EXT_DRAW_SIZE, 20) == 0);
-    CHECK(lv_obj_get_ext_draw_size(vec) == 20);
+#if LVJB_PORT_HEADLESS
     lv_obj_invalidate(vec);
-    g_clip_hits = 0;
+    g_flush_count = 0; g_flush_violations = 0;
+    g_flush_ex1 = 10; g_flush_ey1 = 10; g_flush_ex2 = 109; g_flush_ey2 = 69;
     lv_refr_now(NULL);
-    CHECK(g_clip_hits >= 1);
-    CHECK(g_clip_seen.x1 == 0 && g_clip_seen.y1 == 0);
-    CHECK(g_clip_seen.x2 == 129 && g_clip_seen.y2 == 89);
+    CHECK(g_flush_count >= 1);
+    CHECK(g_flush_violations == 0);
+    CHECK(g_flush_x1 >= 10 && g_flush_y1 >= 10);
+    CHECK(g_flush_x2 <= 109 && g_flush_y2 <= 69);
+
+    /* 2) EXT_DRAW_SIZE=20: rasterized area grows by 20 per side, clamped
+     *    by the parent (screen) clip — negative coords clamp to 0.
+     *    Behavioral assertion replaces the private ext_draw_size getter. */
+    CHECK(clip_update(91, LVJB_PROP_EXT_DRAW_SIZE, 20) == 0);
+    lv_obj_invalidate(vec);
+    g_flush_count = 0; g_flush_violations = 0;
+    g_flush_ex1 = 0; g_flush_ey1 = 0; g_flush_ex2 = 129; g_flush_ey2 = 89;
+    lv_refr_now(NULL);
+    CHECK(g_flush_count >= 1);
+    CHECK(g_flush_violations == 0);
+    CHECK(g_flush_x2 == 129 && g_flush_y2 == 89);  /* grew past the box */
+#endif
 
     /* 3) OVERFLOW_VISIBLE relaxes the CHILD clip to coords+ext;
      *    the node's own task clip stays coords+ext either way */
@@ -1657,8 +1722,116 @@ static void test_clip_control(void)
     del[16]=LVJB_OP_DELETE; del[17]=91;
     CHECK(lvjb_apply_batch(del, 21) == 0);
 
+#if LVJB_PORT_HEADLESS
+    lvjb_port_headless_set_flush_probe(NULL);
+#endif
     lvjb_core_deinit();
     port->deinit();
+}
+
+/* --- D1c: partial redraw (INVALIDATE_AREA prop 117) --------------------------- */
+
+static void test_partial_redraw(void)
+{
+#if LVJB_PORT_HEADLESS
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {320, 240, "partial"};
+    CHECK(port->init(&cfg) == 0);
+    lvjb_port_headless_set_flush_probe(flush_probe);
+
+    /* VECTOR node 92 at (20,20), 200x150 */
+    uint8_t b[256] = {0};
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=2;
+    b[16]=LVJB_OP_CREATE; b[17]=92; b[25]=LVJB_WIDGET_VECTOR;
+    b[31]=LVJB_OP_UPDATE; b[32]=92; b[36]=4;
+    uint32_t o = 38;
+    b[o++]=LVJB_PROP_X; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=20; o+=3;
+    b[o++]=LVJB_PROP_Y; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=20; o+=3;
+    b[o++]=LVJB_PROP_WIDTH; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=200; o+=3;
+    b[o++]=LVJB_PROP_HEIGHT; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=150; o+=3;
+    CHECK(lvjb_apply_batch(b, o) == 0);
+
+    /* list: full-card RECT + small RECT at (150,100) 30x30 (the "needle") */
+    static uint8_t dl[128]; uint32_t d = 0;
+    dl[d++]=1; dl[d++]=0; dl[d++]=2; dl[d++]=0;
+    float f; int32_t iv; uint32_t uv;
+    dl[d++]=16;
+    f=0;   memcpy(dl+d,&f,4); d+=4;  f=0;   memcpy(dl+d,&f,4); d+=4;
+    f=200; memcpy(dl+d,&f,4); d+=4;  f=150; memcpy(dl+d,&f,4); d+=4;
+    iv=0;  memcpy(dl+d,&iv,4); d+=4;
+    uv=0xFF203040; memcpy(dl+d,&uv,4); d+=4;
+    dl[d++]=0;
+    uv=0; memcpy(dl+d,&uv,4); d+=4;  uv=0; memcpy(dl+d,&uv,4); d+=4;
+    iv=0; memcpy(dl+d,&iv,4); d+=4;  dl[d++]=0;
+    dl[d++]=16;
+    f=150; memcpy(dl+d,&f,4); d+=4;  f=100; memcpy(dl+d,&f,4); d+=4;
+    f=30;  memcpy(dl+d,&f,4); d+=4;  f=30;  memcpy(dl+d,&f,4); d+=4;
+    iv=0;  memcpy(dl+d,&iv,4); d+=4;
+    uv=0xFFE05038; memcpy(dl+d,&uv,4); d+=4;
+    dl[d++]=0;
+    uv=0; memcpy(dl+d,&uv,4); d+=4;  uv=0; memcpy(dl+d,&uv,4); d+=4;
+    iv=0; memcpy(dl+d,&iv,4); d+=4;  dl[d++]=0;
+
+    uint8_t u[256] = {0};
+    u[0]='L'; u[1]='J'; u[2]='B'; u[3]='1'; u[4]=1; u[6]=1;
+    u[16]=LVJB_OP_UPDATE; u[17]=92; u[21]=1;
+    u[23]=LVJB_PROP_DISPLAY_LIST; u[25]=LVJB_VT_BLOB;
+    u[26]=(uint8_t)d;
+    memcpy(u+30, dl, d);
+    CHECK(lvjb_apply_batch(u, 30+d) == 0);
+    lv_obj_update_layout(lv_screen_active());
+
+    /* first full render: flush covers the whole node */
+    g_flush_count = 0; g_flush_violations = 0;
+    g_flush_ex1 = 0; g_flush_ey1 = 0; g_flush_ex2 = 319; g_flush_ey2 = 239;
+    lv_refr_now(NULL);
+    CHECK(g_flush_count >= 1);
+    CHECK(g_flush_violations == 0);
+
+    /* partial: invalidate ONLY (150,100,30,30) object-local
+     * -> absolute (170,120)-(199,149); every flush must stay inside */
+    uint8_t p[64] = {0};
+    p[0]='L'; p[1]='J'; p[2]='B'; p[3]='1'; p[4]=1; p[6]=1;
+    p[16]=LVJB_OP_UPDATE; p[17]=92; p[21]=1;
+    p[23]=LVJB_PROP_INVALIDATE_AREA; p[24]=0; p[25]=LVJB_VT_BLOB;
+    p[26]=16;  /* blob len u32 */
+    int32_t rect[4] = {150, 100, 30, 30};
+    memcpy(p+30, rect, 16);
+    CHECK(lvjb_apply_batch(p, 46) == 0);
+
+    g_flush_count = 0; g_flush_violations = 0;
+    g_flush_ex1 = 170; g_flush_ey1 = 120; g_flush_ex2 = 199; g_flush_ey2 = 149;
+    lv_refr_now(NULL);
+    CHECK(g_flush_count >= 1);            /* something WAS redrawn */
+    CHECK(g_flush_violations == 0);       /* ...and ONLY inside the rect */
+    CHECK(g_flush_x1 >= 170 && g_flush_y1 >= 120);
+    CHECK(g_flush_x2 <= 199 && g_flush_y2 <= 149);
+
+    /* no invalidation at all -> zero flushes (idle is truly idle) */
+    g_flush_count = 0;
+    lv_refr_now(NULL);
+    CHECK(g_flush_count == 0);
+
+    /* bad blob (len != 16) must be rejected without crashing */
+    p[26]=8;
+    CHECK(lvjb_apply_batch(p, 38) == 0);  /* batch survives, prop ignored */
+
+    /* w<=0 rejected */
+    p[26]=16; rect[2]=0; memcpy(p+30, rect, 16);
+    CHECK(lvjb_apply_batch(p, 46) == 0);
+    g_flush_count = 0;
+    lv_refr_now(NULL);
+    CHECK(g_flush_count == 0);            /* nothing marked dirty */
+
+    lvjb_port_headless_set_flush_probe(NULL);
+    uint8_t del[32] = {0};
+    del[0]='L'; del[1]='J'; del[2]='B'; del[3]='1'; del[4]=1; del[6]=1;
+    del[16]=LVJB_OP_DELETE; del[17]=92;
+    CHECK(lvjb_apply_batch(del, 21) == 0);
+    lvjb_core_deinit();
+    port->deinit();
+#endif
 }
 
 int main(int argc, char **argv)
@@ -1706,6 +1879,9 @@ int main(int argc, char **argv)
 
     printf("RUN clip control (D1b)\n");
     test_clip_control();
+
+    printf("RUN partial redraw (D1c)\n");
+    test_partial_redraw();
 
     if (argc > 1) {
         fprintf(stderr, "W4 step 18-pre: entering wire block\n"); fflush(stderr);

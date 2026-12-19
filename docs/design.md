@@ -367,3 +367,26 @@ wire IDs; per-type C vtable; facades stay state-only).
     Caveats: ext growth is intersected with the parent clip (negative
     coords clamp at the screen edge); `lv_obj_get_ext_draw_size` lives
     in `core/lv_obj_draw_private.h` in 9.6.
+34. **Partial redraw is invalidation, not replay scoping (D1c)**:
+    INVALIDATE_AREA(117) = 16B object-local rect -> lv_obj_invalidate_area.
+    LVGL still replays the FULL display list on refresh (DRAW_MAIN fires
+    for any intersecting dirty area) but rasterizes only dirty pixels;
+    flush areas stay inside the invalidated rect (headless flush-probe
+    asserts this). DISPLAY_LIST changes self-invalidate the whole node —
+    to keep redraws local, split hot geometry into a small VECTOR node.
+    Clip/ext knobs do NOT self-invalidate: pair them with INVALIDATE_AREA.
+    Node.set dedups blob content, so identical consecutive rects are
+    no-ops (documented; vary the rect for pure re-invalidation).
+35. **PUBLIC-API ONLY policy (user directive, upgrade safety)**: no
+    *_private.h includes and no private struct fields anywhere — binding
+    AND tests. Replacements found: (a) base.obj binding via public
+    lv_obj_init_draw_*_dsc helpers (call first, then override every
+    command-specified field incl. base.drop_shadow_opa=0); (b) vector dsc
+    is opaque with NO public obj setter — accept that vector tasks emit
+    no DRAW_TASK_ADDED, assert vector output via headless flush probe;
+    (c) task introspection via lv_event_get_draw_task +
+    lv_draw_task_get_type (public); (d) ext_draw_size asserted
+    behaviorally (flush growth), not via private getter; (e) missing
+    lv_lottie_class declaration solved by throwaway instance +
+    lv_obj_get_class (lazy, no extern symbol). The headless port exposes
+    a flush-area probe hook for pixel-level assertions.

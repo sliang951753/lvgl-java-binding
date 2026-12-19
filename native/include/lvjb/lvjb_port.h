@@ -28,6 +28,12 @@ typedef struct lvjb_port {
 /** Provided by the selected backend (link-time selection). */
 const lvjb_port *lvjb_port_get(void);
 
+/* Headless-port test hook (D1c): observe flush areas for partial-redraw
+ * assertions. Coordinates passed as plain ints (lv_area_t is anonymous,
+ * cannot be forward-declared here). Only linked with the headless port. */
+typedef void (*lvjb_flush_probe)(int x1, int y1, int x2, int y2);
+void lvjb_port_headless_set_flush_probe(lvjb_flush_probe cb);
+
 #ifdef __cplusplus
 }
 #endif

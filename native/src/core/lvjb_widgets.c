@@ -13,9 +13,22 @@
 #include "lvjb/lvjb_nav.h"
 #include "lvjb/lvjb_display.h"
 #include "lvjb/lvjb_media2.h"
-/* lv_lottie_class is defined in lv_lottie.c but not declared in the
- * public header (9.6.1); declare it here for the vtable class_p. */
-extern const lv_obj_class_t lv_lottie_class;
+/* lv_lottie_class is defined in lv_lottie.c but not declared in any 9.6.1
+ * header. PUBLIC-API workaround: create a throwaway instance at vtable
+ * init and read its class via lv_obj_get_class — no extern symbol, no
+ * private header, upgrade-safe. Resolved lazily in lvjb_widget_vtable(). */
+static const lv_obj_class_t *lottie_class_resolved(void)
+{
+    static const lv_obj_class_t *cls;
+    if (!cls) {
+        lv_obj_t *probe = lv_lottie_create(lv_screen_active());
+        if (probe) {
+            cls = lv_obj_get_class(probe);
+            lv_obj_delete(probe);
+        }
+    }
+    return cls;
+}
 #include <stdlib.h>
 #include <string.h>
 
@@ -735,7 +748,7 @@ static bool lottie_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
         default: return false;
     }
 }
-static const lvjb_widget_vt vt_lottie = { &lv_lottie_class, lottie_create, lottie_set };
+static lvjb_widget_vt vt_lottie = { NULL, lottie_create, lottie_set };
 
 /* --- registry table (indexed by wire type) --------------------------------- */
 
@@ -781,5 +794,9 @@ static const lvjb_widget_vt *g_vtables[] = {
 const lvjb_widget_vt *lvjb_widget_vtable(uint16_t widget_type)
 {
     if (widget_type >= sizeof(g_vtables) / sizeof(g_vtables[0])) return NULL;
-    return g_vtables[widget_type];
+    const lvjb_widget_vt *vt = g_vtables[widget_type];
+    /* lottie class resolved lazily via public API (see lottie_class_resolved) */
+    if (vt == &vt_lottie && !vt_lottie.class_p)
+        vt_lottie.class_p = lottie_class_resolved();
+    return vt;
 }

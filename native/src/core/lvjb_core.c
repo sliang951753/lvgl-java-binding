@@ -105,6 +105,22 @@ static bool apply_generic_prop(lv_obj_t *obj, uint16_t prop, const lvjb_value_vi
         case LVJB_PROP_CLIP_CORNER:
             lv_obj_set_style_clip_corner(obj, v->i32 != 0, LV_PART_MAIN);
             return true;
+        /* D1c: partial redraw. Object-local rect -> absolute -> invalidate.
+         * lv_obj_invalidate_area truncates to the obj clip automatically;
+         * blurred/shadowed objs fall back to full invalidate inside LVGL. */
+        case LVJB_PROP_INVALIDATE_AREA: {
+            if (v->type != LVJB_VT_BLOB || v->blob_len != 16) return false;
+            int32_t r[4];
+            memcpy(r, v->blob, 16);
+            if (r[2] <= 0 || r[3] <= 0) return false;
+            lv_area_t coords;
+            lv_obj_get_coords(obj, &coords);
+            lv_area_t a = { coords.x1 + r[0], coords.y1 + r[1],
+                            coords.x1 + r[0] + r[2] - 1,
+                            coords.y1 + r[1] + r[3] - 1 };
+            lv_obj_invalidate_area(obj, &a);
+            return true;
+        }
         case LVJB_PROP_OPA:          lv_obj_set_style_opa(obj, (lv_opa_t)v->i32, LV_PART_MAIN); return true;
         case LVJB_PROP_HIDDEN:
             if (v->i32) lv_obj_add_flag(obj, LV_OBJ_FLAG_HIDDEN);

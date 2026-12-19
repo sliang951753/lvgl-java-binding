@@ -222,6 +222,10 @@ enum lvjb_prop_id {
     LVJB_PROP_OVERFLOW_VISIBLE = 114, /* I32 0/1: draw beyond own coords (children clip relaxed) */
     LVJB_PROP_EXT_DRAW_SIZE    = 115, /* I32 px: extra draw margin around coords (glow/needle overshoot) */
     LVJB_PROP_CLIP_CORNER      = 116, /* I32 0/1: clip children to rounded corners (needs RADIUS > 0) */
+    /* D1c: partial redraw (append-only) */
+    LVJB_PROP_INVALIDATE_AREA  = 117, /* BLOB: x i32|y i32|w i32|h i32 (object-local).
+                                       * Marks ONLY that rect dirty; commands outside
+                                       * the area are not replayed this refresh. */
 };
 
 /** Event mask bits (mirrors EventMask.java). */

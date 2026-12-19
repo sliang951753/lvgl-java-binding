@@ -137,4 +137,23 @@ public final class PropId {
     public static final int EXT_DRAW_SIZE    = 115; // I32 px
     /** 0/1: clip children to this obj's rounded corners (RADIUS must be > 0). */
     public static final int CLIP_CORNER      = 116; // I32 0/1
+    // --- D1c: partial redraw (append-only) ---
+    /** BLOB {@link #invalidateArea}: mark ONLY this object-local rect dirty.
+     *  LVGL replays the display list but rasterizes just the dirty pixels;
+     *  areas outside are untouched this refresh. Typical use: re-send the
+     *  (changed) display list AND the dirty rect in the same update — the
+     *  list change alone would invalidate the whole node. */
+    public static final int INVALIDATE_AREA  = 117; // BLOB 16B: x|y|w|h i32
+
+    /** Object-local dirty rect for {@link #INVALIDATE_AREA}.
+     *  NOTE: Node.set dedups by content — re-invalidating the SAME rect
+     *  twice in a row without an intervening different value is a no-op.
+     *  In practice the accompanying display list differs each time, so
+     *  the batch flows anyway; for pure re-invalidation vary the rect. */
+    public static byte[] invalidateArea(int x, int y, int w, int h) {
+        if (w <= 0 || h <= 0) throw new IllegalArgumentException("w/h > 0");
+        return java.nio.ByteBuffer.allocate(16)
+                .order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                .putInt(x).putInt(y).putInt(w).putInt(h).array();
+    }
 }

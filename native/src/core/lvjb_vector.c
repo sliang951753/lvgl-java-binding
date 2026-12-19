@@ -12,9 +12,11 @@
 #include "lvjb/lvjb_vector.h"
 #include "lvjb/lvjb_registry.h"
 #include "lvjb/lvjb_style.h"
-/* D1: lv_draw_vector_dsc_t is opaque publicly; base.obj assignment for
- * DRAW_TASK_ADDED routing needs the private struct */
-#include "draw/lv_draw_vector_private.h"
+/* PUBLIC-API ONLY policy (user directive): no *_private.h includes, no
+ * private struct fields. lv_draw_vector_dsc_t is opaque in 9.6 and has
+ * no public base.obj setter, so we simply don't set it: DRAW_TASK_ADDED
+ * introspection for vector tasks is not available without private access
+ * (tests assert vector output via flush areas / pixels instead). */
 
 #include <stdlib.h>
 #include <string.h>
@@ -311,6 +313,14 @@ static lv_color32_t argb32(uint32_t argb)
  * object's screen origin (ox,oy). The vector TRANSFORM op intentionally
  * does NOT apply to native ops (v1: matrix animation is a vector-family
  * feature; native ops are absolute placement).
+ *
+ * PUBLIC-API ONLY: base.obj is set via lv_obj_init_draw_*_dsc (public
+ * helpers in lv_obj_draw.h), never by touching private structs. The
+ * helpers read obj styles, so we call them FIRST and then override every
+ * field the wire command specifies. VECTOR nodes have all styles removed
+ * (lv_obj_remove_style_all), so style reads return defaults; the one
+ * meaningful default is text/image/arc opa=COVER (style opa 0 would make
+ * the helper early-return — we always overwrite opa afterwards anyway).
  */
 static void native_draw(const dl_cmd *cmd, lv_layer_t *layer, lv_obj_t *obj,
                         int32_t ox, int32_t oy)
@@ -319,7 +329,16 @@ static void native_draw(const dl_cmd *cmd, lv_layer_t *layer, lv_obj_t *obj,
         case LVJB_DL_RECT: {
             lv_draw_rect_dsc_t dsc;
             lv_draw_rect_dsc_init(&dsc);
-            dsc.base.obj = obj;
+            lv_obj_init_draw_rect_dsc(obj, LV_PART_MAIN, &dsc);
+            /* override everything the command specifies (styles were read
+             * only to bind base.obj through the public helper) */
+            dsc.bg_image_opa = LV_OPA_TRANSP;
+            dsc.outline_opa = LV_OPA_TRANSP;
+            dsc.shadow_opa = LV_OPA_TRANSP;
+            dsc.base.drop_shadow_opa = 0;
+            dsc.bg_grad.dir = LV_GRAD_DIR_NONE;
+            dsc.border_width = 0;
+            dsc.border_opa = LV_OPA_TRANSP;
             dsc.radius = cmd->i[0];
             dsc.bg_color = lv_color_make((cmd->argb >> 16) & 0xFF,
                                          (cmd->argb >> 8) & 0xFF, cmd->argb & 0xFF);
@@ -353,7 +372,9 @@ static void native_draw(const dl_cmd *cmd, lv_layer_t *layer, lv_obj_t *obj,
         case LVJB_DL_ARC: {
             lv_draw_arc_dsc_t dsc;
             lv_draw_arc_dsc_init(&dsc);
-            dsc.base.obj = obj;
+            lv_obj_init_draw_arc_dsc(obj, LV_PART_MAIN, &dsc);
+            dsc.base.drop_shadow_opa = 0;
+            dsc.img_src = NULL;
             dsc.center.x = ox + (int32_t)cmd->f[0];
             dsc.center.y = oy + (int32_t)cmd->f[1];
             dsc.radius = (uint16_t)cmd->i[0];
@@ -370,7 +391,8 @@ static void native_draw(const dl_cmd *cmd, lv_layer_t *layer, lv_obj_t *obj,
         case LVJB_DL_LINE: {
             lv_draw_line_dsc_t dsc;
             lv_draw_line_dsc_init(&dsc);
-            dsc.base.obj = obj;
+            lv_obj_init_draw_line_dsc(obj, LV_PART_MAIN, &dsc);
+            dsc.base.drop_shadow_opa = 0;
             dsc.p1.x = ox + cmd->f[0];
             dsc.p1.y = oy + cmd->f[1];
             dsc.p2.x = ox + cmd->f[2];
@@ -388,7 +410,8 @@ static void native_draw(const dl_cmd *cmd, lv_layer_t *layer, lv_obj_t *obj,
             if (!font || !cmd->text || !cmd->text[0]) break;
             lv_draw_label_dsc_t dsc;
             lv_draw_label_dsc_init(&dsc);
-            dsc.base.obj = obj;
+            lv_obj_init_draw_label_dsc(obj, LV_PART_MAIN, &dsc);
+            dsc.base.drop_shadow_opa = 0;
             dsc.font = font;
             dsc.text = cmd->text;          /* heap-owned by compiled_dl, outlives task */
             dsc.text_local = 0;
@@ -408,7 +431,8 @@ static void native_draw(const dl_cmd *cmd, lv_layer_t *layer, lv_obj_t *obj,
             if (!cmd->text || !cmd->text[0]) break;
             lv_draw_image_dsc_t dsc;
             lv_draw_image_dsc_init(&dsc);
-            dsc.base.obj = obj;
+            lv_obj_init_draw_image_dsc(obj, LV_PART_MAIN, &dsc);
+            dsc.base.drop_shadow_opa = 0;
             dsc.src = cmd->text;           /* fs path; LVGL decoder resolves ('A:'/'J:') */
             dsc.scale_x = dsc.scale_y = cmd->i[0] > 0 ? cmd->i[0] : 256;
             dsc.rotation = cmd->i[1];
@@ -441,7 +465,9 @@ void lvjb_vector_draw(lv_obj_t *obj, lv_layer_t *layer)
 
     lv_draw_vector_dsc_t *dsc = lv_draw_vector_dsc_create(layer);
     if (!dsc) return;
-    dsc->base.obj = obj;   /* D1: route DRAW_TASK_ADDED events to this obj */
+    /* NOTE: no base.obj assignment — public API only. Consequence: vector
+     * tasks don't emit DRAW_TASK_ADDED to this obj (LVGL gates the event
+     * on base.obj). Rendering is unaffected. */
 
     /* object-local coordinates: translate to the object's content origin */
     lv_matrix_t base;

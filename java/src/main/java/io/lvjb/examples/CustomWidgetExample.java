@@ -273,14 +273,15 @@ public final class CustomWidgetExample {
         if (!pump.tick()) throw new AssertionError("clip demo batch");
         Thread.sleep(150);
 
-        // knob is live state: shrink the margin back, same list re-clips
-        clipExt.set(PropId.EXT_DRAW_SIZE, 0);
-        clipExt.set(PropId.OVERFLOW_VISIBLE, 0);
-        if (!pump.tick()) throw new AssertionError("clip knob diff");
-        Thread.sleep(100);
-        clipExt.set(PropId.EXT_DRAW_SIZE, 24);
-        clipExt.set(PropId.OVERFLOW_VISIBLE, 1);
-        if (!pump.tick()) throw new AssertionError("clip knob restore");
+        // ---- D1c: partial redraw on a NON-self-invalidating change.
+        // EXT_DRAW_SIZE / OVERFLOW_VISIBLE / clip knobs don't invalidate on
+        // their own — pair them with INVALIDATE_AREA to repaint exactly the
+        // affected pixels (node box + old margin), not the whole screen.
+        // (DISPLAY_LIST changes DO self-invalidate the full node; for those,
+        // split the list into a small VECTOR node to keep redraws local.)
+        clipExt.set(PropId.EXT_DRAW_SIZE, 12);
+        clipExt.set(PropId.INVALIDATE_AREA, PropId.invalidateArea(-24, -24, 168, 118));
+        if (!pump.tick()) throw new AssertionError("partial redraw batch");
         Thread.sleep(100);
 
         if (interactive) {
