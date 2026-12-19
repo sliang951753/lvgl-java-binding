@@ -93,6 +93,13 @@
 #define LV_USE_MATRIX 1
 #define LV_USE_THORVG 1
 #define LV_USE_THORVG_INTERNAL 1
+/* D1d internal clip: rounded-corner masking of sub-layers needs the complex
+ * SW mask engine (lv_draw_mask_rect); explicit per lv_conf discipline. */
+#define LV_DRAW_SW_COMPLEX 1
+/* D1e: LINEAR/RADIAL/CONICAL gradients on FILL/TRIANGLE (lv_grad_*_init) */
+#define LV_USE_DRAW_SW_COMPLEX_GRADIENTS 1
+/* D1e: up to 4 gradient stops on the wire (LVGL default is 2) */
+#define LV_GRADIENT_MAX_STOPS 4
 
 /* Built-in fonts for TEXT_STYLE descriptor size ids (StyleDescriptor.text).
  * 14 is LVGL's default; enable the rest of the v1 size set. */

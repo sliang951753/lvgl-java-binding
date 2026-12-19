@@ -19,6 +19,23 @@ static uint8_t *g_buf;
 static lvjb_flush_probe g_probe;
 void lvjb_port_headless_set_flush_probe(lvjb_flush_probe cb) { g_probe = cb; }
 
+/* D1d test hook: pixel readback of the last flushed frame (ARGB8888).
+ * The buffer is RENDER_MODE_DIRECT full-screen, so it holds the composed
+ * frame after lv_refr_now. Returns 0 on success, -1 if out of bounds or
+ * no display. Test-only; the binding itself never reads pixels back. */
+int lvjb_port_headless_get_pixel(int x, int y, uint32_t *argb)
+{
+    if (!g_disp || !g_buf) return -1;
+    int32_t w = lv_display_get_horizontal_resolution(g_disp);
+    int32_t h = lv_display_get_vertical_resolution(g_disp);
+    if (x < 0 || y < 0 || x >= w || y >= h) return -1;
+    const lv_color32_t *px = (const lv_color32_t *)g_buf;
+    const lv_color32_t *p = &px[(size_t)y * w + x];
+    *argb = ((uint32_t)p->alpha << 24) | ((uint32_t)p->red << 16) |
+            ((uint32_t)p->green << 8) | p->blue;
+    return 0;
+}
+
 static void hl_flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_map)
 {
     (void)px_map;

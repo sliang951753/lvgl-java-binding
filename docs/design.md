@@ -362,8 +362,10 @@ wire IDs; per-type C vtable; facades stay state-only).
     overshoot / stroke caps), OVERFLOW_VISIBLE(114) relaxes the CHILD
     clip to coords+ext, CLIP_CORNER(116) clips children to the rounded
     radius (needs RADIUS>0). The display list itself carries NO clip
-    commands — the same oversized list re-clips instantly when a knob
-    changes, because clipping happens at task dispatch, not compile.
+    commands at the NODE level — the same oversized list re-clips
+    instantly when a knob changes, because clipping happens at task
+    dispatch, not compile. (D1d later added list-INTERNAL clip regions,
+    ops 10–11, lesson 36 — a different mechanism for partial fills.)
     Caveats: ext growth is intersected with the parent clip (negative
     coords clamp at the screen edge); `lv_obj_get_ext_draw_size` lives
     in `core/lv_obj_draw_private.h` in 9.6.
@@ -390,3 +392,37 @@ wire IDs; per-type C vtable; facades stay state-only).
     lv_lottie_class declaration solved by throwaway instance +
     lv_obj_get_class (lazy, no extern symbol). The headless port exposes
     a flush-area probe hook for pixel-level assertions.
+36. **List-internal clips are layers, not scissors (D1d)**: CLIP_BEGIN/
+    CLIP_END (ops 10–11) bracket a region applying to BOTH families.
+    9.6 has NO public scissor setter on the (private) vector dsc, so the
+    only public-API mechanism is lv_draw_layer_create (child layer whose
+    buffer IS the clip rect) + lv_draw_mask_rect (rounded corners) +
+    lv_draw_layer (blend back) — the same trick as LVGL's bar indicator.
+    Replay is recursive replay_cmds(start,end,layer,ox,oy,depth); nesting
+    ≤ 8; brackets validated at compile, malformed lists rejected with the
+    old list retained. Cost is area-proportional (~+10µs @60×30, +100µs
+    @190×90 vs ~56µs full-frame baseline) and only on redraw. Partial
+    fills MUST clip, not draw a shorter rect: a gradient computed over
+    the full 300px bar keeps its mapping when the window is 37% wide.
+    On canvas (D2) lv_canvas_finish_layer explicitly dispatches
+    descendant sub-layers, so clips work there too, one-shot.
+37. **Draw-family completion quirks (D1e, ops 21–29)**: (a) TRIANGLE in
+    the 9.6 SW renderer supports VER/HOR gradients ONLY — LINEAR/RADIAL
+    silently degrade to solid, so dir>=3 is rejected in Java AND C;
+    (b) LINE_EXT dash phase is ABSOLUTE screen x (x % (dash+gap) <
+    dash_width), not relative to the line start; (c) MASK_RECT with
+    keep_outside=0 clears to TRANSPARENT (buffer zeroed), not to the
+    screen backdrop; (d) BLUR's downsample kernel bleeds a few px past
+    the nominal rect — pixel assertions must stay ≥ radius inside;
+    (e) ThorVG AA edges differ by 1 LSB — pixel assertions use per-
+    channel tolerance ≤ 3; (f) BLOB length on the wire is u32, not u16.
+38. **lv_draw_image coords are the UNSCALED source box**: the draw
+    helper (lv_draw_image_normal_helper) applies scale/rotation around
+    dsc->pivot ITSELF via the transformed-bbox computation. Passing a
+    pre-scaled box double-scales the image (75% of 75%) and misplaces
+    it — the DrawFamily logo truncation bug. Fix: pass the unscaled box
+    offset by the transformed bbox so Java (x,y) = visible top-left.
+    lv_image_buf_get_transformed_area is PRIVATE in 9.6; the bbox is
+    recomputed with public lv_point_transform (declared in
+    include/lvgl/core/lv_area.h — note 9.6 moved public declarations
+    from src/misc/*.h to include/lvgl/**, grep both when hunting APIs).

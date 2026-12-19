@@ -12,12 +12,16 @@ instead of forcing everything through vector paths:
 
 | Family | LVGL draw tasks | Strengths | Commands |
 |--------|-----------------|-----------|----------|
-| **VECTOR** (existing v1) | `lv_draw_vector` + ThorVG paths | beziers, affine transform, fill/stroke of arbitrary paths | PATH_BEGIN/MOVE_TO/LINE_TO/QUAD_TO/CUBIC_TO/CLOSE/FILL/STROKE/TRANSFORM (ops 1–9) |
-| **NATIVE** (new, ops 16+) | `lv_draw_rect/arc/line/label/image` | rounded rects, gradients, shadows, text with font chain, image decode/transform — all the optimized widget-grade rasterizers | RECT/ARC/LINE/TEXT/IMAGE (below) |
+| **VECTOR** (existing v1) | `lv_draw_vector` + ThorVG paths | beziers, affine transform, fill/stroke of arbitrary paths | PATH_BEGIN/MOVE_TO/LINE_TO/QUAD_TO/CUBIC_TO/CLOSE/FILL/STROKE/TRANSFORM (ops 1–9), FILL_GRAD (op 29) |
+| **CLIP** (D1d, ops 10–11) | `lv_draw_layer_create` + `lv_draw_mask_rect` + `lv_draw_layer` | internal clip regions applying to BOTH families; nesting ≤ 8 | CLIP_BEGIN/CLIP_END |
+| **NATIVE** (ops 16–28) | one wire op per public `lv_draw_*` entry point | rounded rects, gradients, shadows, text with font chain, image decode/transform — all the optimized widget-grade rasterizers | RECT/ARC/LINE/TEXT/IMAGE (16–20), FILL_RECT/BORDER/BOX_SHADOW/TRIANGLE/BLUR/MASK_RECT/TEXT_EXT/LINE_EXT (21–28) |
 
 Both families live in the SAME display-list blob (`PropId.DISPLAY_LIST`),
 version stays 1, op space is append-only: vector keeps 1–9, native starts at
-16 (gap reserved for future vector ops 10–15, e.g. FILL_GRAD on paths).
+16 (gap 10–15 was reserved for vector ops; D1d took 10–11 for CLIP_BEGIN/
+CLIP_END, 12–15 stay reserved; D1e appended native ops 21–28 and put the
+vector-family FILL_GRAD at 29 — append-only holds, op families need not be
+contiguous).
 One compile-once/replay engine (`lvjb_vector.c`) dispatches per op; content
 hashing, DRAW_MAIN replay, transform handling all reused unchanged.
 
@@ -38,7 +42,7 @@ lesson 29.
 All coordinates object-local (same as vector ops). Colors ARGB u32.
 
 ```
-RECT (op 16, 33B):   f32 x, y, w, h | i32 radius | u32 bg_argb |
+RECT (op 16, 38B):   f32 x, y, w, h | i32 radius | u32 bg_argb |
                      u8 grad_dir (0 none,1 VER,2 HOR) | u32 grad_argb |
                      u32 border_argb | i32 border_w | u8 border_side_full(1)
                      -> lv_draw_rect_dsc_t (bg+grad+border+radius)
@@ -71,6 +75,85 @@ DRAW_MAIN capture (existing vector-test pattern).
 
 Example: `NativeDrawExample` — one VECTOR node mixing RECT(rounded+gradient)
 + ARC + LINE + TEXT + IMAGE('J:' asset) + existing path ops.
+
+## D1d: internal clip regions (ops 10–11) — DONE
+
+CLIP_BEGIN/CLIP_END bracket a region of the list; BOTH families inside are
+clipped to the rect (+ optional corner radius). C replay is recursive
+(`replay_cmds(start, end, layer, ox, oy, depth)`), nesting ≤ 8, bracket
+balance validated at compile (malformed lists rejected, old list retained).
+Implementation uses only public draw APIs: `lv_draw_layer_create` (child
+layer whose buffer IS the clip rect) + `lv_draw_mask_rect` (rounded mask) +
+`lv_draw_layer` (blend back). Cost is area-proportional (~+10µs for a 60×30
+rect region, ~+100µs for 190×90, vs ~56µs full-frame baseline) and paid only
+on redraw — same mechanism as LVGL's own bar indicator. On a canvas target
+(D2) the cost is one-shot: pixels stay in the buffer afterwards.
+
+```
+CLIP_BEGIN (op 10): opcode u8 + f32 x, y, w, h | i32 radius  (20B payload)
+CLIP_END   (op 11): opcode only
+```
+
+## D1e: complete the draw family (ops 21–29) — DONE
+
+One wire op per public `lv_draw_*` entry point, ordered by op id. All
+object-local coords, colors ARGB u32, wire v1 unchanged. Sizes below are
+payload bytes after the u8 opcode; `str` = u16 len + UTF-8 bytes; every
+command starts with the u8 opcode. Verified by
+`test_draw_family` (11 groups: draw-task type counts + headless pixel
+readback) and `test_clip_ops` (5 groups); Java 112 tests byte-level;
+`DrawFamilyExample` renders ops 1..29 in order in 5 rows (X11-checked).
+
+```
+FILL_RECT  (21, var): f32 x,y,w,h | i32 radius | u32 bg | u8 dir | u32 grad
+                      [dir>=3: f32 gx1,gy1,gx2,gy2 | i32 grad_radius |
+                       u8 n_stops | n x (u32 argb, u8 frac)]
+                      -> lv_draw_fill; dir 0 none,1 VER,2 HOR (2-stop),
+                         3 LINEAR,4 RADIAL (2..4 stops, LV_GRADIENT_MAX_STOPS=4)
+BORDER     (22, 29B): f32 x,y,w,h | i32 radius, width | u32 argb | u8 sides
+                      -> lv_draw_border; sides OR: BOTTOM1 TOP2 LEFT4 RIGHT8
+BOX_SHADOW (23, 41B): f32 x,y,w,h | i32 radius,width,spread,ofs_x,ofs_y |
+                      u32 argb | u8 bg_cover
+                      -> lv_draw_box_shadow (draw BEFORE the covering rect)
+TRIANGLE   (24, 33B): f32 x1,y1,x2,y2,x3,y3 | u32 argb | u8 dir | u32 grad
+                      -> lv_draw_triangle; dir 0..2 ONLY (9.6 SW renderer
+                         has no LINEAR/RADIAL triangle grad — rejected in
+                         Java AND C, would silently degrade to solid)
+BLUR       (25, 26B): f32 x,y,w,h | i32 blur_radius, corner_radius | u8 quality
+                      -> lv_draw_blur (0 AUTO,1 SPEED,2 PRECISION); kernel
+                         bleeds a few px past the nominal rect
+MASK_RECT  (26, 21B): f32 x,y,w,h | i32 radius | u8 keep_outside
+                      -> lv_draw_mask_rect on the CURRENT layer;
+                         keep_outside=0 CLEARS to transparent (not backdrop)
+TEXT_EXT   (27, var): f32 x,y,w,h (w/h<=0 auto) | u8 font_id, align |
+                      u32 argb | i32 letter_space, line_space |
+                      u8 decor (1 underline,2 strike) | u8 flags | str
+                      -> lv_draw_label full options
+LINE_EXT   (28, 30B): f32 x1,y1,x2,y2 | i32 width | u32 argb | u8 rounded |
+                      i32 dash_width, dash_gap
+                      -> lv_draw_line; dash phase is ABSOLUTE screen x:
+                         x % (dash+gap) < dash_width
+FILL_GRAD  (29, var): u8 dir (3 LINEAR,4 RADIAL) | u8 spread (0 PAD,
+                      1 REPEAT,2 REFLECT) | f32 p1x,p1y,p2x,p2y | stops
+                      -> vector dsc gradient fill for the closed path
+                         (ThorVG; emitted after close(), like fill/stroke)
+```
+
+IMAGE (op 20) coordinate contract fixed in this batch: LVGL's
+`lv_draw_image` treats coords as the UNSCALED source box and applies
+scale/rotation around the pivot itself — passing a pre-scaled box
+double-scales. C now passes the unscaled box, offset by the transformed
+bbox (public `lv_point_transform`, same math as LVGL's private helper),
+so Java `(x,y)` = visible top-left of the transformed image.
+
+Not exposed (deliberate): `lv_draw_letter` (internal to label),
+`lv_draw_layer` (used inside CLIP), `lv_draw_*_iterate` (draw-unit
+internals). `lv_conf.h` enables LV_DRAW_SW_COMPLEX,
+LV_USE_DRAW_SW_COMPLEX_GRADIENTS, LV_GRADIENT_MAX_STOPS=4.
+
+Examples: `DrawFamilyExample` (5 rows, ops in ascending order) and
+`ClipShowcaseExample` (partial fill over a full-width gradient — the
+value-window use case; rounded crop; nested clips; mask-vs-clip contrast).
 
 ## D2: CANVAS widget (id 40) — buffered target, same commands
 
@@ -111,10 +194,9 @@ show it in an IMAGE widget scaled/rotated (buffer reused as image proof).
 
 ## Out of scope (explicitly deferred)
 
-- FILL_GRAD on vector paths (op 10 reserved) — native RECT covers gradients
-  for now; ThorVG gradient fill needs its own dsc plumbing.
-- Shadows in RECT op (style layer SHADOW already exists; add later if
-  custom widgets need it inside display lists).
+- Zero-copy fast path for radius=0 solid RECT/LINE clips (geometric
+  intersection instead of a layer) + clip-buffer pooling — optimization
+  batch if profiling demands it.
 - Canvas pixel readback to Java (get_px upload) — event-channel design
   needed, separate batch if requested.
 - W5 media leftovers (ffmpeg etc.) unchanged.

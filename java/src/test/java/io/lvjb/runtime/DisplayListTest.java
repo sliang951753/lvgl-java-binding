@@ -87,4 +87,248 @@ class DisplayListTest {
         assertThrows(IllegalArgumentException.class, () -> Color.rgb(256, 0, 0));
         assertThrows(IllegalArgumentException.class, () -> Color.rgb(0, -1, 0));
     }
+
+    // ---- D1d: internal clip regions (ops 10/11) ---------------------------
+
+    @Test
+    void clipRegionEncoding() {
+        byte[] raw = DisplayList.builder()
+                .rect(0, 0, 200, 100, 0, Color.rgb(0x20, 0x30, 0x40), 0, null, null, 0, false)
+                .clipBegin(20, 20, 60, 30, 12)
+                .rect(20, 20, 180, 30, 0, Color.rgb(0x30, 0xB0, 0x60), 0, null, null, 0, false)
+                .clipEnd()
+                .build().bytes();
+        ByteBuffer b = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
+        assertEquals(1, b.getShort());
+        assertEquals(4, b.getShort());            // rect, clipBegin, rect, clipEnd
+        assertEquals(16, b.get());                // RECT
+        b.position(b.position() + 38);            // RECT payload is 38B -> pos 43
+        assertEquals(10, b.get());                // CLIP_BEGIN
+        assertEquals(20f, b.getFloat()); assertEquals(20f, b.getFloat());
+        assertEquals(60f, b.getFloat()); assertEquals(30f, b.getFloat());
+        assertEquals(12, b.getInt());             // radius
+        assertEquals(16, b.get());                // enclosed RECT
+        b.position(b.position() + 38);
+        assertEquals(11, b.get());                // CLIP_END
+        assertFalse(b.hasRemaining());
+    }
+
+    @Test
+    void clipNestingEncoding() {
+        byte[] raw = DisplayList.builder()
+                .clipBegin(0, 0, 100, 100, 0)
+                .clipBegin(10, 10, 50, 50, 4)
+                .clipEnd()
+                .clipEnd()
+                .build().bytes();
+        ByteBuffer b = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
+        b.getShort(); assertEquals(4, b.getShort());
+        assertEquals(10, b.get()); b.position(b.position() + 20);
+        assertEquals(10, b.get()); b.position(b.position() + 20);
+        assertEquals(11, b.get());
+        assertEquals(11, b.get());
+        assertFalse(b.hasRemaining());
+    }
+
+    @Test
+    void clipValidation() {
+        // unclosed clip rejected at build
+        assertThrows(IllegalStateException.class,
+                () -> DisplayList.builder().clipBegin(0, 0, 10, 10, 0).build());
+        // stray end
+        assertThrows(IllegalStateException.class, () -> DisplayList.builder().clipEnd());
+        // clip inside an open path
+        assertThrows(IllegalStateException.class,
+                () -> DisplayList.builder().beginPath(0).clipBegin(0, 0, 10, 10, 0));
+        // path opened inside a clip must close before clipEnd
+        assertThrows(IllegalStateException.class,
+                () -> DisplayList.builder().clipBegin(0, 0, 10, 10, 0).beginPath(0).clipEnd());
+        // bad geometry
+        assertThrows(IllegalArgumentException.class,
+                () -> DisplayList.builder().clipBegin(0, 0, 0, 10, 0));
+        assertThrows(IllegalArgumentException.class,
+                () -> DisplayList.builder().clipBegin(0, 0, 10, 10, -1));
+        // nesting cap
+        DisplayList.Builder deep = DisplayList.builder();
+        for (int i = 0; i < 8; i++) deep.clipBegin(0, 0, 10, 10, 0);
+        assertThrows(IllegalStateException.class, () -> deep.clipBegin(0, 0, 10, 10, 0));
+    }
+
+    @Test
+    void clipContentHashDiffers() {
+        DisplayList a = DisplayList.builder()
+                .clipBegin(0, 0, 60, 30, 0)
+                .rect(0, 0, 180, 30, 0, Color.rgb(1, 2, 3), 0, null, null, 0, false)
+                .clipEnd().build();
+        DisplayList b = DisplayList.builder()
+                .clipBegin(0, 0, 90, 30, 0)   // wider fill window
+                .rect(0, 0, 180, 30, 0, Color.rgb(1, 2, 3), 0, null, null, 0, false)
+                .clipEnd().build();
+        assertNotEquals(a, b);
+        assertNotEquals(a.contentHash(), b.contentHash());
+    }
+
+    // ---- D1e: complete native draw family (ops 21..29) --------------------
+
+    @Test
+    void fillRectEncoding() {
+        byte[] raw = DisplayList.builder()
+                .fillRect(10, 20, 100, 40, 8, Color.rgb(0x30, 0x80, 0xD0))
+                .build().bytes();
+        ByteBuffer b = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
+        assertEquals(1, b.getShort()); assertEquals(1, b.getShort());
+        assertEquals(21, b.get());
+        assertEquals(10f, b.getFloat()); assertEquals(20f, b.getFloat());
+        assertEquals(100f, b.getFloat()); assertEquals(40f, b.getFloat());
+        assertEquals(8, b.getInt());
+        assertEquals(0xFF3080D0, b.getInt());
+        assertEquals(0, b.get());                 // gradDir none
+        assertEquals(0, b.getInt());              // grad color unused
+        assertFalse(b.hasRemaining());
+    }
+
+    @Test
+    void fillRectLinearGradientEncoding() {
+        DisplayList.Stop[] stops = {
+                new DisplayList.Stop(Color.rgb(255, 0, 0), 0),
+                new DisplayList.Stop(Color.rgb(0, 255, 0), 128),
+                new DisplayList.Stop(Color.rgb(0, 0, 255), 255),
+        };
+        byte[] raw = DisplayList.builder()
+                .fillRect(0, 0, 100, 40, 0, Color.rgb(255, 0, 0), 3, Color.rgb(0, 0, 255),
+                        0, 0, 100, 0, 0, stops)
+                .build().bytes();
+        ByteBuffer b = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
+        b.getShort(); b.getShort();
+        assertEquals(21, b.get());
+        b.position(b.position() + 16 + 4 + 4);    // x/y/w/h + radius + bg
+        assertEquals(3, b.get());                 // LINEAR
+        assertEquals(0xFF0000FF, b.getInt());
+        assertEquals(0f, b.getFloat()); assertEquals(0f, b.getFloat());
+        assertEquals(100f, b.getFloat()); assertEquals(0f, b.getFloat());
+        assertEquals(0, b.getInt());              // radial radius unused
+        assertEquals(3, b.get());                 // stop count
+        assertEquals(0xFFFF0000, b.getInt()); assertEquals(0, b.get());
+        assertEquals(0xFF00FF00, b.getInt()); assertEquals(128, b.get() & 0xFF);
+        assertEquals(0xFF0000FF, b.getInt()); assertEquals(255, b.get() & 0xFF);
+        assertFalse(b.hasRemaining());
+    }
+
+    @Test
+    void borderShadowTriangleEncoding() {
+        byte[] raw = DisplayList.builder()
+                .border(130, 10, 60, 40, 0, 3, Color.rgb(0xFF, 0xC1, 0x07), 0x06)
+                .boxShadow(40, 130, 80, 50, 6, 12, 0, 6, 8, Color.rgba(0, 0, 0, 0xC0), false)
+                .triangle(200, 10, 260, 50, 200, 50, Color.rgb(0x30, 0xB0, 0x60), 0, null)
+                .build().bytes();
+        ByteBuffer b = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
+        b.getShort(); assertEquals(3, b.getShort());
+        assertEquals(22, b.get());                // BORDER
+        b.position(b.position() + 16 + 4 + 4 + 4);
+        assertEquals(0x06, b.get());              // TOP|LEFT
+        assertEquals(23, b.get());                // BOX_SHADOW
+        b.position(b.position() + 16 + 5 * 4 + 4);
+        assertEquals(0, b.get());                 // bgCover false
+        assertEquals(24, b.get());                // TRIANGLE
+        b.position(b.position() + 24 + 4);
+        assertEquals(0, b.get());                 // gradDir none
+        assertEquals(0, b.getInt());
+        assertFalse(b.hasRemaining());
+    }
+
+    @Test
+    void blurMaskTextLineEncoding() {
+        byte[] raw = DisplayList.builder()
+                .blur(150, 130, 100, 40, 10, 0, 0)
+                .maskRect(100, 80, 120, 80, 12, true)
+                .textExt(10, 120, 110, 60, 14, 0, Color.rgb(0x22, 0x22, 0x22),
+                        0, 4, 1, 0, "hello")
+                .lineExt(10, 210, 300, 210, 4, Color.rgb(0xE0, 0x50, 0x38), false, 10, 10)
+                .build().bytes();
+        ByteBuffer b = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
+        b.getShort(); assertEquals(4, b.getShort());
+        assertEquals(25, b.get());                // BLUR
+        b.position(b.position() + 16 + 4 + 4);
+        assertEquals(0, b.get());                 // quality AUTO
+        assertEquals(26, b.get());                // MASK_RECT
+        b.position(b.position() + 16 + 4);
+        assertEquals(1, b.get());                 // keepOutside
+        assertEquals(27, b.get());                // TEXT_EXT
+        b.position(b.position() + 16);
+        assertEquals(14, b.get()); assertEquals(0, b.get());   // font, align
+        assertEquals(0xFF222222, b.getInt());
+        assertEquals(0, b.getInt()); assertEquals(4, b.getInt());
+        assertEquals(1, b.get()); assertEquals(0, b.get());    // decor, flags
+        assertEquals(5, b.getShort());
+        byte[] s = new byte[5]; b.get(s);
+        assertEquals("hello", new String(s, java.nio.charset.StandardCharsets.UTF_8));
+        assertEquals(28, b.get());                // LINE_EXT
+        b.position(b.position() + 16 + 4 + 4);
+        assertEquals(0, b.get());                 // rounded false
+        assertEquals(10, b.getInt()); assertEquals(10, b.getInt());
+        assertFalse(b.hasRemaining());
+    }
+
+    @Test
+    void fillGradEncoding() {
+        DisplayList.Stop[] stops = {
+                new DisplayList.Stop(Color.rgb(255, 0, 0), 0),
+                new DisplayList.Stop(Color.rgb(0, 0, 255), 255),
+        };
+        byte[] raw = DisplayList.builder()
+                .beginPath(0).moveTo(0, 0).lineTo(80, 0).lineTo(80, 70).lineTo(0, 70).close()
+                .fillGrad(3, 0, 0, 0, 80, 70, stops)
+                .build().bytes();
+        ByteBuffer b = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
+        b.getShort(); assertEquals(7, b.getShort());  // begin,move,line,line,line,close,fillGrad
+        b.position(b.position() + 2 + 9 + 9 + 9 + 9 + 1);
+        assertEquals(29, b.get());
+        assertEquals(3, b.get()); assertEquals(0, b.get());    // dir, spread
+        assertEquals(0f, b.getFloat()); assertEquals(0f, b.getFloat());
+        assertEquals(80f, b.getFloat()); assertEquals(70f, b.getFloat());
+        assertEquals(2, b.get());
+        assertEquals(0xFFFF0000, b.getInt()); assertEquals(0, b.get());
+        assertEquals(0xFF0000FF, b.getInt()); assertEquals(255, b.get() & 0xFF);
+        assertFalse(b.hasRemaining());
+    }
+
+    @Test
+    void drawFamilyValidation() {
+        Color c = Color.rgb(1, 2, 3);
+        DisplayList.Stop[] two = { new DisplayList.Stop(c, 0), new DisplayList.Stop(c, 255) };
+        // fillRect: bad geometry / dir / missing stops
+        assertThrows(IllegalArgumentException.class,
+                () -> DisplayList.builder().fillRect(0, 0, 0, 10, 0, c));
+        assertThrows(IllegalArgumentException.class,
+                () -> DisplayList.builder().fillRect(0, 0, 10, 10, 0, c, 5, null, 0, 0, 0, 0, 0, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> DisplayList.builder().fillRect(0, 0, 10, 10, 0, c, 3, null, 0, 0, 0, 0, 0, null));
+        // border: bad sides bits
+        assertThrows(IllegalArgumentException.class,
+                () -> DisplayList.builder().border(0, 0, 10, 10, 0, 1, c, 0x10));
+        // triangle: complex dir rejected (SW renderer limitation)
+        assertThrows(IllegalArgumentException.class,
+                () -> DisplayList.builder().triangle(0, 0, 10, 0, 0, 10, c, 3, c));
+        // blur: radius / quality
+        assertThrows(IllegalArgumentException.class,
+                () -> DisplayList.builder().blur(0, 0, 10, 10, 0, 0, 0));
+        assertThrows(IllegalArgumentException.class,
+                () -> DisplayList.builder().blur(0, 0, 10, 10, 5, 0, 3));
+        // textExt: font id
+        assertThrows(IllegalArgumentException.class,
+                () -> DisplayList.builder().textExt(0, 0, 0, 0, 13, 0, c, 0, 0, 0, 0, "x"));
+        // lineExt: negative dash
+        assertThrows(IllegalArgumentException.class,
+                () -> DisplayList.builder().lineExt(0, 0, 10, 0, 1, c, false, -1, 0));
+        // fillGrad: inside an open path / bad dir / stop count
+        assertThrows(IllegalStateException.class,
+                () -> DisplayList.builder().beginPath(0).fillGrad(3, 0, 0, 0, 10, 10, two));
+        assertThrows(IllegalArgumentException.class,
+                () -> DisplayList.builder().beginPath(0).close().fillGrad(2, 0, 0, 0, 10, 10, two));
+        assertThrows(IllegalArgumentException.class,
+                () -> DisplayList.builder().beginPath(0).close().fillGrad(3, 0, 0, 0, 10, 10,
+                        new DisplayList.Stop[]{ new DisplayList.Stop(c, 0) }));
+        // Stop frac range
+        assertThrows(IllegalArgumentException.class, () -> new DisplayList.Stop(c, 256));
+    }
 }

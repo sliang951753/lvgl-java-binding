@@ -24,7 +24,14 @@ enum {
     LVJB_DL_FILL       = 7,
     LVJB_DL_STROKE     = 8,
     LVJB_DL_TRANSFORM  = 9,
-    /* 10..15 reserved for future vector-family ops (e.g. FILL_GRAD) */
+    /* D1d: internal clip regions — apply to BOTH families until CLIP_END.
+     * Replay renders the enclosed ops into an offscreen sub-layer clipped
+     * to the rect (+ optional corner radius via lv_draw_mask_rect), then
+     * blends it back. Nesting supported. Public API only (bar-widget
+     * pattern: lv_draw_layer_create / lv_draw_mask_rect / lv_draw_layer). */
+    LVJB_DL_CLIP_BEGIN = 10,
+    LVJB_DL_CLIP_END   = 11,
+    /* 12..15 reserved for future vector-family ops (e.g. FILL_GRAD) */
     /* D1: LVGL-native draw family (lv_draw_rect/arc/line/label/image).
      * Same blob, same compile-once/replay engine; ops 16+ dispatch to
      * LVGL's widget-grade rasterizers instead of ThorVG paths. */
@@ -33,6 +40,26 @@ enum {
     LVJB_DL_LINE       = 18,
     LVJB_DL_TEXT       = 19,
     LVJB_DL_IMAGE      = 20,
+    /* D1e: complete the native draw family (append-only, wire v1).
+     * 21 FILL_RECT   lv_draw_fill        (solid/grad rect, no border)
+     * 22 BORDER      lv_draw_border      (side-selective border)
+     * 23 BOX_SHADOW  lv_draw_box_shadow  (drop shadow for a rect)
+     * 24 TRIANGLE    lv_draw_triangle    (3 precise points + grad)
+     * 25 BLUR        lv_draw_blur        (backdrop blur region)
+     * 26 MASK_RECT   lv_draw_mask_rect   (round/clear current layer)
+     * 27 TEXT_EXT    lv_draw_label       (full options: wrap/decor/...)
+     * 28 LINE_EXT    lv_draw_line        (dash pattern)
+     * 29 FILL_GRAD   vector dsc gradient fill for the OPEN path
+     *                (lv_draw_vector_dsc_set_fill_linear/radial_gradient) */
+    LVJB_DL_FILL_RECT  = 21,
+    LVJB_DL_BORDER     = 22,
+    LVJB_DL_BOX_SHADOW = 23,
+    LVJB_DL_TRIANGLE   = 24,
+    LVJB_DL_BLUR       = 25,
+    LVJB_DL_MASK_RECT  = 26,
+    LVJB_DL_TEXT_EXT   = 27,
+    LVJB_DL_LINE_EXT   = 28,
+    LVJB_DL_FILL_GRAD  = 29,
 };
 
 /** Compile (or reuse by content hash) + attach to node; invalidates obj. */

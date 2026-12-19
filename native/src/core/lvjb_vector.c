@@ -21,6 +21,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <stdio.h>
+#include <math.h>
 
 #if LV_USE_VECTOR_GRAPHIC
 
@@ -29,14 +30,18 @@
 typedef struct {
     uint8_t op;           /* LVJB_DL_CMD_* */
     lv_vector_path_t *path;   /* PATH_BEGIN owns; freed at cache eviction */
-    float f[6];
+    float f[8];           /* D1e: TRIANGLE needs 6, LINE_EXT/TEXT_EXT reuse */
     uint32_t argb;
-    uint8_t b0, b1;       /* quality / cap / join */
+    uint8_t b0, b1, b2, b3; /* quality / cap / join / flags / decor / sides */
     /* D1 native ops: second color + heap-owned text/path (freed with dl) */
     uint32_t argb2;
     char *text;           /* TEXT payload / IMAGE fs path, NUL-terminated */
-    int32_t i[4];         /* radius / border_w / zoom / angle / width */
+    int32_t i[8];         /* radius / border_w / zoom / angle / width / ... */
     uint32_t argb3;       /* RECT border color */
+    /* D1e: gradient stops (FILL/TRIANGLE native + FILL_GRAD vector).
+     * Heap-owned, freed with the compiled list. */
+    lv_grad_stop_t *stops;
+    uint8_t stop_count;
 } dl_cmd;
 
 typedef struct {
@@ -93,6 +98,7 @@ static void compiled_free(compiled_dl *dl)
     for (uint16_t i = 0; i < dl->cmd_count; i++) {
         if (dl->cmds[i].path) lv_vector_path_delete(dl->cmds[i].path);
         free(dl->cmds[i].text);
+        free(dl->cmds[i].stops);
     }
     free(dl->cmds);
     free(dl);
@@ -112,6 +118,66 @@ static char *c_str(cur *c)
     return s;
 }
 
+/* D1e: gradient stops — u8 count | count x (u32 argb | u8 frac).
+ * Heap-owned by the command; freed in compiled_free. */
+static lv_grad_stop_t *c_stops(cur *c, uint8_t *count_out)
+{
+    uint8_t n = c_u8(c);
+    *count_out = 0;
+    if (c->bad || n == 0 || n > LV_GRADIENT_MAX_STOPS) { c->bad = true; return NULL; }
+    lv_grad_stop_t *s = calloc(n, sizeof(lv_grad_stop_t));
+    if (!s) { c->bad = true; return NULL; }
+    for (uint8_t k = 0; k < n; k++) {
+        uint32_t argb = c_u32(c);
+        uint8_t frac = c_u8(c);
+        if (c->bad) { free(s); return NULL; }
+        s[k].color = lv_color_make((argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF);
+        s[k].opa = (argb >> 24) & 0xFF;
+        s[k].frac = frac;
+    }
+    *count_out = n;
+    return s;
+}
+
+/* D1e: fill a native lv_grad_dsc_t from a command. dir: 0 none, 1 VER,
+ * 2 HOR, 3 LINEAR, 4 RADIAL. Complex dirs need >= 2 stops.
+ * fx/fy/fx2/fy2 = gradient geometry (FILL: f[4..7]; TRIANGLE: i[4..7]),
+ * r = radial radius hint (i[3]; <=0 -> half shortest side). */
+static void grad_from_cmd(lv_grad_dsc_t *g, const dl_cmd *cmd,
+                          float fx, float fy, float fx2, float fy2,
+                          int32_t r, int32_t w, int32_t h)
+{
+    g->dir = LV_GRAD_DIR_NONE;
+    g->stops_count = 0;
+    uint8_t dir = cmd->b0;
+    if (dir == 0) return;
+    if (dir <= 2) {
+        /* simple 2-stop VER/HOR from argb/argb2 (D1 RECT convention) */
+        g->dir = dir == 1 ? LV_GRAD_DIR_VER : LV_GRAD_DIR_HOR;
+        g->stops_count = 2;
+        g->stops[0].color = lv_color_make((cmd->argb >> 16) & 0xFF,
+                                          (cmd->argb >> 8) & 0xFF, cmd->argb & 0xFF);
+        g->stops[0].frac = 0;   g->stops[0].opa = LV_OPA_COVER;
+        g->stops[1].color = lv_color_make((cmd->argb2 >> 16) & 0xFF,
+                                          (cmd->argb2 >> 8) & 0xFF, cmd->argb2 & 0xFF);
+        g->stops[1].frac = 255; g->stops[1].opa = LV_OPA_COVER;
+        return;
+    }
+    if (!cmd->stops || cmd->stop_count < 2) return;
+    for (uint8_t k = 0; k < cmd->stop_count && k < LV_GRADIENT_MAX_STOPS; k++)
+        g->stops[k] = cmd->stops[k];
+    g->stops_count = cmd->stop_count;
+    if (dir == 3) {
+        lv_grad_linear_init(g, (int32_t)fx, (int32_t)fy,
+                            (int32_t)fx2, (int32_t)fy2, LV_GRAD_EXTEND_PAD);
+    } else if (dir == 4) {
+        int32_t cx = (int32_t)fx, cy = (int32_t)fy;
+        if (r <= 0) r = LV_MIN(w, h) / 2;
+        lv_grad_radial_init(g, cx, cy, cx + r, cy, LV_GRAD_EXTEND_PAD);
+        lv_grad_radial_set_focal(g, cx, cy, 0);
+    }
+}
+
 static compiled_dl *compile(const uint8_t *bytes, uint32_t len)
 {
     cur c = { bytes, bytes + len, false };
@@ -127,9 +193,18 @@ static compiled_dl *compile(const uint8_t *bytes, uint32_t len)
     lv_matrix_identity(&dl->transform);
 
     lv_vector_path_t *path = NULL;
+    int clip_depth = 0;
     for (uint16_t i = 0; i < n; i++) {
         dl_cmd *cmd = &dl->cmds[dl->cmd_count];
         cmd->op = c_u8(&c);
+        /* D1d: clip regions must be balanced and never split a path */
+        if (cmd->op == LVJB_DL_CLIP_BEGIN) {
+            if (path) { c.bad = true; }
+            else clip_depth++;
+        } else if (cmd->op == LVJB_DL_CLIP_END) {
+            if (path || clip_depth == 0) { c.bad = true; }
+            else clip_depth--;
+        }
         switch (cmd->op) {
             case LVJB_DL_PATH_BEGIN:
                 cmd->b0 = c_u8(&c);
@@ -177,6 +252,14 @@ static compiled_dl *compile(const uint8_t *bytes, uint32_t len)
                 dl->transform.m[1][0] = cmd->f[1]; dl->transform.m[1][1] = cmd->f[3]; dl->transform.m[1][2] = cmd->f[5];
                 dl->has_transform = true;
                 break;
+            /* --- D1d: internal clip regions (ops 10/11) --- */
+            case LVJB_DL_CLIP_BEGIN:
+                /* x y w h f32 (object-local) | radius i32 */
+                for (int k = 0; k < 4; k++) cmd->f[k] = c_f32(&c);
+                cmd->i[0] = (int32_t)c_u32(&c);
+                break;
+            case LVJB_DL_CLIP_END:
+                break;
             /* --- D1: LVGL-native draw family (ops 16+) --- */
             case LVJB_DL_RECT:
                 /* x y w h f32 | radius i32 | bg u32 | grad_dir u8 |
@@ -222,6 +305,96 @@ static compiled_dl *compile(const uint8_t *bytes, uint32_t len)
                 cmd->i[1] = (int32_t)c_u32(&c);          /* angle 0.1 deg */
                 cmd->text = c_str(&c);
                 break;
+            /* --- D1e: complete the native draw family (ops 21+) --- */
+            case LVJB_DL_FILL_RECT:
+                /* x y w h f32 | radius i32 | argb u32 | dir u8 | argb2 u32 |
+                 * [dir>=3: from_x from_y to_x to_y f32 | radius i32 |
+                 *          stops(u8 n | n x (argb u32, frac u8))] */
+                for (int k = 0; k < 4; k++) cmd->f[k] = c_f32(&c);
+                cmd->i[0] = (int32_t)c_u32(&c);
+                cmd->argb = c_u32(&c);
+                cmd->b0 = c_u8(&c);
+                cmd->argb2 = c_u32(&c);
+                if (cmd->b0 >= 3) {
+                    for (int k = 4; k < 8; k++) cmd->f[k] = c_f32(&c);
+                    cmd->i[3] = (int32_t)c_u32(&c);
+                    cmd->stops = c_stops(&c, &cmd->stop_count);
+                }
+                break;
+            case LVJB_DL_BORDER:
+                /* x y w h f32 | radius i32 | width i32 | argb u32 | sides u8 */
+                for (int k = 0; k < 4; k++) cmd->f[k] = c_f32(&c);
+                cmd->i[0] = (int32_t)c_u32(&c);
+                cmd->i[1] = (int32_t)c_u32(&c);
+                cmd->argb = c_u32(&c);
+                cmd->b0 = c_u8(&c);
+                break;
+            case LVJB_DL_BOX_SHADOW:
+                /* x y w h f32 | radius i32 | width i32 | spread i32 |
+                 * ofs_x i32 | ofs_y i32 | argb u32 | bg_cover u8 */
+                for (int k = 0; k < 4; k++) cmd->f[k] = c_f32(&c);
+                for (int k = 0; k < 5; k++) cmd->i[k] = (int32_t)c_u32(&c);
+                cmd->argb = c_u32(&c);
+                cmd->b0 = c_u8(&c);
+                break;
+            case LVJB_DL_TRIANGLE:
+                /* x1 y1 x2 y2 x3 y3 f32 | argb u32 | dir u8 (0..2) | argb2 u32.
+                 * LVGL 9.6 SW triangle supports VER/HOR 2-stop grads only;
+                 * complex dirs are rejected here (use FILL_RECT for those). */
+                for (int k = 0; k < 6; k++) cmd->f[k] = c_f32(&c);
+                cmd->argb = c_u32(&c);
+                cmd->b0 = c_u8(&c);
+                cmd->argb2 = c_u32(&c);
+                if (cmd->b0 > 2) c.bad = true;
+                break;
+            case LVJB_DL_BLUR:
+                /* x y w h f32 | blur_radius i32 | corner_radius i32 | quality u8 */
+                for (int k = 0; k < 4; k++) cmd->f[k] = c_f32(&c);
+                cmd->i[0] = (int32_t)c_u32(&c);
+                cmd->i[1] = (int32_t)c_u32(&c);
+                cmd->b0 = c_u8(&c);
+                break;
+            case LVJB_DL_MASK_RECT:
+                /* x y w h f32 | radius i32 | keep_outside u8 */
+                for (int k = 0; k < 4; k++) cmd->f[k] = c_f32(&c);
+                cmd->i[0] = (int32_t)c_u32(&c);
+                cmd->b0 = c_u8(&c);
+                break;
+            case LVJB_DL_TEXT_EXT:
+                /* x y w h f32 (box; w/h<=0 = auto size) | font u8 | align u8 |
+                 * argb u32 | letter_space i32 | line_space i32 | decor u8 |
+                 * flags u8 | str(u16+bytes) */
+                for (int k = 0; k < 4; k++) cmd->f[k] = c_f32(&c);
+                cmd->b0 = c_u8(&c);
+                cmd->b1 = c_u8(&c);
+                cmd->argb = c_u32(&c);
+                cmd->i[0] = (int32_t)c_u32(&c);
+                cmd->i[1] = (int32_t)c_u32(&c);
+                cmd->b2 = c_u8(&c);
+                cmd->b3 = c_u8(&c);
+                cmd->text = c_str(&c);
+                break;
+            case LVJB_DL_LINE_EXT:
+                /* x1 y1 x2 y2 f32 | width i32 | argb u32 | rounded u8 |
+                 * dash_width i32 | dash_gap i32 */
+                for (int k = 0; k < 4; k++) cmd->f[k] = c_f32(&c);
+                cmd->i[0] = (int32_t)c_u32(&c);
+                cmd->argb = c_u32(&c);
+                cmd->b0 = c_u8(&c);
+                cmd->i[1] = (int32_t)c_u32(&c);
+                cmd->i[2] = (int32_t)c_u32(&c);
+                break;
+            case LVJB_DL_FILL_GRAD:
+                /* vector-family: gradient fill for the CURRENT open path.
+                 * dir u8 (3 linear, 4 radial) | spread u8 |
+                 * p1x p1y p2x p2y f32 (linear: from/to; radial: center +
+                 * point on end circle) | stops(u8 n | n x (argb, frac)) */
+                cmd->b0 = c_u8(&c);
+                cmd->b1 = c_u8(&c);
+                for (int k = 0; k < 4; k++) cmd->f[k] = c_f32(&c);
+                cmd->stops = c_stops(&c, &cmd->stop_count);
+                if (cmd->b0 != 3 && cmd->b0 != 4) c.bad = true;
+                break;
             default:
                 c.bad = true;
                 break;
@@ -229,6 +402,7 @@ static compiled_dl *compile(const uint8_t *bytes, uint32_t len)
         if (c.bad) { compiled_free(dl); return NULL; }
         dl->cmd_count++;
     }
+    if (clip_depth != 0) { compiled_free(dl); return NULL; }  /* unclosed clip */
     return dl;
 }
 
@@ -305,6 +479,202 @@ static lv_color32_t argb32(uint32_t argb)
     c.blue = argb & 0xFF;
     c.alpha = (argb >> 24) & 0xFF;
     return c;
+}
+
+/* --- D1d: internal clip regions (ops 10/11) --------------------------------
+ * CLIP_BEGIN renders every following op — BOTH families — into an offscreen
+ * sub-layer whose buffer/clip is exactly the requested rect, optionally
+ * corner-masked via lv_draw_mask_rect, then blends it back with lv_draw_layer.
+ * This is LVGL's own bar-indicator pattern (lv_bar.c), public API only:
+ * lv_draw_layer_create / lv_draw_mask_rect / lv_draw_layer. Nesting works by
+ * recursing into the same replay loop on the sub-layer. Coordinates stay
+ * object-local; the origin offset is carried down. The vector TRANSFORM
+ * applies to vector ops inside the clip exactly as outside it.
+ */
+#define DL_CLIP_MAX_DEPTH 8
+
+static void native_draw(const dl_cmd *cmd, lv_layer_t *layer, lv_obj_t *obj,
+                        int32_t ox, int32_t oy);
+static void replay_cmds(const compiled_dl *dl, uint16_t start, uint16_t end,
+                        lv_obj_t *obj, lv_layer_t *layer,
+                        int32_t ox, int32_t oy, int depth);
+
+/* index just past the CLIP_END matching the CLIP_BEGIN at `begin` */
+static uint16_t clip_match(const compiled_dl *dl, uint16_t begin, uint16_t n)
+{
+    int depth = 0;
+    for (uint16_t j = begin; j < n; j++) {
+        if (dl->cmds[j].op == LVJB_DL_CLIP_BEGIN) depth++;
+        else if (dl->cmds[j].op == LVJB_DL_CLIP_END) {
+            depth--;
+            if (depth == 0) return j + 1;
+        }
+    }
+    return n;   /* unterminated: clip to end of list (compile validated balance) */
+}
+
+static void clip_region(const compiled_dl *dl, uint16_t begin, uint16_t after,
+                        lv_obj_t *obj, lv_layer_t *layer,
+                        int32_t ox, int32_t oy, int depth)
+{
+    const dl_cmd *cmd = &dl->cmds[begin];
+    lv_area_t a = { ox + (int32_t)cmd->f[0], oy + (int32_t)cmd->f[1],
+                    ox + (int32_t)(cmd->f[0] + cmd->f[2]) - 1,
+                    oy + (int32_t)(cmd->f[1] + cmd->f[3]) - 1 };
+    if (a.x2 < a.x1 || a.y2 < a.y1) return;
+
+    lv_layer_t *sub = lv_draw_layer_create(layer, LV_COLOR_FORMAT_ARGB8888, &a);
+    if (!sub) return;   /* OOM: skip region, LVGL frees nothing (not attached) */
+
+    /* enclosed ops render into the sub-layer (buffer == clip rect) */
+    replay_cmds(dl, begin + 1, after - 1, obj, sub, ox, oy, depth + 1);
+
+    if (cmd->i[0] > 0) {
+        /* rounded corners: mask the sub-layer buffer (bar-widget pattern) */
+        lv_draw_mask_rect_dsc_t mask;
+        lv_draw_mask_rect_dsc_init(&mask);
+        mask.area = a;
+        mask.radius = cmd->i[0];
+        mask.keep_outside = 1;
+        lv_draw_mask_rect(sub, &mask);
+    }
+
+    /* blend back; LVGL owns the sub-layer from here (freed with the task) */
+    lv_draw_image_dsc_t blend;
+    lv_draw_image_dsc_init(&blend);
+    blend.src = sub;
+    blend.opa = LV_OPA_COVER;
+    lv_draw_layer(layer, &blend, &a);
+}
+
+/* replay dl->cmds[start..end) into `layer`. Vector ops accumulate into one
+ * ThorVG dsc flushed at segment end (and BEFORE entering a clip region, so
+ * ordering is preserved); native ops dispatch immediately. */
+static void replay_cmds(const compiled_dl *dl, uint16_t start, uint16_t end,
+                        lv_obj_t *obj, lv_layer_t *layer,
+                        int32_t ox, int32_t oy, int depth)
+{
+    lv_draw_vector_dsc_t *dsc = lv_draw_vector_dsc_create(layer);
+    if (!dsc) return;
+
+    lv_matrix_t base;
+    lv_matrix_identity(&base);
+    lv_matrix_translate(&base, (float)ox, (float)oy);
+    if (dl->has_transform) {
+        lv_matrix_t combined = base;
+        /* combine: base * dl (translate then user affine) */
+        combined.m[0][2] += base.m[0][0] * dl->transform.m[0][2] + base.m[0][1] * dl->transform.m[1][2];
+        combined.m[1][2] += base.m[1][0] * dl->transform.m[0][2] + base.m[1][1] * dl->transform.m[1][2];
+        combined.m[0][0] = base.m[0][0] * dl->transform.m[0][0] + base.m[0][1] * dl->transform.m[1][0];
+        combined.m[0][1] = base.m[0][0] * dl->transform.m[0][1] + base.m[0][1] * dl->transform.m[1][1];
+        combined.m[1][0] = base.m[1][0] * dl->transform.m[0][0] + base.m[1][1] * dl->transform.m[1][0];
+        combined.m[1][1] = base.m[1][0] * dl->transform.m[0][1] + base.m[1][1] * dl->transform.m[1][1];
+        lv_draw_vector_dsc_set_transform(dsc, &combined);
+    } else {
+        lv_draw_vector_dsc_set_transform(dsc, &base);
+    }
+
+    lv_vector_path_t *path = NULL;
+    bool have_fill = false, have_stroke = false;
+    for (uint16_t i = start; i < end; i++) {
+        const dl_cmd *cmd = &dl->cmds[i];
+        switch (cmd->op) {
+            case LVJB_DL_PATH_BEGIN:
+                path = cmd->path;
+                have_fill = have_stroke = false;
+                break;
+            case LVJB_DL_FILL:
+                lv_draw_vector_dsc_set_fill_color32(dsc, argb32(cmd->argb));
+                lv_draw_vector_dsc_set_fill_opa(dsc, (cmd->argb >> 24) & 0xFF);
+                have_fill = true;
+                /* flush with the fill active: CLOSE resets style state and
+                 * may precede FILL in the stream (DisplayList builder emits
+                 * close-then-fill); add_path copies the path so a later
+                 * STROKE can flush it again with its own style */
+                if (path) lv_draw_vector_dsc_add_path(dsc, path);
+                break;
+            case LVJB_DL_STROKE:
+                lv_draw_vector_dsc_set_stroke_color32(dsc, argb32(cmd->argb));
+                lv_draw_vector_dsc_set_stroke_opa(dsc, (cmd->argb >> 24) & 0xFF);
+                lv_draw_vector_dsc_set_stroke_width(dsc, cmd->f[0]);
+                lv_draw_vector_dsc_set_stroke_cap(dsc, (lv_vector_stroke_cap_t)cmd->b0);
+                lv_draw_vector_dsc_set_stroke_join(dsc, (lv_vector_stroke_join_t)cmd->b1);
+                have_stroke = true;
+                if (path) {
+                    if (!have_fill) lv_draw_vector_dsc_set_fill_opa(dsc, LV_OPA_TRANSP);
+                    lv_draw_vector_dsc_add_path(dsc, path);
+                }
+                break;
+            case LVJB_DL_CLOSE:
+                /* flush if styles were set BEFORE close (raw streams);
+                 * keep the path pointer: the Java builder emits
+                 * close-then-fill/stroke, flushed by those ops above */
+                if (path && (have_fill || have_stroke)) {
+                    if (!have_fill) lv_draw_vector_dsc_set_fill_opa(dsc, LV_OPA_TRANSP);
+                    if (!have_stroke) lv_draw_vector_dsc_set_stroke_opa(dsc, LV_OPA_TRANSP);
+                    lv_draw_vector_dsc_add_path(dsc, path);
+                    have_fill = have_stroke = false;
+                }
+                break;
+            case LVJB_DL_RECT:
+            case LVJB_DL_ARC:
+            case LVJB_DL_LINE:
+            case LVJB_DL_TEXT:
+            case LVJB_DL_IMAGE:
+            case LVJB_DL_FILL_RECT:
+            case LVJB_DL_BORDER:
+            case LVJB_DL_BOX_SHADOW:
+            case LVJB_DL_TRIANGLE:
+            case LVJB_DL_BLUR:
+            case LVJB_DL_MASK_RECT:
+            case LVJB_DL_TEXT_EXT:
+            case LVJB_DL_LINE_EXT:
+                /* D1/D1e native family: independent draw tasks, absolute
+                 * object-local placement (no vector transform) */
+                native_draw(cmd, layer, obj, ox, oy);
+                break;
+            case LVJB_DL_FILL_GRAD:
+                /* vector-family gradient fill: applies to the most recently
+                 * closed path (Java builder emits close-then-fillGrad, same
+                 * discipline as FILL/STROKE — CLOSE keeps the pointer) */
+                if (path && cmd->stops) {
+                    if (cmd->b0 == 3)
+                        lv_draw_vector_dsc_set_fill_linear_gradient(dsc,
+                            cmd->f[0], cmd->f[1], cmd->f[2], cmd->f[3]);
+                    else {
+                        float dx = cmd->f[2] - cmd->f[0], dy = cmd->f[3] - cmd->f[1];
+                        float r = sqrtf(dx * dx + dy * dy);
+                        lv_draw_vector_dsc_set_fill_radial_gradient(dsc,
+                            cmd->f[0], cmd->f[1], r > 0 ? r : 1);
+                    }
+                    lv_draw_vector_dsc_set_fill_gradient_spread(dsc,
+                        (lv_vector_gradient_spread_t)cmd->b1);
+                    lv_draw_vector_dsc_set_fill_gradient_color_stops(dsc,
+                        cmd->stops, cmd->stop_count);
+                    lv_draw_vector_dsc_set_fill_opa(dsc, LV_OPA_COVER);
+                    have_fill = true;
+                    lv_draw_vector_dsc_add_path(dsc, path);
+                }
+                break;
+            case LVJB_DL_CLIP_BEGIN: {
+                /* submit pending vector work first (ordering), then render
+                 * the region into its own sub-layer */
+                lv_draw_vector(dsc);
+                uint16_t after = clip_match(dl, i, end);
+                if (depth < DL_CLIP_MAX_DEPTH)
+                    clip_region(dl, i, after, obj, layer, ox, oy, depth);
+                i = after - 1;   /* loop increments past CLIP_END */
+                break;
+            }
+            default:
+                break; /* geometry already baked into path at compile time */
+        }
+    }
+    /* flush: submit the accumulated vector task list as ONE vector draw
+     * task (9.6 API: add_path only queues; lv_draw_vector finalizes —
+     * without it the paths are silently dropped at dsc_delete) */
+    lv_draw_vector(dsc);
+    lv_draw_vector_dsc_delete(dsc);
 }
 
 /* --- D1: LVGL-native draw family replay ------------------------------------
@@ -441,14 +811,188 @@ static void native_draw(const dl_cmd *cmd, lv_layer_t *layer, lv_obj_t *obj,
             int32_t y = oy + (int32_t)cmd->f[1];
             lv_image_header_t hdr;
             if (lv_image_decoder_get_info(cmd->text, &hdr) != LV_RESULT_OK) break;
-            int32_t w = (int32_t)hdr.w * dsc.scale_x / 256;
-            int32_t h = (int32_t)hdr.h * dsc.scale_y / 256;
-            if (w < 1) w = 1;
-            if (h < 1) h = 1;
             dsc.pivot.x = hdr.w / 2;
             dsc.pivot.y = hdr.h / 2;
-            lv_area_t a = { x, y, x + w - 1, y + h - 1 };
+            /* LVGL contract: coords is the UNSCALED source box; the draw
+             * helper applies scale/rotation around the pivot itself
+             * (lv_draw_image_normal_helper -> transformed bbox). Passing a
+             * pre-scaled box double-scales the image. Compute the bbox with
+             * public lv_point_transform (same math as LVGL's private helper)
+             * and offset so (x,y) is the visible top-left. */
+            lv_area_t a = { x, y, x + (int32_t)hdr.w - 1, y + (int32_t)hdr.h - 1 };
+            if (dsc.rotation || dsc.scale_x != 256 || dsc.scale_y != 256) {
+                lv_point_t p[4] = { {0,0}, {(int32_t)hdr.w-1,0},
+                                    {0,(int32_t)hdr.h-1}, {(int32_t)hdr.w-1,(int32_t)hdr.h-1} };
+                int32_t minx = INT32_MAX, miny = INT32_MAX;
+                for (int k = 0; k < 4; k++) {
+                    lv_point_transform(&p[k], dsc.rotation, dsc.scale_x, dsc.scale_y, &dsc.pivot, true);
+                    if (p[k].x < minx) minx = p[k].x;
+                    if (p[k].y < miny) miny = p[k].y;
+                }
+                lv_area_move(&a, -minx, -miny);
+            }
             lv_draw_image(layer, &dsc, &a);
+            break;
+        }
+        /* --- D1e ops 21+ --- */
+        case LVJB_DL_FILL_RECT: {
+            lv_draw_fill_dsc_t dsc;
+            lv_draw_fill_dsc_init(&dsc);
+            dsc.base.obj = obj;
+            dsc.base.part = LV_PART_MAIN;
+            dsc.radius = cmd->i[0];
+            dsc.color = lv_color_make((cmd->argb >> 16) & 0xFF,
+                                      (cmd->argb >> 8) & 0xFF, cmd->argb & 0xFF);
+            dsc.opa = (cmd->argb >> 24) & 0xFF;
+            int32_t w = (int32_t)cmd->f[2], h = (int32_t)cmd->f[3];
+            grad_from_cmd(&dsc.grad, cmd, cmd->f[4], cmd->f[5], cmd->f[6], cmd->f[7],
+                          cmd->i[3], w, h);
+            lv_area_t a = { ox + (int32_t)cmd->f[0], oy + (int32_t)cmd->f[1],
+                            ox + (int32_t)cmd->f[0] + w - 1,
+                            oy + (int32_t)cmd->f[1] + h - 1 };
+            lv_draw_fill(layer, &dsc, &a);
+            break;
+        }
+        case LVJB_DL_BORDER: {
+            lv_draw_border_dsc_t dsc;
+            lv_draw_border_dsc_init(&dsc);
+            dsc.base.obj = obj;
+            dsc.base.part = LV_PART_MAIN;
+            dsc.radius = cmd->i[0];
+            dsc.width = cmd->i[1];
+            dsc.color = lv_color_make((cmd->argb >> 16) & 0xFF,
+                                      (cmd->argb >> 8) & 0xFF, cmd->argb & 0xFF);
+            dsc.opa = (cmd->argb >> 24) & 0xFF;
+            dsc.side = cmd->b0 & 0x0F;   /* LV_BORDER_SIDE_* bits */
+            lv_area_t a = { ox + (int32_t)cmd->f[0], oy + (int32_t)cmd->f[1],
+                            ox + (int32_t)(cmd->f[0] + cmd->f[2]) - 1,
+                            oy + (int32_t)(cmd->f[1] + cmd->f[3]) - 1 };
+            lv_draw_border(layer, &dsc, &a);
+            break;
+        }
+        case LVJB_DL_BOX_SHADOW: {
+            lv_draw_box_shadow_dsc_t dsc;
+            lv_draw_box_shadow_dsc_init(&dsc);
+            dsc.base.obj = obj;
+            dsc.base.part = LV_PART_MAIN;
+            dsc.radius = cmd->i[0];
+            dsc.width = cmd->i[1];
+            dsc.spread = cmd->i[2];
+            dsc.ofs_x = cmd->i[3];
+            dsc.ofs_y = cmd->i[4];
+            dsc.color = lv_color_make((cmd->argb >> 16) & 0xFF,
+                                      (cmd->argb >> 8) & 0xFF, cmd->argb & 0xFF);
+            dsc.opa = (cmd->argb >> 24) & 0xFF;
+            dsc.bg_cover = cmd->b0 ? 1 : 0;
+            lv_area_t a = { ox + (int32_t)cmd->f[0], oy + (int32_t)cmd->f[1],
+                            ox + (int32_t)(cmd->f[0] + cmd->f[2]) - 1,
+                            oy + (int32_t)(cmd->f[1] + cmd->f[3]) - 1 };
+            lv_draw_box_shadow(layer, &dsc, &a);
+            break;
+        }
+        case LVJB_DL_TRIANGLE: {
+            lv_draw_triangle_dsc_t dsc;
+            lv_draw_triangle_dsc_init(&dsc);
+            dsc.base.obj = obj;
+            dsc.base.part = LV_PART_MAIN;
+            for (int k = 0; k < 3; k++) {
+                dsc.p[k].x = ox + cmd->f[2 * k];
+                dsc.p[k].y = oy + cmd->f[2 * k + 1];
+            }
+            dsc.color = lv_color_make((cmd->argb >> 16) & 0xFF,
+                                      (cmd->argb >> 8) & 0xFF, cmd->argb & 0xFF);
+            dsc.opa = (cmd->argb >> 24) & 0xFF;
+            if (cmd->b0) {
+                /* VER/HOR 2-stop gradient (the only dirs the 9.6 SW triangle
+                 * renderer implements); bbox size for the grad map */
+                int32_t minx = (int32_t)LV_MIN3(cmd->f[0], cmd->f[2], cmd->f[4]);
+                int32_t miny = (int32_t)LV_MIN3(cmd->f[1], cmd->f[3], cmd->f[5]);
+                int32_t maxx = (int32_t)LV_MAX3(cmd->f[0], cmd->f[2], cmd->f[4]);
+                int32_t maxy = (int32_t)LV_MAX3(cmd->f[1], cmd->f[3], cmd->f[5]);
+                grad_from_cmd(&dsc.grad, cmd, 0, 0, 0, 0, 0,
+                              maxx - minx + 1, maxy - miny + 1);
+            }
+            lv_draw_triangle(layer, &dsc);
+            break;
+        }
+        case LVJB_DL_BLUR: {
+            lv_draw_blur_dsc_t dsc;
+            lv_draw_blur_dsc_init(&dsc);
+            dsc.base.obj = obj;
+            dsc.base.part = LV_PART_MAIN;
+            dsc.blur_radius = cmd->i[0];
+            dsc.corner_radius = cmd->i[1];
+            dsc.quality = (lv_blur_quality_t)cmd->b0;
+            lv_area_t a = { ox + (int32_t)cmd->f[0], oy + (int32_t)cmd->f[1],
+                            ox + (int32_t)(cmd->f[0] + cmd->f[2]) - 1,
+                            oy + (int32_t)(cmd->f[1] + cmd->f[3]) - 1 };
+            lv_draw_blur(layer, &dsc, &a);
+            break;
+        }
+        case LVJB_DL_MASK_RECT: {
+            lv_draw_mask_rect_dsc_t dsc;
+            lv_draw_mask_rect_dsc_init(&dsc);
+            dsc.base.obj = obj;
+            dsc.base.part = LV_PART_MAIN;
+            dsc.radius = cmd->i[0];
+            dsc.keep_outside = cmd->b0 ? 1 : 0;
+            dsc.area = (lv_area_t){ ox + (int32_t)cmd->f[0], oy + (int32_t)cmd->f[1],
+                                    ox + (int32_t)(cmd->f[0] + cmd->f[2]) - 1,
+                                    oy + (int32_t)(cmd->f[1] + cmd->f[3]) - 1 };
+            lv_draw_mask_rect(layer, &dsc);
+            break;
+        }
+        case LVJB_DL_TEXT_EXT: {
+            const lv_font_t *font = lvjb_style_font(cmd->b0);
+            if (!font || !cmd->text || !cmd->text[0]) break;
+            lv_draw_label_dsc_t dsc;
+            lv_draw_label_dsc_init(&dsc);
+            lv_obj_init_draw_label_dsc(obj, LV_PART_MAIN, &dsc);
+            dsc.base.drop_shadow_opa = 0;
+            dsc.font = font;
+            dsc.text = cmd->text;
+            dsc.text_local = 0;
+            dsc.color = lv_color_make((cmd->argb >> 16) & 0xFF,
+                                      (cmd->argb >> 8) & 0xFF, cmd->argb & 0xFF);
+            dsc.opa = (cmd->argb >> 24) & 0xFF;
+            dsc.align = (lv_text_align_t)cmd->b1;
+            dsc.letter_space = cmd->i[0];
+            dsc.line_space = cmd->i[1];
+            dsc.decor = cmd->b2 & 0x03;
+            dsc.flag = cmd->b3 & 0x0F;
+            int32_t x = ox + (int32_t)cmd->f[0];
+            int32_t y = oy + (int32_t)cmd->f[1];
+            int32_t bw = (int32_t)cmd->f[2], bh = (int32_t)cmd->f[3];
+            lv_area_t a;
+            if (bw > 0 && bh > 0) {
+                a = (lv_area_t){ x, y, x + bw - 1, y + bh - 1 };
+            } else {
+                lv_point_t sz;
+                int32_t max_w = bw > 0 ? bw : LV_COORD_MAX;
+                lv_text_get_size(&sz, cmd->text, font, cmd->i[0], cmd->i[1],
+                                 max_w, (lv_text_flag_t)dsc.flag);
+                a = (lv_area_t){ x, y, x + sz.x - 1, y + sz.y - 1 };
+            }
+            lv_draw_label(layer, &dsc, &a);
+            break;
+        }
+        case LVJB_DL_LINE_EXT: {
+            lv_draw_line_dsc_t dsc;
+            lv_draw_line_dsc_init(&dsc);
+            lv_obj_init_draw_line_dsc(obj, LV_PART_MAIN, &dsc);
+            dsc.base.drop_shadow_opa = 0;
+            dsc.p1.x = ox + cmd->f[0];
+            dsc.p1.y = oy + cmd->f[1];
+            dsc.p2.x = ox + cmd->f[2];
+            dsc.p2.y = oy + cmd->f[3];
+            dsc.width = cmd->i[0];
+            dsc.color = lv_color_make((cmd->argb >> 16) & 0xFF,
+                                      (cmd->argb >> 8) & 0xFF, cmd->argb & 0xFF);
+            dsc.opa = (cmd->argb >> 24) & 0xFF;
+            dsc.round_start = dsc.round_end = cmd->b0 ? 1 : 0;
+            dsc.dash_width = cmd->i[1];
+            dsc.dash_gap = cmd->i[2];
+            lv_draw_line(layer, &dsc);
             break;
         }
         default:
@@ -463,92 +1007,14 @@ void lvjb_vector_draw(lv_obj_t *obj, lv_layer_t *layer)
     if (!slot || !slot->dl || slot->dl->cmd_count == 0) return;
     compiled_dl *dl = slot->dl;
 
-    lv_draw_vector_dsc_t *dsc = lv_draw_vector_dsc_create(layer);
-    if (!dsc) return;
-    /* NOTE: no base.obj assignment — public API only. Consequence: vector
-     * tasks don't emit DRAW_TASK_ADDED to this obj (LVGL gates the event
-     * on base.obj). Rendering is unaffected. */
+    /* NOTE: no base.obj assignment on vector dscs — public API only.
+     * Consequence: vector tasks don't emit DRAW_TASK_ADDED to this obj
+     * (LVGL gates the event on base.obj). Rendering is unaffected. */
 
     /* object-local coordinates: translate to the object's content origin */
-    lv_matrix_t base;
-    lv_matrix_identity(&base);
     lv_area_t coords;
     lv_obj_get_coords(obj, &coords);
-    lv_matrix_translate(&base, (float)coords.x1, (float)coords.y1);
-    if (dl->has_transform) {
-        lv_matrix_t combined = base;
-        /* combine: base * dl (translate then user affine) */
-        combined.m[0][2] += base.m[0][0] * dl->transform.m[0][2] + base.m[0][1] * dl->transform.m[1][2];
-        combined.m[1][2] += base.m[1][0] * dl->transform.m[0][2] + base.m[1][1] * dl->transform.m[1][2];
-        combined.m[0][0] = base.m[0][0] * dl->transform.m[0][0] + base.m[0][1] * dl->transform.m[1][0];
-        combined.m[0][1] = base.m[0][0] * dl->transform.m[0][1] + base.m[0][1] * dl->transform.m[1][1];
-        combined.m[1][0] = base.m[1][0] * dl->transform.m[0][0] + base.m[1][1] * dl->transform.m[1][0];
-        combined.m[1][1] = base.m[1][0] * dl->transform.m[0][1] + base.m[1][1] * dl->transform.m[1][1];
-        lv_draw_vector_dsc_set_transform(dsc, &combined);
-    } else {
-        lv_draw_vector_dsc_set_transform(dsc, &base);
-    }
-
-    lv_vector_path_t *path = NULL;
-    bool have_fill = false, have_stroke = false;
-    for (uint16_t i = 0; i < dl->cmd_count; i++) {
-        dl_cmd *cmd = &dl->cmds[i];
-        switch (cmd->op) {
-            case LVJB_DL_PATH_BEGIN:
-                path = cmd->path;
-                have_fill = have_stroke = false;
-                break;
-            case LVJB_DL_FILL:
-                lv_draw_vector_dsc_set_fill_color32(dsc, argb32(cmd->argb));
-                lv_draw_vector_dsc_set_fill_opa(dsc, (cmd->argb >> 24) & 0xFF);
-                have_fill = true;
-                /* flush with the fill active: CLOSE resets style state and
-                 * may precede FILL in the stream (DisplayList builder emits
-                 * close-then-fill); add_path copies the path so a later
-                 * STROKE can flush it again with its own style */
-                if (path) lv_draw_vector_dsc_add_path(dsc, path);
-                break;
-            case LVJB_DL_STROKE:
-                lv_draw_vector_dsc_set_stroke_color32(dsc, argb32(cmd->argb));
-                lv_draw_vector_dsc_set_stroke_opa(dsc, (cmd->argb >> 24) & 0xFF);
-                lv_draw_vector_dsc_set_stroke_width(dsc, cmd->f[0]);
-                lv_draw_vector_dsc_set_stroke_cap(dsc, (lv_vector_stroke_cap_t)cmd->b0);
-                lv_draw_vector_dsc_set_stroke_join(dsc, (lv_vector_stroke_join_t)cmd->b1);
-                have_stroke = true;
-                if (path) {
-                    if (!have_fill) lv_draw_vector_dsc_set_fill_opa(dsc, LV_OPA_TRANSP);
-                    lv_draw_vector_dsc_add_path(dsc, path);
-                }
-                break;
-            case LVJB_DL_CLOSE:
-                /* flush if styles were set BEFORE close (raw streams);
-                 * keep the path pointer: the Java builder emits
-                 * close-then-fill/stroke, flushed by those ops above */
-                if (path && (have_fill || have_stroke)) {
-                    if (!have_fill) lv_draw_vector_dsc_set_fill_opa(dsc, LV_OPA_TRANSP);
-                    if (!have_stroke) lv_draw_vector_dsc_set_stroke_opa(dsc, LV_OPA_TRANSP);
-                    lv_draw_vector_dsc_add_path(dsc, path);
-                    have_fill = have_stroke = false;
-                }
-                break;
-            case LVJB_DL_RECT:
-            case LVJB_DL_ARC:
-            case LVJB_DL_LINE:
-            case LVJB_DL_TEXT:
-            case LVJB_DL_IMAGE:
-                /* D1 native family: independent draw tasks, absolute
-                 * object-local placement (no vector transform) */
-                native_draw(cmd, layer, obj, coords.x1, coords.y1);
-                break;
-            default:
-                break; /* geometry already baked into path at compile time */
-        }
-    }
-    /* flush: submit the accumulated vector task list as ONE vector draw
-     * task (9.6 API: add_path only queues; lv_draw_vector finalizes —
-     * without it the paths are silently dropped at dsc_delete) */
-    lv_draw_vector(dsc);
-    lv_draw_vector_dsc_delete(dsc);
+    replay_cmds(dl, 0, dl->cmd_count, obj, layer, coords.x1, coords.y1, 0);
 }
 
 #else /* !LV_USE_VECTOR_GRAPHIC */

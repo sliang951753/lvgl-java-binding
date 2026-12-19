@@ -18,7 +18,7 @@ for ex in $PURE_JAVA; do
 done
 
 if [ -f build/cm/liblvjb_native.so ]; then
-    for ex in JniBridgeExample NativeEventsExample VectorRenderExample StyleLayoutExample FontTtfExample ImageLineExample FormExample NavigationExample DataDisplayExample MediaExample ShowcaseExample NativeDrawExample CustomWidgetExample; do
+    for ex in JniBridgeExample NativeEventsExample VectorRenderExample StyleLayoutExample FontTtfExample ImageLineExample FormExample NavigationExample DataDisplayExample MediaExample ShowcaseExample NativeDrawExample CustomWidgetExample DrawFamilyExample ClipShowcaseExample; do
         echo "== $ex =="
         java -Djava.library.path=build/cm -cp build/classes \
             "io.lvjb.examples.$ex" | tee /dev/stderr | grep -q "EXAMPLE OK"

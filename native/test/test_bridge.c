@@ -1834,6 +1834,525 @@ static void test_partial_redraw(void)
 #endif
 }
 
+/* --- D1d: internal clip regions (display-list ops 10/11) ---------------------
+ * CLIP_BEGIN renders enclosed ops (BOTH families) into an offscreen sub-layer
+ * clipped to the rect, optional rounded-corner mask, then blends back.
+ * Assertions are pixel-level via the headless readback hook — no private
+ * task/layer fields anywhere. */
+
+#if LVJB_PORT_HEADLESS
+/* append one wire command to a display-list body buffer */
+static uint32_t dl_rect_cmd(uint8_t *dl, uint32_t d, float x, float y, float w, float h,
+                            int32_t radius, uint32_t bg)
+{
+    float f; int32_t iv; uint32_t uv;
+    dl[d++]=16;
+    f=x; memcpy(dl+d,&f,4); d+=4;  f=y; memcpy(dl+d,&f,4); d+=4;
+    f=w; memcpy(dl+d,&f,4); d+=4;  f=h; memcpy(dl+d,&f,4); d+=4;
+    iv=radius; memcpy(dl+d,&iv,4); d+=4;
+    uv=bg; memcpy(dl+d,&uv,4); d+=4;
+    dl[d++]=0;                                  /* grad none */
+    uv=0; memcpy(dl+d,&uv,4); d+=4;             /* grad color */
+    uv=0; memcpy(dl+d,&uv,4); d+=4;             /* border color */
+    iv=0; memcpy(dl+d,&iv,4); d+=4;             /* border width */
+    dl[d++]=0;                                  /* full side */
+    return d;
+}
+
+static uint32_t dl_clip_begin(uint8_t *dl, uint32_t d, float x, float y, float w, float h,
+                              int32_t radius)
+{
+    float f; int32_t iv;
+    dl[d++]=10;
+    f=x; memcpy(dl+d,&f,4); d+=4;  f=y; memcpy(dl+d,&f,4); d+=4;
+    f=w; memcpy(dl+d,&f,4); d+=4;  f=h; memcpy(dl+d,&f,4); d+=4;
+    iv=radius; memcpy(dl+d,&iv,4); d+=4;
+    return d;
+}
+
+static uint32_t dl_send(uint32_t node, const uint8_t *dl, uint32_t d, uint16_t count)
+{
+    static uint8_t u[1024];
+    memset(u, 0, 32);
+    u[0]='L'; u[1]='J'; u[2]='B'; u[3]='1'; u[4]=1; u[6]=1;
+    u[16]=LVJB_OP_UPDATE; u[17]=(uint8_t)node; u[21]=1;
+    u[23]=LVJB_PROP_DISPLAY_LIST; u[25]=LVJB_VT_BLOB;
+    /* wire v1: BLOB length is u32 LE (BatchWriter.putInt) */
+    uint32_t blen = 4 + d;
+    memcpy(u+26, &blen, 4);
+    static uint8_t body[1024];
+    body[0]=1; body[1]=0; body[2]=(uint8_t)count; body[3]=(uint8_t)(count>>8);
+    memcpy(body+4, dl, d);
+    memcpy(u+30, body, blen);
+    return lvjb_apply_batch(u, 30+blen);
+}
+
+/* exact-match is fragile at antialiased edges (ThorVG blends one LSB off,
+ * e.g. 30AF60 vs 30B060); assert per-channel within tolerance instead. */
+static int px_is(int x, int y, uint32_t want)
+{
+    uint32_t got = 0;
+    if (lvjb_port_headless_get_pixel(x, y, &got) != 0) return 0;
+    for (int shift = 0; shift < 32; shift += 8) {
+        int g = (got >> shift) & 0xFF, w = (want >> shift) & 0xFF;
+        int diff = g - w; if (diff < 0) diff = -diff;
+        if (diff > 3) return 0;
+    }
+    return 1;
+}
+#endif
+
+static void test_clip_ops(void)
+{
+#if LVJB_PORT_HEADLESS
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {320, 240, "clipops"};
+    CHECK(port->init(&cfg) == 0);
+
+    /* VECTOR node 93 at (10,10), 200x100 */
+    uint8_t b[256] = {0};
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=2;
+    b[16]=LVJB_OP_CREATE; b[17]=93; b[25]=LVJB_WIDGET_VECTOR;
+    b[31]=LVJB_OP_UPDATE; b[32]=93; b[36]=4;
+    uint32_t o = 38;
+    b[o++]=LVJB_PROP_X; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=10; o+=3;
+    b[o++]=LVJB_PROP_Y; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=10; o+=3;
+    b[o++]=LVJB_PROP_WIDTH; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=200; o+=3;
+    b[o++]=LVJB_PROP_HEIGHT; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=100; o+=3;
+    CHECK(lvjb_apply_batch(b, o) == 0);
+    lv_obj_update_layout(lv_screen_active());
+
+    /* 1) partial fill: full-width green bar clipped to 60px.
+     *    Node-local clip (20,20,60,30) -> absolute (30,30)-(89,59). */
+    static uint8_t dl[512]; uint32_t d = 0;
+    d = dl_rect_cmd(dl, d, 0, 0, 200, 100, 0, 0xFF203040);      /* card bg */
+    d = dl_clip_begin(dl, d, 20, 20, 60, 30, 0);
+    d = dl_rect_cmd(dl, d, 20, 20, 180, 30, 0, 0xFF30B060);     /* oversized bar */
+    dl[d++] = 11;                                               /* CLIP_END */
+    CHECK(dl_send(93, dl, d, 4) == 0);
+    lv_refr_now(NULL);
+    CHECK(px_is(35, 35, 0xFF30B060));    /* inside clip: green */
+    CHECK(px_is(85, 55, 0xFF30B060));    /* inside clip right edge */
+    CHECK(px_is(95, 35, 0xFF203040));    /* past clip: card bg, NOT green */
+    CHECK(px_is(150, 35, 0xFF203040));   /* far past: still bg */
+    CHECK(px_is(35, 65, 0xFF203040));    /* below clip: bg */
+
+    /* 2) rounded-corner clip: radius 12 on (20,20,80,60).
+     *    Corner pixel (local 21,21) lies outside the rounded mask. */
+    d = 0;
+    d = dl_rect_cmd(dl, d, 0, 0, 200, 100, 0, 0xFF203040);
+    d = dl_clip_begin(dl, d, 20, 20, 80, 60, 12);
+    d = dl_rect_cmd(dl, d, 20, 20, 80, 60, 0, 0xFFE05038);
+    dl[d++] = 11;
+    CHECK(dl_send(93, dl, d, 4) == 0);
+    lv_refr_now(NULL);
+    CHECK(px_is(60, 50, 0xFFE05038));    /* center: red */
+    CHECK(px_is(31, 21, 0xFF203040));    /* sharp corner cut away -> bg */
+    CHECK(px_is(60, 31, 0xFFE05038));    /* top edge past the corner arc: red */
+
+    /* 3) nesting: outer clip (10,10,150,80), inner clip (30,30,40,20).
+     *    Blue fills the outer, red only the inner. */
+    d = 0;
+    d = dl_rect_cmd(dl, d, 0, 0, 200, 100, 0, 0xFF203040);
+    d = dl_clip_begin(dl, d, 10, 10, 150, 80, 0);
+    d = dl_rect_cmd(dl, d, 0, 0, 200, 100, 0, 0xFF3080D0);      /* blue everywhere */
+    d = dl_clip_begin(dl, d, 30, 30, 40, 20, 0);
+    d = dl_rect_cmd(dl, d, 30, 30, 40, 20, 0, 0xFFE05038);      /* red inner */
+    dl[d++] = 11;                                               /* inner END */
+    dl[d++] = 11;                                               /* outer END */
+    CHECK(dl_send(93, dl, d, 7) == 0);
+    lv_refr_now(NULL);
+    CHECK(px_is(50, 45, 0xFFE05038));    /* inner: red   (abs 40..79, 40..59) */
+    CHECK(px_is(25, 25, 0xFF3080D0));    /* outer only: blue (abs 20..) */
+    CHECK(px_is(100, 80, 0xFF3080D0));   /* outer right: blue */
+    CHECK(px_is(170, 25, 0xFF203040));   /* outside outer: bg */
+
+    /* 4) vector family inside a clip: triangle clipped to a small rect */
+    d = 0;
+    d = dl_rect_cmd(dl, d, 0, 0, 200, 100, 0, 0xFF203040);
+    d = dl_clip_begin(dl, d, 100, 10, 40, 40, 0);
+    dl[d++]=1; dl[d++]=0;                                       /* PATH_BEGIN */
+    float f; uint32_t uv;
+    dl[d++]=2; f=90;  memcpy(dl+d,&f,4); d+=4; f=0;   memcpy(dl+d,&f,4); d+=4;
+    dl[d++]=3; f=160; memcpy(dl+d,&f,4); d+=4; f=60;  memcpy(dl+d,&f,4); d+=4;
+    dl[d++]=3; f=90;  memcpy(dl+d,&f,4); d+=4; f=60;  memcpy(dl+d,&f,4); d+=4;
+    dl[d++]=6;                                                  /* CLOSE */
+    dl[d++]=7; uv=0xFF30B060; memcpy(dl+d,&uv,4); d+=4;         /* FILL */
+    dl[d++] = 11;                                               /* CLIP_END */
+    CHECK(dl_send(93, dl, d, 9) == 0);
+    lv_refr_now(NULL);
+    CHECK(px_is(120, 40, 0xFF30B060));   /* triangle inside clip: green (abs 110..) */
+    CHECK(px_is(105, 15, 0xFF203040));   /* left of clip: bg (triangle starts x>=110) */
+
+    /* 5) malformed lists rejected (batch survives, old list kept) */
+    d = 0;
+    d = dl_clip_begin(dl, d, 0, 0, 50, 50, 0);                  /* unclosed */
+    CHECK(dl_send(93, dl, d, 1) == 0);
+    CHECK(lvjb_vector_has(93));                                 /* previous list intact */
+    d = 0; dl[d++] = 11;                                        /* stray END */
+    CHECK(dl_send(93, dl, d, 1) == 0);
+    d = 0;
+    dl[d++]=1; dl[d++]=0;                                       /* open path... */
+    d = dl_clip_begin(dl, d, 0, 0, 50, 50, 0);                  /* ...CLIP inside path */
+    CHECK(dl_send(93, dl, d, 2) == 0);
+
+    /* delete frees compiled list + sub-layer resources via LVGL task cleanup */
+    uint8_t del[32] = {0};
+    del[0]='L'; del[1]='J'; del[2]='B'; del[3]='1'; del[4]=1; del[6]=1;
+    del[16]=LVJB_OP_DELETE; del[17]=93;
+    CHECK(lvjb_apply_batch(del, 21) == 0);
+    lv_refr_now(NULL);
+
+    lvjb_core_deinit();
+    port->deinit();
+#endif
+}
+
+/* --- D1e: complete native draw family (ops 21..29) ---------------------------
+ * Every public lv_draw_* entry point gets a wire op. Assertions: draw-task
+ * type counts via DRAW_TASK_ADDED (public getter) + pixel readback. */
+
+static void test_draw_family(void)
+{
+#if LVJB_PORT_HEADLESS
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {320, 240, "family"};
+    CHECK(port->init(&cfg) == 0);
+
+    /* VECTOR node 94 at (0,0), 320x240 (full-screen canvas for the family).
+     * i32 values are 4 bytes — memcpy, not single-byte assignment (320>255). */
+    uint8_t b[256] = {0};
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=2;
+    b[16]=LVJB_OP_CREATE; b[17]=94; b[25]=LVJB_WIDGET_VECTOR;
+    b[31]=LVJB_OP_UPDATE; b[32]=94; b[36]=4;
+    uint32_t o = 38;
+    int32_t iv0 = 0, iv320 = 320, iv240 = 240;
+    b[o++]=LVJB_PROP_X; b[o++]=0; b[o++]=LVJB_VT_I32; memcpy(b+o,&iv0,4); o+=4;
+    b[o++]=LVJB_PROP_Y; b[o++]=0; b[o++]=LVJB_VT_I32; memcpy(b+o,&iv0,4); o+=4;
+    b[o++]=LVJB_PROP_WIDTH; b[o++]=0; b[o++]=LVJB_VT_I32; memcpy(b+o,&iv320,4); o+=4;
+    b[o++]=LVJB_PROP_HEIGHT; b[o++]=0; b[o++]=LVJB_VT_I32; memcpy(b+o,&iv240,4); o+=4;
+    CHECK(lvjb_apply_batch(b, o) == 0);
+    lv_obj_t *vec = lvjb_registry_get(94);
+    CHECK(vec != NULL);
+    lv_obj_add_event_cb(vec, task_capture_cb, LV_EVENT_DRAW_TASK_ADDED, NULL);
+    lv_obj_set_send_draw_task_events(vec, true);
+    lv_obj_update_layout(lv_screen_active());
+
+    static uint8_t dl[1024]; uint32_t d;
+    float f; int32_t iv; uint32_t uv;
+
+    /* --- 1) FILL_RECT solid + rounded --- */
+    d = 0;
+    dl[d++]=21;
+    f=10; memcpy(dl+d,&f,4); d+=4;  f=10; memcpy(dl+d,&f,4); d+=4;
+    f=80; memcpy(dl+d,&f,4); d+=4;  f=40; memcpy(dl+d,&f,4); d+=4;
+    iv=8; memcpy(dl+d,&iv,4); d+=4;
+    uv=0xFF3080D0; memcpy(dl+d,&uv,4); d+=4;
+    dl[d++]=0;                                  /* no grad */
+    uv=0; memcpy(dl+d,&uv,4); d+=4;
+    memset(g_task_counts, 0, sizeof g_task_counts);
+    CHECK(dl_send(94, dl, d, 1) == 0);
+    lv_refr_now(NULL);
+    CHECK(g_task_counts[LV_DRAW_TASK_TYPE_FILL] >= 1);
+    CHECK(px_is(50, 30, 0xFF3080D0));
+    CHECK(px_is(11, 11, 0xFFF5F5F5));           /* rounded corner cut -> screen bg */
+
+    /* --- 2) FILL_RECT LINEAR gradient (diagonal, 3 stops) --- */
+    d = 0;
+    dl[d++]=21;
+    f=10; memcpy(dl+d,&f,4); d+=4;  f=60; memcpy(dl+d,&f,4); d+=4;
+    f=100; memcpy(dl+d,&f,4); d+=4; f=40; memcpy(dl+d,&f,4); d+=4;
+    iv=0; memcpy(dl+d,&iv,4); d+=4;
+    uv=0xFFFF0000; memcpy(dl+d,&uv,4); d+=4;
+    dl[d++]=3;                                  /* LINEAR */
+    uv=0xFF0000FF; memcpy(dl+d,&uv,4); d+=4;
+    f=0;   memcpy(dl+d,&f,4); d+=4;  f=0;  memcpy(dl+d,&f,4); d+=4;
+    f=100; memcpy(dl+d,&f,4); d+=4;  f=0;  memcpy(dl+d,&f,4); d+=4;
+    iv=0; memcpy(dl+d,&iv,4); d+=4;             /* radial radius unused */
+    dl[d++]=3;                                  /* 3 stops */
+    uv=0xFFFF0000; memcpy(dl+d,&uv,4); d+=4; dl[d++]=0;
+    uv=0xFF00FF00; memcpy(dl+d,&uv,4); d+=4; dl[d++]=128;
+    uv=0xFF0000FF; memcpy(dl+d,&uv,4); d+=4; dl[d++]=255;
+    CHECK(dl_send(94, dl, d, 1) == 0);
+    lv_refr_now(NULL);
+    {
+        uint32_t px = 0;
+        CHECK(lvjb_port_headless_get_pixel(15, 80, &px) == 0);
+        CHECK(((px >> 16) & 0xFF) > 0x80);      /* left: red-dominant */
+        CHECK(lvjb_port_headless_get_pixel(105, 80, &px) == 0);
+        CHECK((px & 0xFF) > 0x80);              /* right: blue-dominant */
+        CHECK(lvjb_port_headless_get_pixel(60, 80, &px) == 0);
+        CHECK(((px >> 8) & 0xFF) > 0x60);       /* middle: green stop */
+    }
+
+    /* --- 3) BORDER side-selective (TOP|LEFT only) --- */
+    d = 0;
+    dl[d++]=21;                                 /* bg fill so border pixels contrast */
+    f=130; memcpy(dl+d,&f,4); d+=4; f=10; memcpy(dl+d,&f,4); d+=4;
+    f=60; memcpy(dl+d,&f,4); d+=4;  f=40; memcpy(dl+d,&f,4); d+=4;
+    iv=0; memcpy(dl+d,&iv,4); d+=4;
+    uv=0xFF203040; memcpy(dl+d,&uv,4); d+=4;
+    dl[d++]=0; uv=0; memcpy(dl+d,&uv,4); d+=4;
+    dl[d++]=22;
+    f=130; memcpy(dl+d,&f,4); d+=4; f=10; memcpy(dl+d,&f,4); d+=4;
+    f=60; memcpy(dl+d,&f,4); d+=4;  f=40; memcpy(dl+d,&f,4); d+=4;
+    iv=0; memcpy(dl+d,&iv,4); d+=4;
+    iv=3; memcpy(dl+d,&iv,4); d+=4;             /* width 3 */
+    uv=0xFFFFC107; memcpy(dl+d,&uv,4); d+=4;
+    dl[d++]=0x06;                               /* TOP(0x02)|LEFT(0x04) */
+    memset(g_task_counts, 0, sizeof g_task_counts);
+    CHECK(dl_send(94, dl, d, 2) == 0);
+    lv_refr_now(NULL);
+    CHECK(g_task_counts[LV_DRAW_TASK_TYPE_BORDER] >= 1);
+    CHECK(px_is(131, 11, 0xFFFFC107));          /* top edge: yellow */
+    CHECK(px_is(131, 48, 0xFFFFC107));          /* left edge bottom: yellow */
+    CHECK(px_is(188, 48, 0xFF203040));          /* right edge: NO border */
+    CHECK(px_is(160, 48, 0xFF203040));          /* bottom edge: NO border */
+
+    /* --- 4) BOX_SHADOW --- */
+    d = 0;
+    dl[d++]=21;                                 /* light backdrop */
+    f=0; memcpy(dl+d,&f,4); d+=4; f=110; memcpy(dl+d,&f,4); d+=4;
+    f=320; memcpy(dl+d,&f,4); d+=4; f=130; memcpy(dl+d,&f,4); d+=4;
+    iv=0; memcpy(dl+d,&iv,4); d+=4;
+    uv=0xFFF0F0F0; memcpy(dl+d,&uv,4); d+=4;
+    dl[d++]=0; uv=0; memcpy(dl+d,&uv,4); d+=4;
+    dl[d++]=23;
+    f=40; memcpy(dl+d,&f,4); d+=4; f=130; memcpy(dl+d,&f,4); d+=4;
+    f=80; memcpy(dl+d,&f,4); d+=4; f=50; memcpy(dl+d,&f,4); d+=4;
+    iv=6; memcpy(dl+d,&iv,4); d+=4;             /* radius */
+    iv=12; memcpy(dl+d,&iv,4); d+=4;            /* shadow width (blur) */
+    iv=0; memcpy(dl+d,&iv,4); d+=4;             /* spread */
+    iv=6; memcpy(dl+d,&iv,4); d+=4;             /* ofs_x */
+    iv=8; memcpy(dl+d,&iv,4); d+=4;             /* ofs_y */
+    uv=0xC0000000; memcpy(dl+d,&uv,4); d+=4;    /* 75% black */
+    dl[d++]=0;                                  /* bg not covering */
+    memset(g_task_counts, 0, sizeof g_task_counts);
+    CHECK(dl_send(94, dl, d, 2) == 0);
+    lv_refr_now(NULL);
+    CHECK(g_task_counts[LV_DRAW_TASK_TYPE_BOX_SHADOW] >= 1);
+    {
+        uint32_t px = 0;
+        /* shadow core: offset rect bottom edge y=188, x inside 46..126 */
+        CHECK(lvjb_port_headless_get_pixel(90, 186, &px) == 0);
+        CHECK((px & 0xFF) < 0xA0);              /* deep shadow ~0x6F */
+        CHECK(lvjb_port_headless_get_pixel(90, 190, &px) == 0);
+        CHECK((px & 0xFF) < 0xE8);              /* falloff ~0xE1 */
+        /* far away: untouched backdrop */
+        CHECK(px_is(250, 130, 0xFFF0F0F0));
+    }
+
+    /* --- 5) TRIANGLE solid + LINEAR gradient --- */
+    d = 0;
+    dl[d++]=24;
+    f=200; memcpy(dl+d,&f,4); d+=4; f=10; memcpy(dl+d,&f,4); d+=4;
+    f=260; memcpy(dl+d,&f,4); d+=4; f=50; memcpy(dl+d,&f,4); d+=4;
+    f=200; memcpy(dl+d,&f,4); d+=4; f=50; memcpy(dl+d,&f,4); d+=4;
+    uv=0xFF30B060; memcpy(dl+d,&uv,4); d+=4;
+    dl[d++]=0; uv=0; memcpy(dl+d,&uv,4); d+=4;
+    memset(g_task_counts, 0, sizeof g_task_counts);
+    CHECK(dl_send(94, dl, d, 1) == 0);
+    lv_refr_now(NULL);
+    CHECK(g_task_counts[LV_DRAW_TASK_TYPE_TRIANGLE] >= 1);
+    CHECK(px_is(210, 40, 0xFF30B060));          /* inside triangle */
+    CHECK(px_is(250, 15, 0xFFF5F5F5));          /* outside (above hypotenuse) */
+    /* gradient triangle — VER top->bottom. NOTE: LVGL 9.6 SW triangle
+     * renderer only implements VER/HOR gradients (lv_draw_sw_triangle.c);
+     * LINEAR/RADIAL dirs silently fall back to solid. Wire accepts them
+     * (forward-compatible) but tests assert the supported VER path. */
+    d = 0;
+    dl[d++]=24;
+    f=200; memcpy(dl+d,&f,4); d+=4; f=60; memcpy(dl+d,&f,4); d+=4;
+    f=280; memcpy(dl+d,&f,4); d+=4; f=100; memcpy(dl+d,&f,4); d+=4;
+    f=200; memcpy(dl+d,&f,4); d+=4; f=100; memcpy(dl+d,&f,4); d+=4;
+    uv=0xFFFF0000; memcpy(dl+d,&uv,4); d+=4;
+    dl[d++]=1;                                  /* VER */
+    uv=0xFF0000FF; memcpy(dl+d,&uv,4); d+=4;
+    CHECK(dl_send(94, dl, d, 1) == 0);
+    lv_refr_now(NULL);
+    {
+        uint32_t px = 0;
+        CHECK(lvjb_port_headless_get_pixel(205, 68, &px) == 0);
+        CHECK(((px >> 16) & 0xFF) > 0x80);      /* top: red-dominant */
+        CHECK(lvjb_port_headless_get_pixel(205, 97, &px) == 0);
+        CHECK((px & 0xFF) > 0x80);              /* bottom: blue-dominant */
+    }
+
+    /* --- 6) LINE_EXT dashed --- */
+    d = 0;
+    dl[d++]=28;
+    f=10; memcpy(dl+d,&f,4); d+=4; f=210; memcpy(dl+d,&f,4); d+=4;
+    f=300; memcpy(dl+d,&f,4); d+=4; f=210; memcpy(dl+d,&f,4); d+=4;
+    iv=4; memcpy(dl+d,&iv,4); d+=4;
+    uv=0xFFE05038; memcpy(dl+d,&uv,4); d+=4;
+    dl[d++]=0;
+    iv=10; memcpy(dl+d,&iv,4); d+=4;            /* dash 10 */
+    iv=10; memcpy(dl+d,&iv,4); d+=4;            /* gap 10 */
+    memset(g_task_counts, 0, sizeof g_task_counts);
+    CHECK(dl_send(94, dl, d, 1) == 0);
+    lv_refr_now(NULL);
+    CHECK(g_task_counts[LV_DRAW_TASK_TYPE_LINE] >= 1);
+    /* LVGL dash phase is ABSOLUTE: x % (dash+gap) < dash_width.
+     * period 20: dashes at x=0..9, 20..29, ... */
+    CHECK(px_is(22, 210, 0xFFE05038));          /* dash (20..29) */
+    CHECK(px_is(15, 210, 0xFFF5F5F5));          /* gap (10..19) */
+    CHECK(px_is(42, 210, 0xFFE05038));          /* dash (40..49) */
+
+    /* --- 7) TEXT_EXT: wrap + underline in a fixed box --- */
+    d = 0;
+    dl[d++]=27;
+    f=10; memcpy(dl+d,&f,4); d+=4; f=120; memcpy(dl+d,&f,4); d+=4;
+    f=110; memcpy(dl+d,&f,4); d+=4; f=60; memcpy(dl+d,&f,4); d+=4;
+    dl[d++]=14; dl[d++]=0;                      /* font 14, align LEFT */
+    uv=0xFF222222; memcpy(dl+d,&uv,4); d+=4;
+    iv=0; memcpy(dl+d,&iv,4); d+=4;             /* letter space */
+    iv=4; memcpy(dl+d,&iv,4); d+=4;             /* line space */
+    dl[d++]=1;                                  /* UNDERLINE */
+    dl[d++]=0;                                  /* flags: wrap at word bounds */
+    {
+        const char *s = "the quick brown fox jumps over";
+        uint16_t len = (uint16_t)strlen(s);
+        dl[d++]=(uint8_t)len; dl[d++]=(uint8_t)(len>>8);
+        memcpy(dl+d, s, len); d+=len;
+    }
+    memset(g_task_counts, 0, sizeof g_task_counts);
+    CHECK(dl_send(94, dl, d, 1) == 0);
+    lv_refr_now(NULL);
+    CHECK(g_task_counts[LV_DRAW_TASK_TYPE_LABEL] >= 1);
+    {
+        /* wrapped text occupies >= 2 lines: count dark pixels per row band */
+        int dark1 = 0, dark2 = 0;
+        for (int x = 10; x < 120; x++) {
+            uint32_t px = 0;
+            for (int y = 122; y <= 136; y++) {
+                lvjb_port_headless_get_pixel(x, y, &px);
+                if ((px & 0xFF) < 0x80) { dark1++; break; }
+            }
+            for (int y = 142; y <= 158; y++) {
+                lvjb_port_headless_get_pixel(x, y, &px);
+                if ((px & 0xFF) < 0x80) { dark2++; break; }
+            }
+        }
+        CHECK(dark1 > 10);
+        CHECK(dark2 > 10);
+    }
+
+    /* --- 8) BLUR over a striped backdrop ---
+     * stripes x=140..299 (10px each, alternating white/black),
+     * blur region (150,130,100,40) r=10. LVGL's SW blur is a downsampled
+     * box blur: edges mix with the surrounding backdrop, so assert the
+     * INTERIOR average, not exact stripe colors at the boundary. */
+    d = 0;
+    for (int k = 0; k < 8; k++) {               /* stripes */
+        dl[d++]=21;
+        f=(float)(140+k*20); memcpy(dl+d,&f,4); d+=4; f=120; memcpy(dl+d,&f,4); d+=4;
+        f=10; memcpy(dl+d,&f,4); d+=4; f=60; memcpy(dl+d,&f,4); d+=4;
+        iv=0; memcpy(dl+d,&iv,4); d+=4;
+        uv=(k%2) ? 0xFF000000 : 0xFFFFFFFF; memcpy(dl+d,&uv,4); d+=4;
+        dl[d++]=0; uv=0; memcpy(dl+d,&uv,4); d+=4;
+    }
+    dl[d++]=25;
+    f=150; memcpy(dl+d,&f,4); d+=4; f=130; memcpy(dl+d,&f,4); d+=4;
+    f=100; memcpy(dl+d,&f,4); d+=4; f=40; memcpy(dl+d,&f,4); d+=4;
+    iv=10; memcpy(dl+d,&iv,4); d+=4;            /* blur radius */
+    iv=0; memcpy(dl+d,&iv,4); d+=4;
+    dl[d++]=0;                                  /* quality AUTO */
+    memset(g_task_counts, 0, sizeof g_task_counts);
+    CHECK(dl_send(94, dl, d, 9) == 0);
+    lv_refr_now(NULL);
+    CHECK(g_task_counts[LV_DRAW_TASK_TYPE_BLUR] >= 1);
+    {
+        /* interior of the blur: stripes averaged toward mid-gray */
+        uint32_t px = 0;
+        CHECK(lvjb_port_headless_get_pixel(200, 150, &px) == 0);
+        uint32_t r = (px >> 16) & 0xFF;
+        CHECK(r > 0x20 && r < 0xE0);
+        /* outside the blur region: pure stripe colors preserved.
+         * Stay >= blur_radius away from the region edge (x=250): the SW
+         * blur's downsampled kernel bleeds a few px past the nominal rect. */
+        CHECK(px_is(142, 150, 0xFFFFFFFF));     /* stripe 0 white, left of blur */
+        CHECK(px_is(282, 150, 0xFF000000));     /* stripe 7 black, 32px past edge */
+    }
+
+    /* --- 9) MASK_RECT keep_outside=0 clears outside the rect --- */
+    d = 0;
+    dl[d++]=21;                                 /* full red layer */
+    f=0; memcpy(dl+d,&f,4); d+=4; f=0; memcpy(dl+d,&f,4); d+=4;
+    f=320; memcpy(dl+d,&f,4); d+=4; f=240; memcpy(dl+d,&f,4); d+=4;
+    iv=0; memcpy(dl+d,&iv,4); d+=4;
+    uv=0xFFE05038; memcpy(dl+d,&uv,4); d+=4;
+    dl[d++]=0; uv=0; memcpy(dl+d,&uv,4); d+=4;
+    dl[d++]=26;
+    f=100; memcpy(dl+d,&f,4); d+=4; f=80; memcpy(dl+d,&f,4); d+=4;
+    f=120; memcpy(dl+d,&f,4); d+=4; f=80; memcpy(dl+d,&f,4); d+=4;
+    iv=0; memcpy(dl+d,&iv,4); d+=4;
+    dl[d++]=0;                                  /* clear outside */
+    memset(g_task_counts, 0, sizeof g_task_counts);
+    CHECK(dl_send(94, dl, d, 2) == 0);
+    lv_refr_now(NULL);
+    CHECK(g_task_counts[LV_DRAW_TASK_TYPE_MASK_RECTANGLE] >= 1);
+    CHECK(px_is(160, 120, 0xFFE05038));         /* inside mask: red kept */
+    /* outside cleared to TRANSPARENT (lv_draw_buf_clear zeroes the buffer);
+     * the screen backdrop does not shine through — assert alpha == 0 */
+    {
+        uint32_t px = 0;
+        CHECK(lvjb_port_headless_get_pixel(10, 10, &px) == 0);
+        CHECK((px >> 24) == 0);
+    }
+
+    /* --- 10) FILL_GRAD: linear gradient on a vector path (star-ish quad) --- */
+    d = 0;
+    dl[d++]=1; dl[d++]=0;                       /* PATH_BEGIN */
+    dl[d++]=2; f=230; memcpy(dl+d,&f,4); d+=4; f=130; memcpy(dl+d,&f,4); d+=4;
+    dl[d++]=3; f=310; memcpy(dl+d,&f,4); d+=4; f=130; memcpy(dl+d,&f,4); d+=4;
+    dl[d++]=3; f=310; memcpy(dl+d,&f,4); d+=4; f=200; memcpy(dl+d,&f,4); d+=4;
+    dl[d++]=3; f=230; memcpy(dl+d,&f,4); d+=4; f=200; memcpy(dl+d,&f,4); d+=4;
+    dl[d++]=6;                                  /* CLOSE */
+    dl[d++]=29;                                 /* FILL_GRAD */
+    dl[d++]=3;                                  /* linear */
+    dl[d++]=0;                                  /* spread PAD */
+    f=230; memcpy(dl+d,&f,4); d+=4; f=130; memcpy(dl+d,&f,4); d+=4;
+    f=310; memcpy(dl+d,&f,4); d+=4; f=200; memcpy(dl+d,&f,4); d+=4;
+    dl[d++]=2;
+    uv=0xFFFF0000; memcpy(dl+d,&uv,4); d+=4; dl[d++]=0;
+    uv=0xFF0000FF; memcpy(dl+d,&uv,4); d+=4; dl[d++]=255;
+    CHECK(dl_send(94, dl, d, 7) == 0);
+    lv_refr_now(NULL);
+    {
+        uint32_t px = 0;
+        CHECK(lvjb_port_headless_get_pixel(235, 135, &px) == 0);
+        CHECK(((px >> 16) & 0xFF) > 0x80);      /* top-left: red */
+        CHECK(lvjb_port_headless_get_pixel(305, 195, &px) == 0);
+        CHECK((px & 0xFF) > 0x80);              /* bottom-right: blue */
+    }
+
+    /* --- 11) malformed: stop count 0 / > MAX rejected, old list kept --- */
+    d = 0;
+    dl[d++]=21;
+    f=0; memcpy(dl+d,&f,4); d+=4; f=0; memcpy(dl+d,&f,4); d+=4;
+    f=10; memcpy(dl+d,&f,4); d+=4; f=10; memcpy(dl+d,&f,4); d+=4;
+    iv=0; memcpy(dl+d,&iv,4); d+=4;
+    uv=0xFF000000; memcpy(dl+d,&uv,4); d+=4;
+    dl[d++]=3; uv=0; memcpy(dl+d,&uv,4); d+=4;
+    f=0; memcpy(dl+d,&f,4); d+=4; f=0; memcpy(dl+d,&f,4); d+=4;
+    f=10; memcpy(dl+d,&f,4); d+=4; f=0; memcpy(dl+d,&f,4); d+=4;
+    iv=0; memcpy(dl+d,&iv,4); d+=4;
+    dl[d++]=0;                                  /* 0 stops: invalid */
+    CHECK(dl_send(94, dl, d, 1) == 0);
+    CHECK(lvjb_vector_has(94));                 /* previous list intact */
+
+    uint8_t del[32] = {0};
+    del[0]='L'; del[1]='J'; del[2]='B'; del[3]='1'; del[4]=1; del[6]=1;
+    del[16]=LVJB_OP_DELETE; del[17]=94;
+    CHECK(lvjb_apply_batch(del, 21) == 0);
+    lv_refr_now(NULL);
+    lvjb_core_deinit();
+    port->deinit();
+#endif
+}
+
 int main(int argc, char **argv)
 {
     printf("RUN ring tests\n");
@@ -1882,6 +2401,12 @@ int main(int argc, char **argv)
 
     printf("RUN partial redraw (D1c)\n");
     test_partial_redraw();
+
+    printf("RUN internal clip regions (D1d)\n");
+    test_clip_ops();
+
+    printf("RUN complete draw family (D1e)\n");
+    test_draw_family();
 
     if (argc > 1) {
         fprintf(stderr, "W4 step 18-pre: entering wire block\n"); fflush(stderr);
