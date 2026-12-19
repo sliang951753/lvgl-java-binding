@@ -1,0 +1,103 @@
+# Widget completion plan (pre-M5)
+
+Goal: expose every LVGL 9.6.1 widget that makes sense for this binding,
+in dependency order, BEFORE starting M5 (EGL). One batch = one commit
+(with its own tests + example rows), per the merge checklist in
+`design-widget-extension.md`.
+
+Rules that apply to EVERY batch:
+- Wire IDs append-only (`WidgetType` from 11, `PropId` from 35).
+- `lv_conf.h`: explicitly enable each `LV_USE_<WIDGET>` (no reliance on
+  lv_conf_internal defaults).
+- Each new widget: Java facade usage in an example + C assertions
+  (create → set props → LVGL getters) + `tools/run-examples.sh` row.
+- New LVGL enums → codegen extraction list, never hand-edit generated.
+- Events: extend EventMask/C trampoline table only where the widget
+  emits widget-specific codes (dropdown READY/CANCEL, textarea etc.).
+- T2 composites (pure Java) need NO wire/C change — facade + example only.
+
+---
+
+## W0 — close the two hollow shells (debt from M2/M4)
+
+| item | work |
+|------|------|
+| IMAGE | `IMG_SRC` prop (STR path; enable `LV_USE_FS_POSIX` + drive letter), `IMG_ANGLE`/`IMG_ZOOM`/`IMG_PIVOT` (I32/BLOB); C vtable set_prop; test loads a real PNG (lodepng builtin) |
+| LINE | `LINE_POINTS` prop (BLOB: count u16 + i16 x/y pairs, heap-owned like grid tracks, freed on replace/delete); test asserts point count + bbox |
+
+Example: extend `StyleLayoutExample` or new `ImageLineExample`. Commit W0.
+
+## W1 — form basics (T1, highest user value)
+
+dropdown (worked example in extension doc), textarea, keyboard,
+roller, spinbox, buttonmatrix.
+
+- Props: OPTIONS (STR "\n"-joined), SELECTED, ONE_LINE, DIR (dropdown);
+  TEXT/ONE_LINE/PASSWORD/ACCEPTED (textarea); TEXTAREA attach (keyboard
+  binds via node-id prop), MODE (roller), VALUE/MIN/MAX/DIGIT_FORMAT
+  (spinbox), MAP (STR) + CTRL blob (buttonmatrix).
+- Events: dropdown READY/CANCEL, textarea READY, keyboard READY/CANCEL,
+  buttonmatrix VALUE_CHANGED (button index payload).
+- lv_conf: LV_USE_DROPDOWN/TEXTAREA/KEYBOARD/ROLLER/SPINBOX/BUTTONMATRIX.
+- Example: `FormExample` (dropdown + textarea + keyboard + roller +
+  spinbox + buttonmatrix on one screen, real event round-trip). Commit W1.
+
+## W2 — containers & navigation (T1)
+
+tabview, tileview, list, menu, win, msgbox, calendar (+ header arrow/
+dropdown variants as creation flags).
+
+- Props: tabview TAB_POS/ACTIVE_TAB; tileview TILE blob; list TEXT/BUTTON
+  items via item-index props; menu page/column descriptors (BLOB);
+  win TITLE; msgbox TITLE/BODY/BUTTONS (STR); calendar TODAY/SHOWN date
+  blobs + header mode.
+- Example: `NavigationExample` (tabview with list + calendar pages,
+  msgbox opened by button click). Commit W2.
+
+## W3 — data display (T1)
+
+chart, table, scale, span, arclabel, led, spinner.
+
+- chart: TYPE/POINT_COUNT/RANGE props + SERIES blob (values i16 array,
+  heap-owned); table: ROW/COL counts + CELL blob (row,col,text);
+  scale: RANGE/SECTION blobs; span: SPAN_TEXT + per-span style via
+  FONT prop (ties into M4d); arclabel: TEXT + angle props; led: COLOR/
+  BRIGHTNESS; spinner: SPEED/TIME.
+- Example: `DataDisplayExample` (chart with 2 series + table + scale +
+  span rich text). Commit W3.
+
+## W4 — media & code widgets (T1, external libs)
+
+| widget | dependency | strategy |
+|--------|-----------|----------|
+| animimage | none (image src array) | straightforward |
+| imagebutton | none | straightforward |
+| qrcode | internal qrcodegen (no ext dep) | enable LV_USE_QRCODE |
+| barcode | internal code128 (no ext dep) | enable LV_USE_BARCODE |
+| gif | internal giflib wrapper | enable LV_USE_GIF |
+| lottie | ThorVG already on | enable LV_USE_LOTTIE, src path |
+| canvas | none, but Java-side pixel upload needs a PIXELS blob prop + draw-buffer story | do LAST in W4; may descope to T3-vector note |
+
+- Example: `MediaExample` (animimage frames + qrcode + barcode + gif).
+  Commit W4.
+
+## W5 — explicitly OUT of scope (documented, not silently skipped)
+
+- ffmpeg / gstreamer: heavyweight platform codecs; revisit with M5+
+  real-device story (VJDBasic video experience applies there).
+- 3dtexture: needs GL/GLES context — belongs to M5 EGL work, add then.
+- ime: Pinyin IME, niche; add on demand (T1 recipe is ready).
+- objx_templ / property: LVGL internals, not widgets.
+
+Update design.md §8 milestone list + README table per batch.
+
+---
+
+## Order & rationale
+
+W0 (debt) → W1 (forms: most apps need input first) → W2 (navigation) →
+W3 (display) → W4 (media, heaviest deps last). After W4: re-run full
+regression (Java + ctest + examples + SDL smoke both tracks), then M5.
+
+Estimated: W0 small; W1/W2/W3 medium each; W4 medium + dependency
+fiddling. Every batch ends green before the next starts.
