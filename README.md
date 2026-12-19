@@ -85,6 +85,7 @@ Every feature ships a runnable example in `io.lvjb.examples`:
 | Navigation: tabview/tileview/msgbox/calendar + T2 list/window/menu (W2) | `NavigationExample` | yes |
 | Data display: chart/table/scale/span/arclabel/led/spinner (W3) | `DataDisplayExample` | yes |
 | Media & code: animimage/imagebutton/qrcode/barcode/gif/lottie + jar assets 'J:' fs (W4) | `MediaExample` | yes |
+| Comprehensive showcase: 4 tabs, 35+ widgets, jar assets, vector overlay, events, layout | `ShowcaseExample` | yes |
 | SDL port smoke + real input (M4) | `SdlSmokeExample` | yes (`build/cm-sdl`) |
 
 Run all: `tools/run-examples.sh` (requires `tools/run-java-tests.sh` first;
