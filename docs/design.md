@@ -156,11 +156,17 @@ REORDER (7 B) : op u8=5 | id u32 | index u16
 ## 8. Milestones
 
 - **M0 (done):** repo + skeleton + design doc.
-- **M1:** codegen extracts enums/constants from pinned LVGL → generated Java compiles.
+- **M1 (done):** codegen extracts enums/constants from pinned LVGL v9.6.1 → generated Java compiles.
 - **M2:** C port SDL + core applier renders a static widget tree from one hardcoded batch.
 - **M3:** Java StateStore + diff batches + JNI bridge; counter/button demo end-to-end.
 - **M4:** events back-channel, styles, layout (flex/grid descriptors).
 - **M5:** aarch64 EGL port + real-device validation.
+
+## 8.1 Extension design
+
+Adding new widgets: see `docs/design-widget-extension.md` (3 tiers:
+wrap existing LVGL widget / pure-Java composite / custom-drawn; append-only
+wire IDs; per-type C vtable; facades stay state-only).
 
 ## 9. Known risks / open questions
 
