@@ -179,5 +179,10 @@ W0 (debt) → W1 (forms: most apps need input first) → W2 (navigation) →
 W3 (display) → W4 (media, heaviest deps last). After W4: re-run full
 regression (Java + ctest + examples + SDL smoke both tracks), then M5.
 
+**Post-W4 full regression (done)**: Java 84/84, codegen 25/288, ctest 2/2,
+examples 14/14, jdeps java.base only, SDL smoke BOTH tracks green
+(offscreen render + Xvfb real input: 3 clicks, slider 20→75).
+W0-W4 COMPLETE — next milestone: M5 (EGL).
+
 Estimated: W0 small; W1/W2/W3 medium each; W4 medium + dependency
 fiddling. Every batch ends green before the next starts.
