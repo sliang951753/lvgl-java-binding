@@ -65,6 +65,9 @@ bool lvjb_ring_push(lvjb_event_ring *r, const lvjb_event_rec *rec, bool coalesci
 
 uint32_t lvjb_ring_pop(lvjb_event_ring *r, uint8_t *dst, uint32_t max)
 {
+    /* max == 0 cannot carry any record: return WITHOUT exchanging the
+     * sticky flags, or an overflow signal would be silently swallowed. */
+    if (max == 0) return 0;
     uint32_t t = atomic_load_explicit(&r->tail, memory_order_relaxed);
     uint32_t h = atomic_load_explicit(&r->head, memory_order_acquire);
     uint32_t n = h - t;

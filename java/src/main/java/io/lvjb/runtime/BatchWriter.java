@@ -36,6 +36,22 @@ public final class BatchWriter {
         buf.position(HEADER_SIZE); // header patched in finish()
     }
 
+    /**
+     * Reuse the (possibly grown) direct buffer for the next batch —
+     * state-thread only, single writer. Keeps steady-state frames
+     * allocation-free. Capacity shrinks back toward 64K after an
+     * oversized batch (asset/font blobs) so small diffs still report a
+     * small remaining(); ensure() re-grows on demand.
+     */
+    public void reset() {
+        buf.clear();
+        if (buf.capacity() > 64 * 1024) {
+            buf = ByteBuffer.allocateDirect(64 * 1024).order(ByteOrder.LITTLE_ENDIAN);
+        }
+        buf.position(HEADER_SIZE);
+        opCount = 0;
+    }
+
     /** Grow the direct buffer when a large blob (e.g. jar asset bytes)
      * would overflow. Position/opCount survive; capacity doubles. */
     private void ensure(int extra) {

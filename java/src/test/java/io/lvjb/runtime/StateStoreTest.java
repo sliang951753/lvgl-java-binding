@@ -148,9 +148,49 @@ class StateStoreTest {
         StateStore s = new StateStore();
         Node n = s.create(WidgetType.OBJ, null);
         ByteBuffer b1 = s.collectDiff();
+        assertEquals(1, b1.getInt(8));   // read BEFORE reuse: buffer is shared
         n.set(PropId.X, 5);
         ByteBuffer b2 = s.collectDiff();
-        assertEquals(1, b1.getInt(8));
         assertEquals(2, b2.getInt(8));
+    }
+
+    @Test
+    void writerReuseKeepsBatchesIndependent() {
+        // collectDiff() now reuses one grow-only BatchWriter; consecutive
+        // batches must not leak stale bytes or op counts into each other.
+        StateStore s = new StateStore();
+        Node n = s.create(WidgetType.LABEL, null);
+        n.set(PropId.TEXT, "first batch with some text");
+        s.collectDiff();
+        n.set(PropId.X, 7);
+        ByteBuffer second = s.collectDiff();
+        // second batch: exactly one UPDATE(X) op, correct header + length
+        assertEquals(1, second.getShort(6));
+        assertEquals(2, second.getInt(8));            // seq still monotonic
+        assertArrayEquals(expectedUpdateX7(), RuntimePump.wireBytes(second));
+        // grow path: big blob forces the shared buffer to grow, then a
+        // small batch after it must still be byte-exact (reset clears pos)
+        n.set(PropId.DISPLAY_LIST, new byte[70 * 1024]);
+        ByteBuffer big = s.collectDiff();
+        assertTrue(big.remaining() > 70 * 1024);
+        assertEquals(1, big.getShort(6));
+        n.set(PropId.X, 9);
+        ByteBuffer after = s.collectDiff();
+        assertEquals(1, after.getShort(6));
+        assertEquals(4, after.getInt(8));
+        byte[] tail = RuntimePump.wireBytes(after);
+        // header(16) + UPDATE(1+4+2) + prop(2+1+4) = 30 bytes, X=9
+        assertEquals(30, tail.length);
+        assertEquals(9, tail[26] | tail[27] << 8 | tail[28] << 16 | tail[29] << 24);
+    }
+
+    /** Hand-built expected wire for UPDATE(X=7) on node id 1, seq 2. */
+    private static byte[] expectedUpdateX7() {
+        ByteBuffer e = ByteBuffer.allocate(30).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        e.putInt(BatchWriter.MAGIC).putShort((short) 1).putShort((short) 1)
+         .putInt(2).putInt(0);
+        e.put((byte) 2).putInt(1).putShort((short) 1);
+        e.putShort((short) PropId.X).put((byte) 1).putInt(7);
+        return e.array();
     }
 }

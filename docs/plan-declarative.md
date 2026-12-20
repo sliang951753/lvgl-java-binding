@@ -97,12 +97,14 @@ our architecture for free (C owns layout; Java never re-lays-out).
 ### 2.3 TRANSFORM survives DISPLAY_LIST update (bug fix, no wire change)
 **IMPLEMENTED (D0).** The transform moved OUT of the compiled list into
 the node slot (`node_dl.node_transform`), so recompiles can never free
-it. `set_display_list` seeds a fresh list from the slot when the blob
-has no in-DL TRANSFORM (`transform_from_node` flag distinguishes slot
-truth from DL writes — without it, scope-mode op 9 double-applied the
-node translate). Legacy in-DL TRANSFORM still overrides (last-writer-
-wins). C regression: PROP_TRANSFORM → DL → still transformed → second
-recompile → STILL transformed (test_d0_scope_transform §3).
+it. Replay receives `slot->has_node_transform` / `&slot->node_transform`
+directly (review P1: the earlier mirror-into-list + `transform_from_node`
+flag dropped the node transform in two set orders — DL-then-transform,
+and transform-then-DL-containing-op-9; direct pass-through is
+order-independent and cannot double-apply). Legacy no-scope in-DL
+TRANSFORM still overrides (last-writer-wins, wire v1). C regressions:
+recompile persistence (§3) + BOTH set orders with scope lists (§5) in
+test_d0_scope_transform.
 
 ### 2.4 DL text fonts via FontRegistry (TEXT/TEXT_EXT font byte extension)
 - Keep u8 font field; reserve high bit: `0x80 | slot` = font-manager

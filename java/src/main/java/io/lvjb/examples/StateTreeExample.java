@@ -3,6 +3,7 @@ package io.lvjb.examples;
 import io.lvjb.runtime.Color;
 import io.lvjb.runtime.Node;
 import io.lvjb.runtime.PropId;
+import io.lvjb.runtime.RuntimePump;
 import io.lvjb.runtime.StateStore;
 import io.lvjb.runtime.WidgetType;
 
@@ -29,8 +30,11 @@ public final class StateTreeExample {
         Node slider = store.create(WidgetType.SLIDER, screenRoot);
         slider.set(PropId.MIN_VALUE, 0).set(PropId.MAX_VALUE, 100).set(PropId.VALUE, 30);
 
-        ByteBuffer initial = store.collectDiff();
-        System.out.println("initial batch: " + initial.remaining() + " bytes, seq=" + initial.getInt(8));
+        ByteBuffer initialBuf = store.collectDiff();
+        // collectDiff() reuses its buffer — snapshot the bytes for later
+        // comparison instead of holding the (now-shared) buffer.
+        byte[] initial = RuntimePump.wireBytes(initialBuf);
+        System.out.println("initial batch: " + initial.length + " bytes, seq=" + initialBuf.getInt(8));
 
         // equal value -> no diff (echo-suppression aid)
         slider.set(PropId.VALUE, 30);
@@ -41,7 +45,7 @@ public final class StateTreeExample {
         title.set(PropId.TEXT, "updated");
         ByteBuffer diff = store.collectDiff();
         System.out.println("incremental diff: " + diff.remaining() + " bytes, seq=" + diff.getInt(8));
-        if (diff.remaining() >= initial.remaining()) {
+        if (diff.remaining() >= initial.length) {
             throw new AssertionError("diff should be smaller than full create batch");
         }
 

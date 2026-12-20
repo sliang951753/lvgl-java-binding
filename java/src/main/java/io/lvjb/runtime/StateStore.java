@@ -20,6 +20,8 @@ public final class StateStore {
     private int seq;
     /** H1: optional listener cleanup hook (set by RuntimePump). */
     private EventDispatcher dispatcher;
+    /** Reused grow-only encoder buffer (state thread only). */
+    private final BatchWriter writer = new BatchWriter(64 * 1024);
 
     /** Wire the dispatcher so delete() also drops the node's listeners. */
     public void setDispatcher(EventDispatcher d) { this.dispatcher = d; }
@@ -70,10 +72,13 @@ public final class StateStore {
     /**
      * Collect dirty state into a batch; null when nothing changed.
      * Clears dirty flags (the batch is now the pending truth).
+     * The returned buffer is REUSED: valid only until the next
+     * collectDiff() call — submit or copy it before collecting again.
      */
     public ByteBuffer collectDiff() {
         if (!hasPendingChanges()) return null;
-        BatchWriter w = new BatchWriter(64 * 1024);
+        BatchWriter w = writer;
+        w.reset();
 
         // 1) creates in id order (creation order guarantees parent-first)
         for (Node n : nodes.values()) {

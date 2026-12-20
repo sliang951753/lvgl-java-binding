@@ -90,6 +90,15 @@ static void test_ring_overflow_noncoalescible(void)
     CHECK(one[0] == LVJB_REC_OVERFLOW);
     CHECK(atomic_load(&r2.head) == atomic_load(&r2.tail)); /* tail must NOT move */
     CHECK(lvjb_ring_pop(&r2, one, 1) == 0);      /* clean empty pop */
+
+    /* regression: max == 0 must NOT swallow the sticky overflow flag
+     * (the old code exchanged it before the max check) */
+    lvjb_event_ring r3; lvjb_ring_init(&r3);
+    atomic_store(&r3.overflow_sticky, true);
+    CHECK(lvjb_ring_pop(&r3, one, 0) == 0);
+    CHECK(atomic_load(&r3.overflow_sticky));    /* flag must survive */
+    CHECK(lvjb_ring_pop(&r3, one, 1) == 1);
+    CHECK(one[0] == LVJB_REC_OVERFLOW);
 }
 
 static void test_ring_coalesce_drop_newest(void)
@@ -157,6 +166,52 @@ static void test_bridge_threading(void)
     CHECK(!lvjb_bridge_running());
     /* submit after stop must fail cleanly */
     CHECK(lvjb_bridge_submit_batch(b, sizeof b) == -1);
+}
+
+/* P0 regression: consumer used to advance tail inside the mutex but read
+ * g_queue slots AFTER unlock — a wrap-around producer could overwrite the
+ * in-flight slot (leak + double free). Deterministic repro: stop the bridge
+ * first so batches accumulate, restart, and have the render thread drain a
+ * FULL 16-batch span while we immediately refill the freed slots. */
+static void test_bridge_queue_wraparound(void)
+{
+    CHECK(lvjb_bridge_start(320, 240, "wrap-test") == 0);
+    lvjb_bridge_stop();   /* thread joined; queue idle */
+
+    /* helper batch: UPDATE X on node 900+k (unknown node -> harmless no-op
+     * apply, but exercises the full submit/drain/free path) */
+    uint8_t q[31];
+    memset(q, 0, sizeof q);
+    q[0]='L'; q[1]='J'; q[2]='B'; q[3]='1'; q[4]=1; q[6]=1;
+    q[16]=LVJB_OP_UPDATE; q[21]=1;
+    q[23]=LVJB_PROP_X; q[25]=LVJB_VT_I32;
+
+    CHECK(lvjb_bridge_start(320, 240, "wrap-test") == 0);
+    /* Hammer 400 batches through the 16-slot ring: the producer refills
+     * slots the instant the consumer's drain span frees them, forcing
+     * dozens of wraparounds while a span is still being applied. With the
+     * old unlock-then-read code this races into slot overwrite (leak +
+     * double free); with the lock-internal detach it is safe under ANY
+     * interleaving. */
+    int submitted = 0, refused = 0;
+    for (int k = 0; k < 400; k++) {
+        uint16_t node = (uint16_t)(900 + (k % 64));
+        q[17] = (uint8_t)node; q[18] = (uint8_t)(node >> 8);
+        int32_t x = k;
+        memcpy(q + 26, &x, 4);
+        int rc = lvjb_bridge_submit_batch(q, sizeof q);
+        if (rc == 0) submitted++;
+        else {
+            if (++refused >= 4000) break;       /* livelock guard */
+            sleep_ms(1); k--;                   /* queue full: retry */
+        }
+    }
+    /* drain */
+    for (int i = 0; i < 400 && lvjb_bridge_batches_applied() < (uint32_t)submitted; i++)
+        sleep_ms(5);
+    CHECK(lvjb_bridge_batches_applied() == (uint32_t)submitted);
+    lvjb_bridge_stop();
+    CHECK(submitted == 400);
 }
 
 /* --- M4a: real LVGL events -> trampoline -> ring ---------------------------- */
@@ -3656,10 +3711,78 @@ static void test_d0_scope_transform(void)
     lv_refr_now(NULL);
     CHECK(px_is(70, 50, 0xFF30B060));
 
+    /* 5) P1 regression: PROP_TRANSFORM must apply in BOTH set orders with
+     * scope lists that contain in-DL op 9 (the old mirror+flag seeding
+     * silently dropped the node transform in these two sequences). */
+    uint8_t tu[64];
+    /* fresh node 241: scope list FIRST, node transform SECOND */
+    memset(b, 0, sizeof b);
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=2;
+    b[16]=LVJB_OP_CREATE; b[17]=241; b[25]=LVJB_WIDGET_VECTOR;
+    b[31]=LVJB_OP_UPDATE; b[32]=241; b[36]=2;
+    o = 38;
+    b[o++]=LVJB_PROP_X; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=10; o+=3;
+    b[o++]=LVJB_PROP_Y; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=10; o+=3;
+    CHECK(lvjb_apply_batch(b, o) == 0);
+    lv_obj_update_layout(lv_screen_active());
+    d = 0;
+    d = dl_rect_cmd(dl, d, 0, 0, 200, 120, 0, 0xFF203040);
+    dl[d++] = 42;
+    d = dl_affine(dl, d, 9, t40);
+    d = dl_vrect(dl, d, 0, 0, 30, 30, 0xFF30B060);
+    dl[d++] = 43;
+    CHECK(dl_send(241, dl, d, 8) == 0);
+    memset(tu, 0, 32);
+    tu[0]='L'; tu[1]='J'; tu[2]='B'; tu[3]='1'; tu[4]=1; tu[6]=1;
+    tu[16]=LVJB_OP_UPDATE; tu[17]=241; tu[21]=1;
+    tu[23]=LVJB_PROP_TRANSFORM; tu[25]=LVJB_VT_BLOB; tu[26]=24;
+    memcpy(tu+30, t5, 24);                       /* node +5,+7 */
+    CHECK(lvjb_apply_batch(tu, 54) == 0);
+    lv_refr_now(NULL);
+    /* rect local(0,0,30,30) -> node(10,10)+prop(5,7)+scope(40,20)=(55,37) */
+    CHECK(px_is(60, 45, 0xFF30B060));
+    CHECK(px_is(52, 33, 0xFF203040));            /* pre-shift corner: bg */
+
+    /* fresh node 242: node transform FIRST, scope list (with op 9) SECOND */
+    memset(b, 0, sizeof b);
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=2;
+    b[16]=LVJB_OP_CREATE; b[17]=242; b[25]=LVJB_WIDGET_VECTOR;
+    b[31]=LVJB_OP_UPDATE; b[32]=242; b[36]=2;
+    o = 38;
+    b[o++]=LVJB_PROP_X; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=10; o+=3;
+    b[o++]=LVJB_PROP_Y; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=10; o+=3;
+    CHECK(lvjb_apply_batch(b, o) == 0);
+    lv_obj_update_layout(lv_screen_active());
+    tu[17]=242;
+    CHECK(lvjb_apply_batch(tu, 54) == 0);        /* node +5,+7 FIRST */
+    d = 0;
+    d = dl_rect_cmd(dl, d, 0, 0, 200, 120, 0, 0xFF203040);
+    dl[d++] = 42;
+    d = dl_affine(dl, d, 9, t40);
+    d = dl_vrect(dl, d, 0, 0, 30, 30, 0xFF30B060);
+    dl[d++] = 43;
+    CHECK(dl_send(242, dl, d, 8) == 0);          /* scope list SECOND */
+    lv_refr_now(NULL);
+    CHECK(px_is(60, 45, 0xFF30B060));
+    CHECK(px_is(52, 33, 0xFF203040));
+    /* recompile node 242 with different content: transform must persist */
+    d = 0;
+    d = dl_rect_cmd(dl, d, 0, 0, 200, 120, 0, 0xFF203040);
+    dl[d++] = 42;
+    d = dl_affine(dl, d, 9, t40);
+    d = dl_vrect(dl, d, 0, 0, 40, 30, 0xFF30B060);   /* wider */
+    dl[d++] = 43;
+    CHECK(dl_send(242, dl, d, 8) == 0);
+    lv_refr_now(NULL);
+    CHECK(px_is(90, 45, 0xFF30B060));            /* x=10+5+40+35 inside */
+    CHECK(px_is(52, 33, 0xFF203040));
+
     uint8_t del[32] = {0};
     del[0]='L'; del[1]='J'; del[2]='B'; del[3]='1'; del[4]=1; del[6]=1;
     del[16]=LVJB_OP_DELETE; del[17]=240;
     CHECK(lvjb_apply_batch(del, 21) == 0);
+    del[17]=241; CHECK(lvjb_apply_batch(del, 21) == 0);
+    del[17]=242; CHECK(lvjb_apply_batch(del, 21) == 0);
     lvjb_core_deinit();
     port->deinit();
 #endif
@@ -3771,6 +3894,9 @@ int main(int argc, char **argv)
 
     printf("RUN bridge threading\n");
     test_bridge_threading();
+
+    printf("RUN bridge queue wraparound (P0 regression)\n");
+    test_bridge_queue_wraparound();
 
     printf("RUN event trampoline (M4a)\n");
     test_event_trampoline();

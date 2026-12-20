@@ -57,6 +57,7 @@ typedef struct {
 
 typedef struct {
     uint32_t hash;        /* content hash of raw bytes (FNV-1a) */
+    uint32_t raw_len;     /* byte length: hash+length pair guards collisions */
     dl_cmd *cmds;
     uint16_t cmd_count;
     bool has_transform;   /* GLOBAL transform (legacy op-9 semantics) */
@@ -66,13 +67,9 @@ typedef struct {
      * of the single global. Node-level PROP_TRANSFORM becomes the initial
      * scope matrix (bottom of stack). */
     bool has_scope;
-    /* D0: transform seeded from the node's PROP_TRANSFORM slot (vs an
-     * in-DL op-9 write, which in scope mode belongs to the scope stack). */
-    bool transform_from_node;
 } compiled_dl;
 
 #define DL_CACHE_CAP 32
-static compiled_dl *g_cache[DL_CACHE_CAP];   /* keyed by java node id slot */
 
 /* per-node attachment: node id -> compiled dl (linear, tiny).
  * node_transform is the PROP_TRANSFORM truth, kept OUTSIDE the compiled
@@ -226,6 +223,7 @@ static compiled_dl *compile(const uint8_t *bytes, uint32_t len)
     dl->cmds = calloc(n, sizeof(dl_cmd));
     if (!dl->cmds) { free(dl); return NULL; }
     dl->hash = fnv1a(bytes, len);
+    dl->raw_len = len;
     lv_matrix_identity(&dl->transform);
 
     lv_vector_path_t *path = NULL;
@@ -589,18 +587,14 @@ void lvjb_vector_set_display_list(uint32_t node_id, const uint8_t *bytes, uint32
     node_dl *slot = node_slot(node_id, true);
     if (!slot) { fprintf(stderr, "lvjb: vector cache full\n"); return; }
     uint32_t hash = fnv1a(bytes, len);
-    if (slot->dl && slot->dl->hash == hash) return;   /* unchanged: skip */
+    if (slot->dl && slot->dl->hash == hash && slot->dl->raw_len == len)
+        return;   /* unchanged: skip (hash+length pair guards collisions) */
     compiled_dl *dl = compile(bytes, len);
     if (!dl) { fprintf(stderr, "lvjb: node %u: bad display list\n", node_id); return; }
-    /* D0 bug fix: PROP_TRANSFORM lives in the slot, NOT the compiled list
-     * (the old code freed it on every recompile). Seed the fresh list from
-     * the slot; legacy (no-scope) in-DL TRANSFORM still overrides — last
-     * writer wins. Scope-mode op 9 writes only the scope stack. */
-    if (slot->has_node_transform && !dl->has_transform) {
-        dl->transform = slot->node_transform;
-        dl->has_transform = true;
-        dl->transform_from_node = true;
-    }
+    /* PROP_TRANSFORM truth lives ONLY in the slot and is passed straight
+     * to replay (no mirroring into the compiled list): order-independent,
+     * recompiles can never drop or misclassify it. Legacy (no-scope) in-DL
+     * op 9 still overrides — last writer wins (wire v1 semantics). */
     compiled_free(slot->dl);
     slot->dl = dl;
     lv_obj_t *obj = lvjb_registry_get(node_id);
@@ -623,8 +617,6 @@ void lvjb_vector_set_transform(uint32_t node_id, const uint8_t *bytes, uint32_t 
         if (!slot->dl) return;
         lv_matrix_identity(&slot->dl->transform);
     }
-    slot->dl->transform = slot->node_transform;
-    slot->dl->has_transform = true;
     lv_obj_t *obj = lvjb_registry_get(node_id);
     if (obj) lv_obj_invalidate(obj);
 }
@@ -685,7 +677,8 @@ static void native_draw(const dl_cmd *cmd, lv_layer_t *layer, lv_obj_t *obj,
                         int32_t ox, int32_t oy);
 static void replay_cmds(const compiled_dl *dl, uint16_t start, uint16_t end,
                         lv_obj_t *obj, lv_layer_t *layer,
-                        int32_t ox, int32_t oy, int depth);
+                        int32_t ox, int32_t oy, int depth,
+                        bool has_node_transform, const lv_matrix_t *node_transform);
 
 /* index just past the CLIP_END matching the CLIP_BEGIN at `begin` */
 static uint16_t clip_match(const compiled_dl *dl, uint16_t begin, uint16_t n)
@@ -703,7 +696,8 @@ static uint16_t clip_match(const compiled_dl *dl, uint16_t begin, uint16_t n)
 
 static void clip_region(const compiled_dl *dl, uint16_t begin, uint16_t after,
                         lv_obj_t *obj, lv_layer_t *layer,
-                        int32_t ox, int32_t oy, int depth)
+                        int32_t ox, int32_t oy, int depth,
+                        bool has_node_transform, const lv_matrix_t *node_transform)
 {
     const dl_cmd *cmd = &dl->cmds[begin];
     lv_area_t a = { ox + (int32_t)cmd->f[0], oy + (int32_t)cmd->f[1],
@@ -733,7 +727,8 @@ static void clip_region(const compiled_dl *dl, uint16_t begin, uint16_t after,
          * Empty intersection -> skip the whole region (nothing visible). */
         lvjb_clip_scope scope;
         if (!lvjb_clip_begin(&scope, layer, &a)) return;
-        replay_cmds(dl, begin + 1, after - 1, obj, layer, ox, oy, depth + 1);
+        replay_cmds(dl, begin + 1, after - 1, obj, layer, ox, oy, depth + 1,
+                    has_node_transform, node_transform);
         lvjb_clip_restore(&scope);
         return;
     }
@@ -742,7 +737,8 @@ static void clip_region(const compiled_dl *dl, uint16_t begin, uint16_t after,
     if (!sub) return;   /* OOM: skip region, LVGL frees nothing (not attached) */
 
     /* enclosed ops render into the sub-layer (buffer == clip rect) */
-    replay_cmds(dl, begin + 1, after - 1, obj, sub, ox, oy, depth + 1);
+    replay_cmds(dl, begin + 1, after - 1, obj, sub, ox, oy, depth + 1,
+                has_node_transform, node_transform);
 
     if (cmd->i[0] > 0) {
         /* rounded corners: mask the sub-layer buffer (bar-widget pattern) */
@@ -767,7 +763,8 @@ static void clip_region(const compiled_dl *dl, uint16_t begin, uint16_t after,
  * ordering is preserved); native ops dispatch immediately. */
 static void replay_cmds(const compiled_dl *dl, uint16_t start, uint16_t end,
                         lv_obj_t *obj, lv_layer_t *layer,
-                        int32_t ox, int32_t oy, int depth)
+                        int32_t ox, int32_t oy, int depth,
+                        bool has_node_transform, const lv_matrix_t *node_transform)
 {
     lv_draw_vector_dsc_t *dsc = lv_draw_vector_dsc_create(layer);
     if (!dsc) return;
@@ -784,10 +781,10 @@ static void replay_cmds(const compiled_dl *dl, uint16_t start, uint16_t end,
      * ctx, so an early flush+delete leaves the task dangling (UAF). */
     lv_matrix_t node_pre;                    /* scope-mode node transform */
     lv_matrix_identity(&node_pre);
-    /* PROP_TRANSFORM truth is seeded by set_display_list. In-DL op 9 in
-     * scope mode writes the SCOPE stack only — it must not double as
-     * the node transform here (would apply the translate twice). */
-    if (dl->has_scope && dl->transform_from_node) node_pre = dl->transform;
+    /* PROP_TRANSFORM truth comes straight from the node slot (never
+     * mirrored into the compiled list) — independent of set order.
+     * In-DL op 9 in scope mode writes the SCOPE stack only. */
+    if (dl->has_scope && has_node_transform) node_pre = *node_transform;
     lv_matrix_t applied;                     /* matrix of the live dsc */
     if (dl->has_scope) {
         applied = base;
@@ -795,6 +792,10 @@ static void replay_cmds(const compiled_dl *dl, uint16_t start, uint16_t end,
     } else if (dl->has_transform) {
         applied = base;
         lv_matrix_multiply(&applied, &dl->transform);
+    } else if (has_node_transform) {
+        /* legacy list without in-DL op 9: node transform applies */
+        applied = base;
+        lv_matrix_multiply(&applied, node_transform);
     } else {
         applied = base;
     }
@@ -1009,7 +1010,8 @@ static void replay_cmds(const compiled_dl *dl, uint16_t start, uint16_t end,
                 lv_draw_vector(dsc);
                 uint16_t after = clip_match(dl, i, end);
                 if (depth < DL_CLIP_MAX_DEPTH)
-                    clip_region(dl, i, after, obj, layer, ox, oy, depth);
+                    clip_region(dl, i, after, obj, layer, ox, oy, depth,
+                                has_node_transform, node_transform);
                 i = after - 1;   /* loop increments past CLIP_END */
                 break;
             }
@@ -1383,7 +1385,8 @@ void lvjb_vector_draw_into(lv_obj_t *obj, lv_layer_t *layer,
     /* NOTE: no base.obj assignment on vector dscs — public API only.
      * Consequence: vector tasks don't emit DRAW_TASK_ADDED to this obj
      * (LVGL gates the event on base.obj). Rendering is unaffected. */
-    replay_cmds(dl, 0, dl->cmd_count, obj, layer, ox, oy, 0);
+    replay_cmds(dl, 0, dl->cmd_count, obj, layer, ox, oy, 0,
+                slot->has_node_transform, &slot->node_transform);
 }
 
 #else /* !LV_USE_VECTOR_GRAPHIC */

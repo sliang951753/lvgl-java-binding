@@ -95,16 +95,24 @@ static void *render_main(void *arg)
     if (!prev_tick) lv_tick_set_cb(monotonic_ms);
 
     while (!atomic_load(&g_stop_req)) {
-        /* 1) detach the pending span under the mutex, apply outside it */
+        /* 1) detach the pending span under the mutex: COPY the (data,len)
+         * pairs to a stack-local array and clear the slots BEFORE unlocking.
+         * Advancing tail inside the lock frees the slots for the producer —
+         * reading them after unlock raced a wrap-around producer into
+         * UAF/double-free when 16+ batches queued up. */
+        batch_slot local[BATCH_QUEUE_CAP];
+        uint32_t n = 0;
         pthread_mutex_lock(&g_q_mutex);
-        uint32_t from = g_q_tail, to = g_q_head;
-        g_q_tail = g_q_head;
-        pthread_mutex_unlock(&g_q_mutex);
-        for (uint32_t i = from; i != to; i++) {
-            batch_slot *s = &g_queue[i % BATCH_QUEUE_CAP];
-            lvjb_apply_batch(s->data, s->len);
-            free(s->data);
+        while (g_q_tail != g_q_head) {
+            batch_slot *s = &g_queue[g_q_tail % BATCH_QUEUE_CAP];
+            local[n++] = *s;
             s->data = NULL; s->len = 0;
+            g_q_tail++;
+        }
+        pthread_mutex_unlock(&g_q_mutex);
+        for (uint32_t i = 0; i < n; i++) {
+            lvjb_apply_batch(local[i].data, local[i].len);
+            free(local[i].data);
             atomic_fetch_add(&g_applied, 1);
         }
         /* 2) service LVGL (timers, refresh, input) */

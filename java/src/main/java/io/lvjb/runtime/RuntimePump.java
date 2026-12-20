@@ -8,17 +8,14 @@ import java.nio.ByteOrder;
  * (which mutate state) -> collect diff -> submit batch. One iteration per
  * tick; app owns the loop cadence (java.base only, no executors imposed).
  *
- * Buffer contract with JNI (H1): applyBatch(buffer, length) takes an
- * explicit byte count, so ONE grow-only direct buffer is reused for all
- * submissions — no per-frame allocation, one copy from the writer.
+ * Buffer contract with JNI: applyBatch(buffer, length) reads `length`
+ * bytes from the buffer's position, and StateStore reuses one grow-only
+ * writer — steady-state frames are allocation-free AND copy-free.
  */
 public final class RuntimePump {
     private final StateStore store;
     private final EventDispatcher dispatcher;
     private final ByteBuffer eventBuf;
-    /** H1: reusable submission buffer (state thread only, grow-only). */
-    private static ByteBuffer submitBuf = ByteBuffer.allocateDirect(64 * 1024)
-            .order(ByteOrder.LITTLE_ENDIAN);
 
     public RuntimePump(StateStore store, EventDispatcher dispatcher, int eventBufRecords) {
         this.store = store;
@@ -46,17 +43,11 @@ public final class RuntimePump {
         return true;
     }
 
-    /** Copy into the reusable buffer + submit (also used by examples/tests). */
+    /** Submit the batch directly — JNI reads from the buffer's position,
+     *  so no staging copy is needed (also used by examples/tests). */
     public static void submit(ByteBuffer batch) {
         int len = batch.remaining();
-        if (submitBuf.capacity() < len) {
-            int cap = submitBuf.capacity();
-            while (cap < len) cap *= 2;
-            submitBuf = ByteBuffer.allocateDirect(cap).order(ByteOrder.LITTLE_ENDIAN);
-        }
-        submitBuf.clear();
-        submitBuf.put(batch);
-        int rc = NativeBridge.applyBatch(submitBuf, len);
+        int rc = NativeBridge.applyBatch(batch, len);
         if (rc != 0) throw new IllegalStateException("applyBatch failed: " + rc);
     }
 

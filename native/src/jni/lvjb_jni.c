@@ -18,9 +18,17 @@ Java_io_lvjb_runtime_NativeBridge_applyBatch(JNIEnv *env, jclass cls, jobject bu
     uint8_t *base = (*env)->GetDirectBufferAddress(env, buf);
     jlong cap = (*env)->GetDirectBufferCapacity(env, buf);
     if (!base || cap < len) return -1;
-    /* H1: explicit length — Java reuses ONE grow-only direct buffer and
-     * passes the batch size; no per-frame exact-capacity slice alloc. */
-    return lvjb_bridge_submit_batch(base, (uint32_t)len) == 0 ? 0 : -1;
+    /* Honor the buffer's position: Java reuses ONE grow-only direct
+     * buffer and hands it over flipped (position = batch start). JNI has
+     * no GetDirectBufferPosition — read the Buffer.position field
+     * (java.base, stable since 1.4). */
+    jclass bufCls = (*env)->GetObjectClass(env, buf);
+    jfieldID posFid = (*env)->GetFieldID(env, bufCls, "position", "I");
+    (*env)->DeleteLocalRef(env, bufCls);
+    if (!posFid) return -1;
+    jlong pos = (*env)->GetIntField(env, buf, posFid);
+    if (pos < 0 || cap < pos + len) return -1;
+    return lvjb_bridge_submit_batch(base + pos, (uint32_t)len) == 0 ? 0 : -1;
 }
 
 JNIEXPORT jint JNICALL

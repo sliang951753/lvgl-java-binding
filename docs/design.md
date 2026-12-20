@@ -48,7 +48,9 @@
   **diff batch**: `CREATE / UPDATE(props) / DELETE / REPARENT / REORDER`.
 - Batches are serialized into a compact binary buffer and handed to C in
   one JNI call: `NativeBridge.applyBatch(buffer, length)` (H1: explicit
-  length; the pump reuses ONE grow-only direct buffer — no per-frame alloc).
+  length read FROM the buffer's position; StateStore reuses one grow-only
+  BatchWriter — steady-state frames are allocation-free AND copy-free.
+  The returned buffer is valid only until the next `collectDiff()`).
 - No per-property JNI calls in the hot path. JNI surface stays tiny and
   stable (target: < 10 native methods total).
 
@@ -577,14 +579,16 @@ wire IDs; per-type C vtable; facades stay state-only).
     all: `add_path` deep-copies fill/stroke/matrix per subtask
     (`_copy_draw_dsc`), so retargeting the live dsc between paths is
     safe — one dsc, one flush at segment end.
-59. **Scope transforms must CONCAT, and node truth needs its own flag
+59. **Scope transforms must CONCAT; node truth is passed, never mirrored
     (D0)**: a SET-semantics op 9 inside SAVE/RESTORE erases the outer
     scope's matrix (nested translate lands at inner-only offsets).
     Concat (`lv_matrix_multiply`) matches Canvas.concat / Compose
-    withTransform. And the node-level PROP_TRANSFORM must be marked
-    (`transform_from_node`) when seeded into a fresh compile —
-    otherwise a scope-mode op 9 write doubles as the node transform
-    and the translate applies twice (rect at x=90 instead of 50).
+    withTransform. The node-level PROP_TRANSFORM must NOT be copied
+    into the compiled list: any mirror+flag scheme silently drops it
+    for some set orders (DL-then-transform misses the flag; transform-
+    then-DL-with-op-9 skips the seed). Pass `slot->has_node_transform`
+    / `&slot->node_transform` straight into replay — order-independent
+    by construction, and no double-apply is possible.
 60. **Wire test op-counts are part of the test, not boilerplate (D0)**:
     every `dl_send(..., count)` literal must be recomputed when a
     helper's op shape changes (dl_vrect grew CLOSE: 3→4 ops). A stale
@@ -592,3 +596,15 @@ wire IDs; per-type C vtable; facades stay state-only).
     the PREVIOUS list keeps rendering, which reads exactly like a
     rendering bug ("rect disappeared"). When pixels vanish, check
     stderr for `bad display list` BEFORE touching the renderer.
+61. **Detach queue spans INSIDE the lock (H1 review P0)**: advancing
+    the consumer index under the mutex but reading the slots after
+    unlock lets a wrap-around producer overwrite the in-flight slot
+    (leak + double free) once CAP batches queue up. Copy (data,len)
+    pairs to a stack-local array and clear the slots before unlocking;
+    apply/free outside the lock on the local copies only.
+62. **JNI has no GetDirectBufferPosition**: to honor a reused buffer's
+    position, read the `java.nio.Buffer.position` field via
+    GetFieldID("position","I") (java.base, stable). And a reused
+    encoder buffer changes the ownership contract: callers must submit
+    or snapshot before the next collectDiff() — tests/examples that
+    hold two batches simultaneously must copy the first.
