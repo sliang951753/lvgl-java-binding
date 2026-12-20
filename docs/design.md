@@ -628,3 +628,11 @@ wire IDs; per-type C vtable; facades stay state-only).
     a/b swapped. Snapshot the sibling order BEFORE the move loop and
     compare against that. Verify by REPLAYING the emitted op sequence
     on a model list, not by eyeballing op counts.
+66. **Vector paint flush order is brush-dependent (U1c)**: fillGrad
+    (op 29) requires a CLOSED path, fillImage (op 35) requires an OPEN
+    one; fill/stroke work either way (C keeps the path pointer across
+    CLOSE). A generic shape helper must branch on the brush type, not
+    pick one canonical order. Also: draw-phase State subscriptions need
+    their own deferred-dirt flush at the frame boundary
+    (State.flushPendingTo) — flushing only render subscriptions leaves
+    canvases asleep when no render scope reads the cell.

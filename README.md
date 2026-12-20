@@ -97,6 +97,7 @@ Every feature ships a runnable example in `io.lvjb.examples`:
 | Declarative foundations: SAVE/RESTORE concat scopes (ops 42/43), CJK self-drawn text via FONT_BOUND 0x80, SIZE_CHANGED-driven canvas redraw (D0) | `DeclarativeFoundationExample` | yes |
 | Declarative core: El + State/derived + Host positional reconcile; controlled slider (sync-before-dispatch, zero drag echo), stable event proxies, prop-removal defaults (U1a) | `DeclarativeCounterExample` | yes |
 | Keyed reconcile: shuffle reuses Node ids (REORDER-only wire), host.node(key) escape hatch, Todo add/remove exact op counts (U1b) | `KeyedShuffleExample` | yes |
+| Canvas/DrawScope: withTransform/withClip scoped lambdas, Brush/Stroke/TextStyle, static-once + dynamic layers, C5 size gate, C4b draw-phase fast path, drag highlight (U1c) | `CanvasDialExample` | yes |
 | SDL port smoke + real input (M4) | `SdlSmokeExample` | yes (`build/cm-sdl`) |
 
 Run all: `tools/run-examples.sh` (requires `tools/run-java-tests.sh` first;

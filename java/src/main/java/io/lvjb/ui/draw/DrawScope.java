@@ -1,0 +1,220 @@
+package io.lvjb.ui.draw;
+
+import io.lvjb.runtime.DisplayList;
+
+import java.util.function.Consumer;
+
+/**
+ * Compose/SwiftUI-shaped drawing surface over DisplayList.Builder (U1c,
+ * docs/plan-declarative.md §3 + contract C6).
+ *
+ * The idiom is SCOPED LAMBDAS: withTransform / withClip wrap user code
+ * in try/finally so an early return or a thrown exception can never
+ * unbalance the SAVE/RESTORE or CLIP stack. Raw save()/restore() remain
+ * available for advanced cases but are the exception, not the rule.
+ *
+ * All shapes here are VECTOR-family (path ops) — they honor the scope
+ * matrix. Native ops (rect/text rasterizers) stay absolute in wire v1;
+ * drawText therefore renders untransformed (documented R3: rotating
+ * text is not silently mis-rendered, it is simply not transformed).
+ *
+ * State reads inside the draw lambda are tracked by the Host (C4b):
+ * draw-only invalidation re-runs this lambda and re-collects its reads.
+ */
+public final class DrawScope {
+
+    /** Layout-fed size (SIZE_CHANGED) or explicit fallback; w/h > 0 when
+     *  the Host invokes user code (contract C5 gates the first frame). */
+    public static final class Size {
+        public final float w, h;
+        public Size(float w, float h) { this.w = w; this.h = h; }
+    }
+
+    /** Transform configuration handed to withTransform's first lambda. */
+    public static final class TransformScope {
+        private final DrawScope s;
+        TransformScope(DrawScope s) { this.s = s; }
+        public TransformScope translate(float dx, float dy) { s.b.translate(dx, dy); return this; }
+        public TransformScope rotate(float deg) { s.b.rotate(deg); return this; }
+        public TransformScope rotate(float deg, float px, float py) {
+            s.b.translate(px, py); s.b.rotate(deg); s.b.translate(-px, -py); return this;
+        }
+        public TransformScope scale(float sx, float sy) { s.b.scale(sx, sy); return this; }
+        public TransformScope scale(float sx, float sy, float px, float py) {
+            s.b.translate(px, py); s.b.scale(sx, sy); s.b.translate(-px, -py); return this;
+        }
+    }
+
+    private final DisplayList.Builder b;
+    private final Size size;
+    private final TransformScope ts = new TransformScope(this);
+
+    /** Host-owned construction (io.lvjb.ui); app code receives instances. */
+    public DrawScope(DisplayList.Builder b, Size size) { this.b = b; this.size = size; }
+
+    public Size size() { return size; }
+
+    // --- scoped lambdas (C6: try/finally, exception-safe) ------------------
+
+    /** withTransform({ translate/rotate/scale }, { drawing }): the scope
+     *  matrix is pushed, configured, and ALWAYS restored. */
+    public void withTransform(Consumer<TransformScope> transform, Runnable body) {
+        b.save();
+        try {
+            transform.accept(ts);
+            body.run();
+        } finally {
+            b.restore();
+        }
+    }
+
+    /** withClip(x,y,w,h,radius, { drawing }): everything inside renders
+     *  clipped to the rect; ALWAYS closed, even on throw. */
+    public void withClip(float x, float y, float w, float h, int radius, Runnable body) {
+        b.clipBegin(x, y, w, h, radius);
+        try {
+            body.run();
+        } finally {
+            b.clipEnd();
+        }
+    }
+
+    // --- shapes (vector family: honor the scope matrix) ---------------------
+
+    public void fillRect(float x, float y, float w, float h, Brush brush) {
+        fillRoundRect(x, y, w, h, 0, brush);
+    }
+
+    public void fillRoundRect(float x, float y, float w, float h, float radius, Brush brush) {
+        shape(() -> b.appendRect(x, y, w, h, radius, radius), brush);
+    }
+
+    public void fillCircle(float cx, float cy, float radius, Brush brush) {
+        shape(() -> b.appendCircle(cx, cy, radius, radius), brush);
+    }
+
+    /** Filled pie/arc slice (pie=true) or arc segment. */
+    public void fillArc(float cx, float cy, float radius,
+                        float startDeg, float sweepDeg, boolean pie, Brush brush) {
+        shape(() -> b.appendArc(cx, cy, radius, startDeg, sweepDeg, pie), brush);
+    }
+
+    public void drawLine(float x1, float y1, float x2, float y2, Stroke stroke) {
+        b.beginPath(0);
+        b.moveTo(x1, y1);
+        b.lineTo(x2, y2);
+        b.close();
+        strokeWith(stroke);
+    }
+
+    /** Stroke a rounded-rect outline. */
+    public void drawRoundRect(float x, float y, float w, float h, float radius, Stroke stroke) {
+        b.beginPath(0);
+        b.appendRect(x, y, w, h, radius, radius);
+        b.close();
+        strokeWith(stroke);
+    }
+
+    public void drawCircle(float cx, float cy, float radius, Stroke stroke) {
+        b.beginPath(0);
+        b.appendCircle(cx, cy, radius, radius);
+        b.close();
+        strokeWith(stroke);
+    }
+
+    /** Arbitrary path: path ops via the lambda, then fill and/or stroke. */
+    public void drawPath(Consumer<PathBuilder> path, Brush fill, Stroke stroke) {
+        b.beginPath(0);
+        path.accept(new PathBuilder(b));
+        if (fill instanceof Brush.Image) {
+            paint(fill);                 // open-path flush
+            b.close();
+            if (stroke != null) strokeWith(stroke);
+        } else {
+            b.close();                   // fillGrad requires a closed path
+            if (fill != null) paint(fill);
+            if (stroke != null) strokeWith(stroke);
+        }
+    }
+
+    /** Text. NOT transformed by the scope matrix in wire v1 (R3, documented):
+     *  position is object-local. Bound-TTF styles need the canvas element's
+     *  fontName/fontSize props (Host sends the FONT binding). */
+    public void drawText(String text, float x, float y, TextStyle style) {
+        int fontId = style.montserratSize != 0
+                ? style.montserratSize : DisplayList.FONT_BOUND;
+        b.text(x, y, fontId, style.align, style.color, text);
+    }
+
+    // --- raw escape hatches --------------------------------------------------
+
+    public void save() { b.save(); }
+    public void restore() { b.restore(); }
+    /** Direct builder access for ops DrawScope doesn't wrap yet. */
+    public DisplayList.Builder raw() { return b; }
+
+    // --- internals -----------------------------------------------------------
+
+    /** Canonical wire order: begin, shape, CLOSE, paint. fillGrad requires
+     *  a closed path; fillImage requires an OPEN one (flush before close);
+     *  C replay keeps the path pointer across CLOSE so both flush. */
+    private void shape(Runnable append, Brush brush) {
+        b.beginPath(0);
+        append.run();
+        if (brush instanceof Brush.Image) {
+            paint(brush);                // open-path flush
+            b.close();
+        } else {
+            b.close();
+            paint(brush);
+        }
+    }
+
+    private void paint(Brush brush) {
+        if (brush instanceof Brush.Solid) {
+            b.fill(((Brush.Solid) brush).color);
+        } else if (brush instanceof Brush.Linear) {
+            Brush.Linear g = (Brush.Linear) brush;
+            b.fillGrad(3, 0, g.x1, g.y1, g.x2, g.y2, g.stops);
+        } else if (brush instanceof Brush.Radial) {
+            Brush.Radial g = (Brush.Radial) brush;
+            b.fillGrad(4, 0, g.cx, g.cy, g.ex, g.ey, g.stops);
+        } else if (brush instanceof Brush.Image) {
+            // fillImage needs an OPEN path: re-open the same shape is not
+            // possible generically — image brushes go through drawPath.
+            b.fillImage(0, 0, ((Brush.Image) brush).src);
+        } else {
+            throw new IllegalArgumentException("unknown brush");
+        }
+    }
+
+    private void strokeWith(Stroke s) {
+        if (s.dash != null || s.miterLimit != 0)
+            b.strokeExt(s.miterLimit, s.dash);
+        b.stroke(s.width, s.color, s.capWire(), s.joinWire());
+    }
+
+    /** Path commands inside drawPath (vector family). */
+    public static final class PathBuilder {
+        private final DisplayList.Builder b;
+        PathBuilder(DisplayList.Builder b) { this.b = b; }
+        public PathBuilder moveTo(float x, float y) { b.moveTo(x, y); return this; }
+        public PathBuilder lineTo(float x, float y) { b.lineTo(x, y); return this; }
+        public PathBuilder quadTo(float x1, float y1, float x2, float y2) {
+            b.quadTo(x1, y1, x2, y2); return this;
+        }
+        public PathBuilder cubicTo(float x1, float y1, float x2, float y2, float x3, float y3) {
+            b.cubicTo(x1, y1, x2, y2, x3, y3); return this;
+        }
+        public PathBuilder arcTo(float rx, float ry, float rotDeg,
+                                 boolean largeArc, boolean clockwise, float x, float y) {
+            b.arcTo(rx, ry, rotDeg, largeArc, clockwise, x, y); return this;
+        }
+        public PathBuilder appendRect(float x, float y, float w, float h, float r) {
+            b.appendRect(x, y, w, h, r, r); return this;
+        }
+        public PathBuilder appendCircle(float cx, float cy, float r) {
+            b.appendCircle(cx, cy, r, r); return this;
+        }
+    }
+}

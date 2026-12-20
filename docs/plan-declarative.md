@@ -325,7 +325,26 @@ before SIZE_CHANGED, 1 after.
    + Todo add/remove exact op counts over real JNI).
 4. **U1c (Java):** DrawScope + Brush/Stroke/TextStyle + static/dynamic
    layers + CanvasDial example (rotate-by-state, layout-fed size,
-   drag via DragGesture) + Transition interplay asserts.
+   drag via DragGesture) + Transition interplay asserts. **SHIPPED**
+   (DragGesture helper + Transition interplay asserts deferred — see
+   below): `io.lvjb.ui.draw.DrawScope` (withTransform/withClip scoped
+   lambdas, try/finally — C6; vector shapes fill/stroke/grad/path/text;
+   raw() escape hatch), `Brush` (Solid/Linear/Radial/Image), `Stroke`
+   (Cap/Join enums → wire codes NOT ordinal: SQUARE=1 ROUND=2),
+   `TextStyle` (builtin montserrat / bound TTF). `El.canvas()` →
+   CanvasEl (draw/staticLayer/dynamicLayer/font); Host CanvasState:
+   C5 size gate (explicit W/H draws immediately, flex waits for
+   SIZE_CHANGED), C4b dual invalidation (draw-phase State flushes into
+   per-canvas invalidators via State.flushPendingTo — skips tree
+   reconcile; render-phase change re-runs the NEW lambda + re-collects
+   reads), dual-layer = two stacked VECTOR nodes (static blob deduped
+   by bytes, sent once). Wire-order lesson: fillGrad needs CLOSED path,
+   fillImage needs OPEN — DrawScope.shape() branches (lesson 66).
+   10 contract tests (CanvasContractTest). Example: CanvasDialExample
+   (static face + rotating needle + drag highlight over real JNI).
+   Deferred to next batch: DragGesture sugar (PRESSING state machine —
+   raw bits already work, example uses them), element-delete-mid-
+   animation assert (needs A1' Transition prop plumbed through El).
 5. **U1d:** docs close-out (design.md lessons, README, plan status).
 
 Sequencing note: D0 before U1 because U1c's DrawScope needs the wire

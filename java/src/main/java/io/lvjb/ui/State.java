@@ -109,6 +109,20 @@ public final class State<T> implements Dependent {
         }
     }
 
+    /** U1c: flush deferred dirt into ONE specific scope dependent (the
+     *  canvas draw invalidator). The Host flushes per-canvas subscriptions
+     *  at the frame boundary — a draw-phase State change must wake its
+     *  canvas even when no render scope reads the cell. */
+    void flushPendingTo(Dependent target) {
+        if (pendingNotify && dependents.contains(target)) {
+            boolean others = false;
+            for (Dependent d : dependents)
+                if (d != target && !(d instanceof State<?>)) { others = true; break; }
+            if (!others) pendingNotify = false;
+            target.invalidate();
+        }
+    }
+
     private void recompute() {
         if (computing) throw new IllegalStateException("derived cycle");
         computing = true;

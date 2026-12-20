@@ -34,19 +34,22 @@ public final class El {
     final Map<Integer, Object> props;      // PropId -> value (immutable copy)
     final Map<Integer, Object> handlers;   // EventMask bit -> Handler|IntHandler
     final List<El> children;
+    /** U1c: canvas draw metadata (null for ordinary elements). */
+    final CanvasEl canvas;
 
     private El(int type, String key, Map<Integer, Object> props,
-               Map<Integer, Object> handlers, List<El> children) {
+               Map<Integer, Object> handlers, List<El> children, CanvasEl canvas) {
         this.type = type;
         this.key = key;
         this.props = props;
         this.handlers = handlers;
         this.children = children;
+        this.canvas = canvas;
     }
 
     private El(int type) {
         this(type, null, Collections.emptyMap(), Collections.emptyMap(),
-             Collections.emptyList());
+             Collections.emptyList(), null);
     }
 
     // --- factories (the common widgets; extend freely, wire ids are stable) ---
@@ -57,6 +60,8 @@ public final class El {
     public static El bar()      { return new El(5); }
     public static El checkbox() { return new El(6); }
     public static El vector()   { return new El(10); }
+    /** U1c: self-drawn canvas (VECTOR node + draw lambda, see CanvasEl). */
+    public static CanvasEl canvas() { return new CanvasEl(new El(10), null, null, null, 0); }
     /** Escape hatch for widget kinds without sugar yet. */
     public static El of(int widgetTypeWire) { return new El(widgetTypeWire); }
 
@@ -65,24 +70,29 @@ public final class El {
         Objects.requireNonNull(value, "value");
         Map<Integer, Object> p = new LinkedHashMap<>(props);
         p.put(propId, value);
-        return new El(type, key, p, handlers, children);
+        return new El(type, key, p, handlers, children, canvas);
     }
 
     private El withHandler(int bit, Object handler) {
         Map<Integer, Object> h = new LinkedHashMap<>(handlers);
         h.put(bit, handler);
-        return new El(type, key, props, h, children);
+        return new El(type, key, props, h, children, canvas);
     }
 
     public El key(String k) {
         Objects.requireNonNull(k, "key");
-        return new El(type, k, props, handlers, children);
+        return new El(type, k, props, handlers, children, canvas);
     }
 
     public El children(El... kids) {
         List<El> list = Collections.unmodifiableList(new ArrayList<>(Arrays.asList(kids)));
         validateKeys(list);
-        return new El(type, key, props, handlers, list);
+        return new El(type, key, props, handlers, list, canvas);
+    }
+
+    /** U1c: attach canvas draw metadata (CanvasEl.element() path). */
+    El withCanvas(CanvasEl c) {
+        return new El(type, key, props, handlers, children, c);
     }
 
     /** U1b precondition, enforced NOW: within one sibling list either all
