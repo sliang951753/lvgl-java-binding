@@ -636,3 +636,19 @@ wire IDs; per-type C vtable; facades stay state-only).
     their own deferred-dirt flush at the frame boundary
     (State.flushPendingTo) — flushing only render subscriptions leaves
     canvases asleep when no render scope reads the cell.
+67. **Open strokes must skip path-close at COMPILE time (op 44)**:
+    ThorVG's solid-stroke pipeline joins the end caps of a subpath whose
+    data contains a Close command — a "CLOSE then STROKE" wire order
+    renders a chord across an open arc no matter what the replay does,
+    because `lv_vector_path_close` is baked into the copied path data
+    before the stroke flush. OP_STROKE_OPEN (44, payload identical to
+    STROKE 8) sets a compile-time `path_open` flag; the matching CLOSE
+    then skips `lv_vector_path_close`, keeping the exported outline
+    open (end caps, no chord). DrawScope routes drawArc/drawLine and
+    stroke-only drawPath through op 44; filled paths keep close-then-
+    fill (lesson 66). Two adjacent LVGL 9.6.1 bugs found while chasing
+    this (arc quadrant collapse at 90° multiples; set_stroke_dash
+    silently failing on a zeroed dsc) are documented with workarounds
+    in docs/lvgl-bugs.md. Also: default-theme scrollbars/borders leak
+    into styled containers — Props 125 SCROLL_MODE / 126 SCROLLBAR_MODE
+    (defaults 15/3 mirroring the theme) make them resettable (C2).

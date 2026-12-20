@@ -103,8 +103,18 @@ public final class DrawScope {
         b.beginPath(0);
         b.moveTo(x1, y1);
         b.lineTo(x2, y2);
+        strokeOpenWith(stroke);          // op 44: no close chord
         b.close();
-        strokeWith(stroke);
+    }
+
+    /** Open gauge arc: center/radius/start/sweep degrees, stroked end-to-end
+     *  with NO chord between the endpoints (op 44 STROKE_OPEN). */
+    public void drawArc(float cx, float cy, float radius,
+                        float startDeg, float sweepDeg, Stroke stroke) {
+        b.beginPath(0);
+        b.appendArc(cx, cy, radius, startDeg, sweepDeg, false);
+        strokeOpenWith(stroke);
+        b.close();
     }
 
     /** Stroke a rounded-rect outline. */
@@ -122,7 +132,9 @@ public final class DrawScope {
         strokeWith(stroke);
     }
 
-    /** Arbitrary path: path ops via the lambda, then fill and/or stroke. */
+    /** Arbitrary path: path ops via the lambda, then fill and/or stroke.
+     *  Stroke-only paths stay OPEN (op 44): no chord between the endpoints
+     *  (gauge arcs, polylines). With a fill the path closes as before. */
     public void drawPath(Consumer<PathBuilder> path, Brush fill, Stroke stroke) {
         b.beginPath(0);
         path.accept(new PathBuilder(b));
@@ -130,6 +142,9 @@ public final class DrawScope {
             paint(fill);                 // open-path flush
             b.close();
             if (stroke != null) strokeWith(stroke);
+        } else if (fill == null && stroke != null) {
+            strokeOpenWith(stroke);      // op 44: stroke without close chord
+            b.close();
         } else {
             b.close();                   // fillGrad requires a closed path
             if (fill != null) paint(fill);
@@ -192,6 +207,13 @@ public final class DrawScope {
         if (s.dash != null || s.miterLimit != 0)
             b.strokeExt(s.miterLimit, s.dash);
         b.stroke(s.width, s.color, s.capWire(), s.joinWire());
+    }
+
+    /** Op 44: same stroke state, but the path is flushed OPEN (no chord). */
+    private void strokeOpenWith(Stroke s) {
+        if (s.dash != null || s.miterLimit != 0)
+            b.strokeExt(s.miterLimit, s.dash);
+        b.strokeOpen(s.width, s.color, s.capWire(), s.joinWire());
     }
 
     /** Path commands inside drawPath (vector family). */

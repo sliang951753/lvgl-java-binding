@@ -275,4 +275,119 @@ class CanvasContractTest {
         assertEquals(1, s.join(Stroke.Join.BEVEL).joinWire());
         assertEquals(2, s.join(Stroke.Join.ROUND).joinWire());
     }
+
+    // --- op 44 STROKE_OPEN: gauge arcs / open polylines ------------------------
+
+    /** Walk the op stream, return [op, payloadOffset] pairs (payload sizes
+     *  for the ops these tests emit). */
+    private static java.util.List<int[]> ops(byte[] dl) {
+        java.util.List<int[]> out = new ArrayList<>();
+        ByteBuffer b = ByteBuffer.wrap(dl).order(ByteOrder.LITTLE_ENDIAN);
+        b.position(2);
+        int n = b.getShort() & 0xFFFF;
+        for (int i = 0; i < n; i++) {
+            int pos = b.position();
+            int op = b.get() & 0xFF;
+            out.add(new int[]{op, pos});
+            // payload sizes (wire v1):
+            switch (op) {
+                case 1: b.position(b.position() + 1); break;  // beginPath: q u8
+                case 2: case 3: b.position(b.position() + 8); break;  // move/line x,y
+                case 4: b.position(b.position() + 16); break;         // quadTo
+                case 6: break;                                // CLOSE
+                case 8: case 44: b.position(b.position() + 10); break; // w,argb,cap,join
+                case 33: b.position(b.position() + 21); break; // arc cx,cy,r,start,sweep,pie
+                default: throw new AssertionError("test walker: op " + op);
+            }
+        }
+        return out;
+    }
+
+    @Test
+    void drawArcEmitsStrokeOpen44() {
+        DisplayList.Builder b = DisplayList.builder();
+        DrawScope s = new DrawScope(b, new DrawScope.Size(200, 120));
+        s.drawArc(100, 60, 50, 135, 270, new Stroke(6, 0xFF3D8BFD).cap(Stroke.Cap.ROUND));
+        byte[] dl = b.build().bytes();
+        java.util.List<int[]> stream = ops(dl);
+        // beginPath, appendArc, STROKE_OPEN(44), CLOSE — never STROKE(8)
+        assertEquals(1, stream.get(0)[0]);
+        assertEquals(33, stream.get(1)[0]);
+        assertEquals(44, stream.get(2)[0], "gauge arc must use op 44, not 8");
+        assertEquals(6, stream.get(3)[0]);
+        // payload: width f32 | argb u32 | cap u8 | join u8
+        ByteBuffer p = ByteBuffer.wrap(dl).order(ByteOrder.LITTLE_ENDIAN);
+        p.position(stream.get(2)[1] + 1);
+        assertEquals(6f, p.getFloat());
+        assertEquals(0xFF3D8BFD, p.getInt());
+        assertEquals(2, p.get() & 0xFF, "cap ROUND wire=2");
+        assertEquals(0, p.get() & 0xFF, "join MITER wire=0");
+        // arc payload: cx cy r start sweep pie
+        p.position(stream.get(1)[1] + 1);
+        assertEquals(100f, p.getFloat());
+        assertEquals(60f, p.getFloat());
+        assertEquals(50f, p.getFloat());
+        assertEquals(135f, p.getFloat());
+        assertEquals(270f, p.getFloat());
+        assertEquals(0, p.get() & 0xFF, "pie=false");
+    }
+
+    @Test
+    void drawLineEmitsStrokeOpen44() {
+        DisplayList.Builder b = DisplayList.builder();
+        DrawScope s = new DrawScope(b, new DrawScope.Size(100, 100));
+        s.drawLine(0, 0, 50, 50, new Stroke(1, 0xFF323C52));
+        java.util.List<int[]> stream = ops(b.build().bytes());
+        boolean has44 = false, has8 = false;
+        for (int[] o : stream) { if (o[0] == 44) has44 = true; if (o[0] == 8) has8 = true; }
+        assertTrue(has44, "open polyline strokes via 44");
+        assertFalse(has8, "no chord-closing STROKE for a line");
+    }
+
+    @Test
+    void strokeOnlyPathStaysOpenFilledPathCloses() {
+        // stroke-only drawPath -> 44 before CLOSE; with fill -> CLOSE then FILL
+        DisplayList.Builder b1 = DisplayList.builder();
+        new DrawScope(b1, new DrawScope.Size(100, 100)).drawPath(
+                p -> p.moveTo(0, 0).lineTo(40, 40), null, new Stroke(2, 0xFF000000));
+        boolean open = false;
+        for (int[] o : ops(b1.build().bytes())) if (o[0] == 44) open = true;
+        assertTrue(open);
+
+        DisplayList.Builder b2 = DisplayList.builder();
+        new DrawScope(b2, new DrawScope.Size(100, 100)).drawPath(
+                p -> p.moveTo(0, 0).lineTo(40, 40).lineTo(40, 0),
+                Brush.solid(0xFF3060B0), null);
+        boolean closed = false, filled = false;
+        for (int[] o : ops2(b2.build().bytes())) {
+            if (o[0] == 6) closed = true;
+            if (o[0] == 7) filled = true;
+            assertNotEquals(44, o[0], "filled path must not use STROKE_OPEN");
+        }
+        assertTrue(closed && filled);
+    }
+
+    /** Like ops() but tolerates FILL(7) payload. */
+    private static java.util.List<int[]> ops2(byte[] dl) {
+        java.util.List<int[]> out = new ArrayList<>();
+        ByteBuffer b = ByteBuffer.wrap(dl).order(ByteOrder.LITTLE_ENDIAN);
+        b.position(2);
+        int n = b.getShort() & 0xFFFF;
+        for (int i = 0; i < n; i++) {
+            int pos = b.position();
+            int op = b.get() & 0xFF;
+            out.add(new int[]{op, pos});
+            switch (op) {
+                case 1: b.position(b.position() + 1); break;
+                case 6: break;
+                case 2: case 3: b.position(b.position() + 8); break;
+                case 4: b.position(b.position() + 16); break;
+                case 7: b.position(b.position() + 4); break;
+                case 8: case 44: b.position(b.position() + 10); break;
+                case 33: b.position(b.position() + 21); break;
+                default: throw new AssertionError("test walker: op " + op);
+            }
+        }
+        return out;
+    }
 }

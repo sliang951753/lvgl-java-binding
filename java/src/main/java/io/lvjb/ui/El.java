@@ -137,6 +137,10 @@ public final class El {
     public El borderWidth(int v){ return withProp(14, v); }
     public El padAll(int v)     { return withProp(16, v); }
     public El opa(int v)        { return withProp(17, v); }
+    /** lv_dir_t mask: 0 NONE (no scrolling), 15 ALL. Theme default is ALL. */
+    public El scrollMode(int dirMask) { return withProp(125, dirMask); }
+    /** lv_scrollbar_mode_t: 0 OFF, 1 ON, 2 ACTIVE, 3 AUTO. */
+    public El scrollbarMode(int mode) { return withProp(126, mode); }
     public El hidden(boolean b) { return withProp(18, b ? 1 : 0); }
     public El disabled(boolean b) { return withProp(19, b ? 1 : 0); }
     public El checked(boolean b){ return withProp(20, b ? 1 : 0); }

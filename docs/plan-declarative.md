@@ -346,6 +346,21 @@ before SIZE_CHANGED, 1 after.
    raw bits already work, example uses them), element-delete-mid-
    animation assert (needs A1' Transition prop plumbed through El).
 5. **U1d:** docs close-out (design.md lessons, README, plan status).
+6. **Op 44 STROKE_OPEN + Demo polish (SHIPPED)**: open arcs/lines had a
+   chord because compile baked `lv_vector_path_close` into the path
+   before the stroke flush (ThorVG joins end caps of closed subpaths).
+   OP_STROKE_OPEN (44, same 8-byte payload as STROKE) sets `path_open`;
+   the matching CLOSE skips path-close. DrawScope.drawArc/drawLine and
+   stroke-only drawPath use it; filled paths unchanged (lesson 66).
+   Props 125 SCROLL_MODE / 126 SCROLLBAR_MODE (defaults 15/3, C2
+   resettable) suppress default-theme scrollbars/white borders in demo
+   containers. CJK subset regenerated (71 glyphs, 27KB) to cover the
+   demo title. Demo runs at native logical resolution via
+   -Dlvjb.demo.width (no SDL zoom). Regression: test_stroke_open
+   (arc crown painted / chord region background), test_scroll_props,
+   3 Java byte-contract tests. LVGL 9.6.1 bug write-up + workarounds:
+   docs/lvgl-bugs.md (arc quadrant collapse → 0.001° nudge;
+   set_stroke_dash on zeroed dsc → count=0 priming). Lesson 67.
 
 Sequencing note: D0 before U1 because U1c's DrawScope needs the wire
 surface, and D0's bug fix (#4) should not wait behind Java batches.

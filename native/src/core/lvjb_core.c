@@ -107,6 +107,12 @@ static bool apply_generic_prop(uint32_t id, lv_obj_t *obj, uint16_t prop, const 
         case LVJB_PROP_CLIP_CORNER:
             lv_obj_set_style_clip_corner(obj, v->i32 != 0, LV_PART_MAIN);
             return true;
+        case LVJB_PROP_SCROLL_MODE:
+            lv_obj_set_scroll_dir(obj, (lv_dir_t)v->i32);
+            return true;
+        case LVJB_PROP_SCROLLBAR_MODE:
+            lv_obj_set_scrollbar_mode(obj, (lv_scrollbar_mode_t)v->i32);
+            return true;
         /* D1c: partial redraw. Object-local rect -> absolute -> invalidate.
          * lv_obj_invalidate_area truncates to the obj clip automatically;
          * blurred/shadowed objs fall back to full invalidate inside LVGL. */

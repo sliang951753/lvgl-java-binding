@@ -99,6 +99,7 @@ Every feature ships a runnable example in `io.lvjb.examples`:
 | Keyed reconcile: shuffle reuses Node ids (REORDER-only wire), host.node(key) escape hatch, Todo add/remove exact op counts (U1b) | `KeyedShuffleExample` | yes |
 | Canvas/DrawScope: withTransform/withClip scoped lambdas, Brush/Stroke/TextStyle, static-once + dynamic layers, C5 size gate, C4b draw-phase fast path, drag highlight (U1c) | `CanvasDialExample` | yes |
 | FULL-STACK demo: one dashboard app using the whole U1 stack — State/derived diamonds, controlled slider (C1 accept+clamp), flex-sized canvas dial (C5) with drag via PRESSING payloads, keyed task list (REORDER-only rotate), A1' color/opacity transitions, CJK canvas title | `DashboardDemoExample` | yes |
+| Open-stroke arcs/lines: OP_STROKE_OPEN (44) skips path-close at compile time — no chord across open arcs; SCROLL_MODE/SCROLLBAR_MODE props (125/126) tame default-theme chrome; LVGL 9.6.1 bug notes + workarounds | `docs/lvgl-bugs.md`, `test_stroke_open` | yes |
 | SDL port smoke + real input (M4) | `SdlSmokeExample` | yes (`build/cm-sdl`) |
 
 Run all: `tools/run-examples.sh` (requires `tools/run-java-tests.sh` first;

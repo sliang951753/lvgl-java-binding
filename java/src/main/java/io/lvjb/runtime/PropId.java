@@ -183,6 +183,10 @@ public final class PropId {
     public static final int ANIM_PLAY     = 123; // I32 Transition.STOPPED/PLAYING/PAUSED
     /** I32 scrub position 0..65535; applies the pose, keeps play state. */
     public static final int ANIM_SEEK     = 124; // I32 progress
+    /** I32 lv_dir_t mask: 0 NONE, 1 TOP, 2 BOTTOM, 4 LEFT, 8 RIGHT, 15 ALL. */
+    public static final int SCROLL_MODE   = 125; // I32
+    /** I32 lv_scrollbar_mode_t: 0 OFF, 1 ON, 2 ACTIVE, 3 AUTO. */
+    public static final int SCROLLBAR_MODE = 126; // I32
 
     /** Buffer descriptor for {@link #CANVAS_BUFFER}. v1: ARGB8888 only. */
     public static byte[] canvasBuffer(int w, int h) {

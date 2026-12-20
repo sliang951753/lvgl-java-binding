@@ -76,7 +76,13 @@ public final class DashboardDemoExample {
     public static void main(String[] args) throws Exception {
         boolean interactive = System.getenv("DEMO_INTERACTIVE") != null;
         NativeBridge.loadLibrary();
-        NativeBridge.start(360, 640, "U1 dashboard demo");
+        // Native-resolution visual verification (user directive: NO SDL zoom).
+        // Env override scales the logical display; default stays 360x640.
+        int vw = Integer.getInteger("lvjb.demo.width", 360);
+        // aspect stays 360:640; explicit height override honored
+        int vh = Integer.getInteger("lvjb.demo.height", Math.round(vw * 640f / 360f));
+        float k = vw / 360f;               // uniform design scale
+        NativeBridge.start(vw, vh, "U1 dashboard demo");
 
         StateStore store = new StateStore();
         EventDispatcher dispatcher = new EventDispatcher();
@@ -102,48 +108,71 @@ public final class DashboardDemoExample {
             List<El> taskRows = new ArrayList<>();
             int ty = 0;
             for (String t : tasks.get()) {
-                taskRows.add(El.box().key(t).x(0).y(ty).width(328).height(34)
+                taskRows.add(El.box().key(t).x(0).y(Math.round(ty * k))
+                        .width(Math.round(328 * k)).height(Math.round(34 * k))
                         .bgColor(CARD).radius(8).borderWidth(1)
+                        .padAll(0).scrollMode(0).scrollbarMode(0)
                         .prop(PropId.BORDER_COLOR, Color.of(LINE))
                         .children(
-                                El.label().x(10).y(8).text(t).textColor(TXT),
-                                El.button().x(280).y(3).width(42).height(28)
+                                El.label().padAll(0)
+                                        .width(Layout.contentSize()).height(Layout.contentSize())
+                                        .prop(PropId.ALIGN, LvAlign.LEFT_MID)
+                                        .x(Math.round(10 * k))
+                                        .text(t).textColor(TXT),
+                                El.button().x(Math.round(280 * k)).y(Math.round(3 * k))
+                                        .width(Math.round(42 * k)).height(Math.round(28 * k))
                                         .bgColor(0xFF3A2430).radius(6)
+                                        .padAll(0).borderWidth(0)
+                                        .scrollMode(0).scrollbarMode(0)
                                         .onClicked(() -> {
                                             List<String> next = new ArrayList<>(tasks.get());
                                             next.remove(t);
                                             tasks.set(next);
                                             toast.set("removed: " + t);
                                         })
-                                        .children(El.label().text("x").textColor(RED))));
-                ty += 40;
+                                        // LV_SIZE_CONTENT label + obj CENTER align:
+                                    // theme pads would offset a full-size label
+                                    .children(El.label().padAll(0)
+                                            .width(Layout.contentSize()).height(Layout.contentSize())
+                                            .prop(PropId.ALIGN, LvAlign.CENTER)
+                                            .text("x").textColor(RED))));
+                ty += 40;   // design units; scaled per-row above
             }
-            return El.box().width(360).height(640).bgColor(BG).padAll(14)
+            return El.box().width(vw).height(vh).bgColor(BG).padAll(Math.round(14 * k))
+                    .borderWidth(0).scrollMode(0).scrollbarMode(0)
                     .children(
                             // header: CJK self-drawn canvas title (D0 FONT_BOUND)
-                            El.canvas().key("title").x(0).y(0).width(332).height(44)
-                                    .font("cjk", 26)
+                            El.canvas().key("title").x(0).y(0)
+                                    .width(Math.round(332 * k)).height(Math.round(44 * k))
+                                    .font("cjk", Math.round(26 * k))
                                     .draw((s, size) -> {
-                                        s.drawText("智能家居面板", 2, 4, TextStyle.bound(TXT));
-                                        s.drawLine(0, 40, size.w, 40, new Stroke(1, LINE));
+                                        s.drawText("智能家居面板", 2 * k, 4 * k, TextStyle.bound(TXT));
+                                        s.drawLine(0, size.h - 4, size.w, size.h - 4,
+                                                new Stroke(Math.max(1, k), LINE));
                                     })
                                     .element(),
                             // status chip: derived summary + animated color (A1')
-                            El.box().key("chip").x(0).y(52).width(332).height(36)
+                            El.box().key("chip").x(0).y(Math.round(52 * k))
+                                    .width(Math.round(332 * k)).height(Math.round(36 * k))
                                     .radius(10)
+                                    .borderWidth(0).scrollMode(0).scrollbarMode(0)
                                     .bgColor(up ? GREEN : RED)
                                     .transition(Transition.of(PropId.BG_COLOR, 400,
                                             Transition.Curve.EASE_IN_OUT))
                                     .onClicked(() -> online.set(!online.get()))
-                                    .children(El.label().prop(PropId.ALIGN, LvAlign.CENTER)
-                                            .width(332).height(36)
+                                    .children(El.label()
+                                            .width(Layout.contentSize()).height(Layout.contentSize())
+                                            .prop(PropId.ALIGN, LvAlign.CENTER)
+                                            .padAll(0)
                                             .prop(PropId.TEXT_STYLE,
                                                   StyleDescriptor.text(16, 1, 0, 0))
                                             .text(summary.get()).textColor(0xFF0C1018)),
                             // dial card: flex column; canvas has NO explicit
                             // size -> C5 gates the first draw on SIZE_CHANGED
-                            El.box().key("dialcard").x(0).y(98).width(332).height(190)
-                                    .bgColor(CARD).radius(12).padAll(10)
+                            El.box().key("dialcard").x(0).y(Math.round(98 * k))
+                                    .width(Math.round(332 * k)).height(Math.round(190 * k))
+                                    .bgColor(CARD).radius(12).padAll(Math.round(10 * k))
+                                    .borderWidth(0).scrollMode(0).scrollbarMode(0)
                                     .prop(PropId.FLEX, Layout.flexContainer(
                                             LvFlexFlow.FLOW_COLUMN,
                                             LvFlexAlign.ALIGN_START,
@@ -156,46 +185,41 @@ public final class DashboardDemoExample {
                                                     .prop(PropId.FLEX_ITEM, Layout.flexItem(1))
                                                     .staticLayer((s, size) -> {
                                                         float cx = size.w / 2f, cy = size.h / 2f;
-                                                        float r = Math.min(cx, cy) - 8;
-                                                        s.drawCircle(cx, cy, r,
-                                                                new Stroke(6, LINE).cap(Stroke.Cap.ROUND));
+                                                        float r = Math.min(cx, cy) - 8 * k;
+                                                        // gauge face: OPEN 270deg arc, NOT a
+                                                        // closed circle (op 44 STROKE_OPEN)
+                                                        s.drawArc(cx, cy, r, START_DEG, SWEEP_DEG,
+                                                                new Stroke(6 * k, LINE).cap(Stroke.Cap.ROUND));
                                                         for (int i = 0; i <= 8; i++) {
                                                             double a = Math.toRadians(START_DEG
                                                                     + i * (SWEEP_DEG / 8));
                                                             s.drawLine(
-                                                                    cx + (float) Math.cos(a) * (r - 14),
-                                                                    cy + (float) Math.sin(a) * (r - 14),
-                                                                    cx + (float) Math.cos(a) * (r - 5),
-                                                                    cy + (float) Math.sin(a) * (r - 5),
-                                                                    new Stroke(i % 4 == 0 ? 2.5f : 1f, DIM));
+                                                                    cx + (float) Math.cos(a) * (r - 14 * k),
+                                                                    cy + (float) Math.sin(a) * (r - 14 * k),
+                                                                    cx + (float) Math.cos(a) * (r - 5 * k),
+                                                                    cy + (float) Math.sin(a) * (r - 5 * k),
+                                                                    new Stroke((i % 4 == 0 ? 2.5f : 1f) * k, DIM));
                                                         }
                                                     })
                                                     .dynamicLayer((s, size) -> {
                                                         float cx = size.w / 2f, cy = size.h / 2f;
-                                                        float r = Math.min(cx, cy) - 8;
+                                                        float r = Math.min(cx, cy) - 8 * k;
                                                         float sweep = brightness.get() / MAX_B * SWEEP_DEG;
                                                         float deg = START_DEG + sweep;
-                                                        double ar = Math.toRadians(deg);
-                                                        float ex = cx + (float) Math.cos(ar) * r;
-                                                        float ey = cy + (float) Math.sin(ar) * r;
-                                                        // progress arc along the face circle
+                                                        // progress arc along the face: drawArc
+                                                        // (op 44) replaces the manual arcTo path
+                                                        // whose >180 large-arc flag was wrong.
                                                         if (sweep > 0.5f) {
-                                                            s.drawPath(p -> p
-                                                                    .moveTo(cx + (float) Math.cos(
-                                                                            Math.toRadians(START_DEG)) * r,
-                                                                            cy + (float) Math.sin(
-                                                                            Math.toRadians(START_DEG)) * r)
-                                                                    .arcTo(r, r, 0, sweep > 180, true, ex, ey),
-                                                                    null,
-                                                                    new Stroke(6, BLUE).cap(Stroke.Cap.ROUND));
+                                                            s.drawArc(cx, cy, r, START_DEG, sweep,
+                                                                    new Stroke(6 * k, BLUE).cap(Stroke.Cap.ROUND));
                                                         }
                                                         // needle: scoped rotate (C6)
                                                         s.withTransform(t -> t.rotate(deg, cx, cy), () ->
-                                                                s.drawLine(cx, cy, cx + r - 18, cy,
-                                                                        new Stroke(3, AMBER).cap(Stroke.Cap.ROUND)));
-                                                        s.fillCircle(cx, cy, 7, Brush.solid(TXT));
+                                                                s.drawLine(cx, cy, cx + r - 18 * k, cy,
+                                                                        new Stroke(3 * k, AMBER).cap(Stroke.Cap.ROUND)));
+                                                        s.fillCircle(cx, cy, 7 * k, Brush.solid(TXT));
                                                         s.drawText(brightness.get() + "%",
-                                                                cx - 16, cy + 24, TextStyle.builtin(16, TXT));
+                                                                cx - 16 * k, cy + 24 * k, TextStyle.builtin(16, TXT));
                                                     })
                                                     .onValue(EventMask.PRESSING, (x, y) -> {
                                                         // dial drag: screen pointer -> angle -> brightness
@@ -214,43 +238,76 @@ public final class DashboardDemoExample {
                                                     })
                                                     .element()),
                             // controlled slider (C1): clamp at 80
-                            El.slider().key("slider").x(0).y(298).width(332)
+                            El.slider().key("slider").x(0).y(Math.round(298 * k))
+                                    .width(Math.round(332 * k))
                                     .minValue(0).maxValue(100)
                                     .value(brightness.get())
                                     .onValueChanged(v -> brightness.set(Math.min(v, 80))),
-                            El.label().key("templabel").x(0).y(330)
+                            El.label().key("templabel").x(0).y(Math.round(330 * k))
                                     .text("derived temp: " + temp.get() + "C")
                                     .textColor(DIM),
                             // task list header + add button
-                            El.label().key("taskhdr").x(0).y(356)
+                            El.label().key("taskhdr").x(0).y(Math.round(356 * k))
                                     .text("tasks (keyed list)").textColor(TXT),
-                            El.button().key("addbtn").x(240).y(350).width(92).height(30)
+                            El.button().key("addbtn").x(Math.round(240 * k)).y(Math.round(350 * k))
+                                    .width(Math.round(92 * k)).height(Math.round(30 * k))
                                     .bgColor(0xFF1E3A5F).radius(8)
+                                    .padAll(0)
+                                    .borderWidth(0).scrollMode(0).scrollbarMode(0)
                                     .onClicked(() -> {
                                         List<String> next = new ArrayList<>(tasks.get());
                                         next.add("task " + (next.size() + 1));
                                         tasks.set(next);
                                     })
-                                    .children(El.label().text("+ add").textColor(TXT)),
+                                    .children(El.label().padAll(0)
+                                            .width(Layout.contentSize()).height(Layout.contentSize())
+                                            .prop(PropId.ALIGN, LvAlign.CENTER)
+                                            .text("+ add").textColor(TXT)),
                             // keyed task rows
-                            El.box().key("tasklist").x(0).y(388).width(332).height(170)
+                            // plain container: kill the default theme's white
+                            // bg (BG_OPA=0 via STYLE_EXT, C2 explicit style)
+                            El.box().key("tasklist").x(0).y(Math.round(388 * k))
+                                    .width(Math.round(332 * k)).height(Math.round(170 * k))
+                                    .padAll(0)
+                                    .borderWidth(0)
+                                    .scrollMode(0).scrollbarMode(0)
+                                    .prop(PropId.STYLE_EXT, StyleDescriptor.ext()
+                                            .num(StyleDescriptor.selector(
+                                                    StyleDescriptor.PART_MAIN, 0),
+                                                    StyleDescriptor.STYLE_BG_OPA, 0)
+                                            .num(StyleDescriptor.selector(
+                                                    StyleDescriptor.PART_SCROLLBAR, 0),
+                                                    StyleDescriptor.STYLE_BG_OPA, 0)
+                                            .build())
                                     .children(taskRows.toArray(new El[0])),
                             // rotate button (keyed reorder demo)
-                            El.button().key("shufbtn").x(0).y(566).width(150).height(34)
+                            El.button().key("shufbtn").x(0).y(Math.round(566 * k))
+                                    .width(Math.round(150 * k)).height(Math.round(34 * k))
                                     .bgColor(0xFF2A2F45).radius(8)
+                                    .padAll(0)
+                                    .borderWidth(0).scrollMode(0).scrollbarMode(0)
                                     .onClicked(() -> {
                                         List<String> next = new ArrayList<>(tasks.get());
                                         Collections.rotate(next, 1);
                                         tasks.set(next);
                                     })
-                                    .children(El.label().text("rotate list").textColor(TXT)),
+                                    .children(El.label().padAll(0)
+                                            .width(Layout.contentSize()).height(Layout.contentSize())
+                                            .prop(PropId.ALIGN, LvAlign.CENTER)
+                                            .text("rotate list").textColor(TXT)),
                             // toast: opacity convergence via A1' policy
-                            El.box().key("toast").x(160).y(566).width(172).height(34)
+                            El.box().key("toast").x(Math.round(160 * k)).y(Math.round(566 * k))
+                                    .width(Math.round(172 * k)).height(Math.round(34 * k))
                                     .bgColor(0xFF24303F).radius(8)
+                                    .borderWidth(0)
+                                    .scrollMode(0).scrollbarMode(0)
                                     .transition(Transition.of(PropId.OPA, 250,
                                             Transition.Curve.EASE_OUT))
                                     .opa(toast.get().isEmpty() ? 0 : 255)
-                                    .children(El.label().x(8).y(8)
+                                    .children(El.label().padAll(0)
+                                            .width(Layout.contentSize()).height(Layout.contentSize())
+                                            .prop(PropId.ALIGN, LvAlign.LEFT_MID)
+                                            .x(Math.round(8 * k))
                                             .text(toast.get()).textColor(AMBER)));
         });
         hostRef[0] = host;
@@ -279,8 +336,9 @@ public final class DashboardDemoExample {
             throw new AssertionError("C5: dial must draw after SIZE_CHANGED");
         // screen origin of the dial (for the drag assert): card at (14,112),
         // pad 10, label row ~20px + gap 4 -> compute from layout truth below.
-        dialOrigin[0] = 14 + 10 + (312 - dialSize[0]) / 2f;
-        dialOrigin[1] = 112 + 10 + 20 + 4;
+        // card origin (design units * k), pad 10k, caption row ~20px + gap 4k
+        dialOrigin[0] = (14 + 10) * k + ((332 - 20) * k - dialSize[0]) / 2f;
+        dialOrigin[1] = (98 + 14 + 10) * k + 20 + 4 * k;
 
         // --- C1 accept: VALUE_CHANGED(50) -> zero echo to the slider --------
         Node slider = host.node("slider");

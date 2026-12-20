@@ -245,6 +245,13 @@ enum lvjb_prop_id {
     LVJB_PROP_ANIM_TIMELINE    = 122, /* BLOB: keyframe timeline (see plan) */
     LVJB_PROP_ANIM_PLAY        = 123, /* I32 state: 0 stopped/reset, 1 play, 2 pause */
     LVJB_PROP_ANIM_SEEK        = 124, /* I32 progress 0..65535 (scrub, keeps state) */
+    /* U1 demo fix (append-only): scrolling is layout chrome, not content.
+     * Default theme leaves containers scrollable -> stray scrollbar tracks
+     * and pad-driven content shifts. Explicit knobs, C2-resettable. */
+    LVJB_PROP_SCROLL_MODE      = 125, /* I32 lv_dir_t mask: 0 NONE,1 TOP,2 BOTTOM,
+                                       * 4 LEFT,8 RIGHT,15 ALL (LV_DIR_HOR|VER) */
+    LVJB_PROP_SCROLLBAR_MODE   = 126, /* I32 lv_scrollbar_mode_t: 0 OFF,1 ON,
+                                       * 2 ACTIVE,3 AUTO */
 };
 
 /** Event mask bits (mirrors EventMask.java). */

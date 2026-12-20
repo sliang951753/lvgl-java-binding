@@ -57,6 +57,8 @@ public final class Host {
         DEFAULTS.put(PropId.CLIP_CORNER, 0);
         DEFAULTS.put(PropId.EXT_DRAW_SIZE, 0);
         DEFAULTS.put(PropId.TRANSITION, Transition.none());
+        DEFAULTS.put(PropId.SCROLL_MODE, 15);      // LV_DIR_ALL (theme default)
+        DEFAULTS.put(PropId.SCROLLBAR_MODE, 3);    // LV_SCROLLBAR_MODE_AUTO
     }
 
     /** One mounted element: runtime node + current handlers + last El. */

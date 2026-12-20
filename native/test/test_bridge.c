@@ -7,6 +7,7 @@
  */
 #include "lvjb/lvjb_bridge.h"
 #include "lvjb/lvjb_core.h"
+#include "lvjb/lvjb_registry.h"
 #include "lvjb/lvjb_batch.h"
 #include "lvjb/lvjb_port.h"
 #include "lvjb/lvjb_events.h"
@@ -3644,7 +3645,114 @@ static uint32_t dl_affine(uint8_t *dl, uint32_t d, uint8_t op, const float m[6])
     memcpy(dl+d, m, 24); d+=24;
     return d;
 }
+
+/* gauge arc: PATH_BEGIN + APPEND_ARC (pie=0) + stroke(op 8 or 44) + CLOSE */
+static uint32_t dl_arc_stroke(uint8_t *dl, uint32_t d, float cx, float cy, float r,
+                              float start, float sweep, float width, uint32_t argb,
+                              uint8_t stroke_op)
+{
+    float f; uint32_t uv;
+    dl[d++]=1; dl[d++]=0;                       /* PATH_BEGIN q0 */
+    dl[d++]=33;                                 /* APPEND_ARC */
+    f=cx; memcpy(dl+d,&f,4); d+=4;  f=cy; memcpy(dl+d,&f,4); d+=4;
+    f=r;  memcpy(dl+d,&f,4); d+=4;
+    f=start; memcpy(dl+d,&f,4); d+=4;  f=sweep; memcpy(dl+d,&f,4); d+=4;
+    dl[d++]=0;                                  /* pie=false */
+    dl[d++]=stroke_op;                          /* STROKE(8) or STROKE_OPEN(44) */
+    f=width; memcpy(dl+d,&f,4); d+=4;
+    uv=argb; memcpy(dl+d,&uv,4); d+=4;
+    dl[d++]=2; dl[d++]=0;                       /* cap ROUND, join MITER */
+    dl[d++]=6;                                  /* CLOSE */
+    return d;
+}
 #endif
+
+/* U1 demo regression: op 44 STROKE_OPEN must NOT stroke the close chord.
+ * A 180deg top-half gauge arc: with legacy STROKE(8) the chord across the
+ * diameter is painted; with STROKE_OPEN(44) the chord region stays bg. */
+
+static void test_stroke_open(void)
+{
+#if LVJB_PORT_HEADLESS
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {320, 240, "stroke_open"};
+    CHECK(port->init(&cfg) == 0);
+
+    /* VECTOR node 245 at (0,0), 200x120 */
+    uint8_t b[256] = {0};
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=2;
+    b[16]=LVJB_OP_CREATE; b[17]=245; b[25]=LVJB_WIDGET_VECTOR;
+    b[31]=LVJB_OP_UPDATE; b[32]=245; b[36]=4;
+    uint32_t o = 38;
+    b[o++]=LVJB_PROP_X; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=0; o+=3;
+    b[o++]=LVJB_PROP_Y; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=0; o+=3;
+    b[o++]=LVJB_PROP_WIDTH; b[o++]=0; b[o++]=LVJB_VT_I32;
+    int32_t w200=200; memcpy(b+o,&w200,4); o+=4;
+    b[o++]=LVJB_PROP_HEIGHT; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=120; o+=3;
+    CHECK(lvjb_apply_batch(b, o) == 0);
+    lv_obj_update_layout(lv_screen_active());
+
+    static uint8_t dl[512]; uint32_t d;
+    /* arc: center (100,60) r=50, start 180deg sweep 180 -> top half.
+     * endpoints (50,60) and (150,60); chord = horizontal line y=60. */
+    d = 0;
+    d = dl_rect_cmd(dl, d, 0, 0, 200, 120, 0, 0xFF203040);
+    d = dl_arc_stroke(dl, d, 100, 60, 50, 180, 180, 6, 0xFF30B060, 8);
+    CHECK(dl_send(245, dl, d, 5) == 0);
+    lv_refr_now(NULL);
+    CHECK(px_is(100, 10, 0xFF30B060));   /* arc top: painted */
+    CHECK(px_is(100, 60, 0xFF30B060));   /* legacy chord: painted (the bug) */
+
+    /* same geometry with STROKE_OPEN(44): arc painted, chord NOT */
+    d = 0;
+    d = dl_rect_cmd(dl, d, 0, 0, 200, 120, 0, 0xFF203040);
+    d = dl_arc_stroke(dl, d, 100, 60, 50, 180, 180, 6, 0xFF30B060, 44);
+    CHECK(dl_send(245, dl, d, 5) == 0);
+    lv_refr_now(NULL);
+    CHECK(px_is(100, 10, 0xFF30B060));   /* arc top: still painted */
+    CHECK(px_is(100, 60, 0xFF203040));   /* chord midpoint: background */
+    CHECK(px_is(80, 60, 0xFF203040));    /* chord interior: background */
+    CHECK(px_is(120, 60, 0xFF203040));
+    CHECK(px_is(50, 60, 0xFF30B060));    /* endpoint caps: painted */
+    CHECK(px_is(150, 60, 0xFF30B060));
+
+    lvjb_core_deinit();
+    port->deinit();
+#endif
+}
+
+/* U1 demo regression: props 125/126 scroll knobs reach LVGL. */
+static void test_scroll_props(void)
+{
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {320, 240, "scroll"};
+    CHECK(port->init(&cfg) == 0);
+
+    uint8_t b[128] = {0};
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=1;
+    b[16]=LVJB_OP_CREATE; b[17]=246; b[25]=LVJB_WIDGET_OBJ;
+    CHECK(lvjb_apply_batch(b, 31) == 0);
+    lv_obj_t *o = lvjb_registry_get(246);
+    CHECK(o != NULL);
+
+    uint8_t u[128];
+    CHECK(lvjb_apply_batch(u, i32_update(u, 246, LVJB_PROP_SCROLL_MODE, LV_DIR_NONE)) == 0);
+    CHECK(lv_obj_get_scroll_dir(o) == LV_DIR_NONE);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 246, LVJB_PROP_SCROLLBAR_MODE,
+                                         LV_SCROLLBAR_MODE_OFF)) == 0);
+    CHECK(lv_obj_get_scrollbar_mode(o) == LV_SCROLLBAR_MODE_OFF);
+    /* restore defaults (C2 reset path uses the same wire props) */
+    CHECK(lvjb_apply_batch(u, i32_update(u, 246, LVJB_PROP_SCROLL_MODE, LV_DIR_ALL)) == 0);
+    CHECK(lv_obj_get_scroll_dir(o) == LV_DIR_ALL);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 246, LVJB_PROP_SCROLLBAR_MODE,
+                                         LV_SCROLLBAR_MODE_AUTO)) == 0);
+    CHECK(lv_obj_get_scrollbar_mode(o) == LV_SCROLLBAR_MODE_AUTO);
+
+    lvjb_core_deinit();
+    port->deinit();
+}
 
 static void test_d0_scope_transform(void)
 {
@@ -4032,6 +4140,12 @@ int main(int argc, char **argv)
 
     printf("RUN display-list TTF text (D0)\n");
     test_d0_dl_ttf();
+
+    printf("RUN open stroke, no close chord (op 44)\n");
+    test_stroke_open();
+
+    printf("RUN scroll knobs (props 125/126)\n");
+    test_scroll_props();
 
     if (argc > 1) {
         fprintf(stderr, "W4 step 18-pre: entering wire block\n"); fflush(stderr);

@@ -91,6 +91,11 @@ enum {
      * ops stay absolute (Java DrawScope folds translation at encode). */
     LVJB_DL_SAVE         = 42,
     LVJB_DL_RESTORE      = 43,
+    /* U1 demo fix (append-only): stroke WITHOUT the implicit close chord.
+     * Same payload as STROKE (f32 width | u32 argb | u8 cap | u8 join).
+     * Replay flushes the open path BEFORE appending LV_VECTOR_PATH_OP_CLOSE,
+     * so gauge arcs / open polylines stroke end-to-end with no chord. */
+    LVJB_DL_STROKE_OPEN  = 44,
 };
 
 /** Compile (or reuse by content hash) + attach to node; invalidates obj. */

@@ -48,6 +48,9 @@ public final class DisplayList {
      *  global last-writer-wins semantics are kept (wire v1 compatible).
      *  Scope affects the vector family only; native ops stay absolute. */
     public static final int CMD_SAVE = 42, CMD_RESTORE = 43;
+    /** U1 demo fix (append-only): stroke without the implicit close chord
+     *  (gauge arcs, open polylines). Same payload as STROKE. */
+    public static final int CMD_STROKE_OPEN = 44;
     /** D0: text() font sentinel — use the node's FONT-prop TTF binding
      *  (FontRegistry). Node must carry a FONT prop; text is skipped
      *  (not an error) if no binding exists. Enables CJK/custom self-drawn
@@ -114,7 +117,15 @@ public final class DisplayList {
         public Builder close() { needPath(); cmd(CMD_CLOSE); inPath = false; return this; }
         public Builder fill(Color c) { cmd(CMD_FILL); u32(c.argb); return this; }
         public Builder stroke(float width, Color c, int cap, int join) {
-            cmd(CMD_STROKE); f32(width); u32(c.argb); out.write(cap); out.write(join); return this;
+            cmd(CMD_STROKE); f32(width); u32(c.argb); out.write(cap); out.write(join);
+            return this;
+        }
+        /** Op 44 (append-only): stroke WITHOUT the implicit close chord.
+         *  For gauge arcs / open polylines: the path is flushed open, then
+         *  the trailing close() only terminates the stream (no re-flush). */
+        public Builder strokeOpen(float width, Color c, int cap, int join) {
+            cmd(CMD_STROKE_OPEN); f32(width); u32(c.argb); out.write(cap); out.write(join);
+            return this;
         }
         public Builder transform(float a, float b, float c, float d, float e, float f) {
             cmd(CMD_TRANSFORM); f32(a); f32(b); f32(c); f32(d); f32(e); f32(f); return this;

@@ -211,6 +211,7 @@ static void matrix_from_affine(lv_matrix_t *m, const float *f)
     m->m[1][0] = f[1]; m->m[1][1] = f[3]; m->m[1][2] = f[5];
 }
 
+
 static compiled_dl *compile(const uint8_t *bytes, uint32_t len)
 {
     cur c = { bytes, bytes + len, false };
@@ -227,6 +228,8 @@ static compiled_dl *compile(const uint8_t *bytes, uint32_t len)
     lv_matrix_identity(&dl->transform);
 
     lv_vector_path_t *path = NULL;
+    /* STROKE_OPEN consumed: suppress path_close for the matching CLOSE. */
+    bool path_open = false;
     int clip_depth = 0;
     /* D0: transform scope stack. TRANSFORM (op 9) semantics depend on
      * mode: legacy (no SAVE anywhere) = global last-writer-wins matrix
@@ -279,15 +282,23 @@ static compiled_dl *compile(const uint8_t *bytes, uint32_t len)
                 }
                 break;
             case LVJB_DL_CLOSE:
-                if (path) lv_vector_path_close(path);
+                if (path && !path_open) lv_vector_path_close(path);
                 path = NULL;
+                path_open = false;
                 break;
             case LVJB_DL_FILL:
                 cmd->argb = c_u32(&c);
                 break;
             case LVJB_DL_STROKE:
+            case LVJB_DL_STROKE_OPEN:
                 cmd->f[0] = c_f32(&c); cmd->argb = c_u32(&c);
                 cmd->b0 = c_u8(&c); cmd->b1 = c_u8(&c);
+                /* STROKE_OPEN marks the path open: the NEXT CLOSE must not
+                 * emit LV_VECTOR_PATH_OP_CLOSE into the path itself. The
+                 * stroke flush here already copies the open path; skipping
+                 * the close op keeps both the SOLID stroke pipeline
+                 * (outline.closed=false) and any later FILL chord-free. */
+                if (cmd->op == LVJB_DL_STROKE_OPEN) path_open = true;
                 break;
             case LVJB_DL_TRANSFORM:
                 for (int k = 0; k < 6; k++) cmd->f[k] = c_f32(&c);
@@ -493,6 +504,17 @@ static compiled_dl *compile(const uint8_t *bytes, uint32_t len)
                 for (int k = 0; k < 5; k++) cmd->f[k] = c_f32(&c);
                 cmd->b0 = c_u8(&c);
                 {
+                    /* LVGL 9.6.1 BUG WORKAROUND: lv_vector_path_append_arc
+                     * computes the LAST segment's sweep as fmodf(sweep, 90deg);
+                     * when sweep is an exact multiple of 90 the remainder is
+                     * ~1e-7 (positive) or ~90-eps (negative sweep) instead of
+                     * 90, so the final quadrant collapses to a point (or
+                     * overshoots). Nudge exact multiples off the boundary by
+                     * 1e-3 deg — visually identical, numerically stable. */
+                    float sweep = cmd->f[4];
+                    float rem = fmodf(fabsf(sweep), 90.0f);
+                    if (rem < 0.01f || rem > 89.99f)
+                        cmd->f[4] = sweep + (sweep >= 0 ? 0.001f : -0.001f);
                     lv_fpoint_t ctr = { cmd->f[0], cmd->f[1] };
                     lv_vector_path_append_arc(path, &ctr, cmd->f[2],
                                               cmd->f[3], cmd->f[4], cmd->b0 != 0);
@@ -841,6 +863,7 @@ static void replay_cmds(const compiled_dl *dl, uint16_t start, uint16_t end,
                 if (path) lv_draw_vector_dsc_add_path(dsc, path);
                 break;
             case LVJB_DL_STROKE:
+            case LVJB_DL_STROKE_OPEN:
                 lv_draw_vector_dsc_set_stroke_color32(dsc, argb32(cmd->argb));
                 lv_draw_vector_dsc_set_stroke_opa(dsc, (cmd->argb >> 24) & 0xFF);
                 lv_draw_vector_dsc_set_stroke_width(dsc, cmd->f[0]);
@@ -849,7 +872,16 @@ static void replay_cmds(const compiled_dl *dl, uint16_t start, uint16_t end,
                 have_stroke = true;
                 if (path) {
                     if (!have_fill) lv_draw_vector_dsc_set_fill_opa(dsc, LV_OPA_TRANSP);
+                    /* op 44 STROKE_OPEN: the compile stage suppressed the
+                     * CLOSE op inside the path itself, so this flush copies
+                     * an OPEN contour (outline.closed=false -> _endSubPath
+                     * emits caps, no chord). Drop the pointer so the later
+                     * CLOSE cannot re-add it. */
                     lv_draw_vector_dsc_add_path(dsc, path);
+                    if (cmd->op == LVJB_DL_STROKE_OPEN) {
+                        path = NULL;
+                        have_fill = have_stroke = false;
+                    }
                 }
                 break;
             case LVJB_DL_CLOSE:
