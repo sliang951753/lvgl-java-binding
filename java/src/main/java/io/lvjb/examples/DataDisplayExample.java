@@ -3,6 +3,7 @@ package io.lvjb.examples;
 import io.lvjb.generated.LvChartAxis;
 import io.lvjb.generated.LvChartType;
 import io.lvjb.generated.LvScaleMode;
+import io.lvjb.runtime.Color;
 import io.lvjb.runtime.Display;
 import io.lvjb.runtime.EventDispatcher;
 import io.lvjb.runtime.NativeBridge;
@@ -86,7 +87,7 @@ public final class DataDisplayExample {
         Node led = store.create(WidgetType.LED, null);
         led.set(PropId.X, 170).set(PropId.Y, 440)
            .set(PropId.WIDTH, 24).set(PropId.HEIGHT, 24)
-           .set(PropId.LED_COLOR, 0xFF30B060).set(PropId.BRIGHTNESS, 220);
+           .set(PropId.LED_COLOR, Color.of(0xFF30B060)).set(PropId.BRIGHTNESS, 220);
         Node spinner = store.create(WidgetType.SPINNER, null);
         spinner.set(PropId.X, 240).set(PropId.Y, 420)
                .set(PropId.WIDTH, 48).set(PropId.HEIGHT, 48)
@@ -101,7 +102,7 @@ public final class DataDisplayExample {
         span.set(PropId.SPANS, Display.spans(
                 new String[]{"status: ", "BUSY"},
                 new int[]{0xFF808080, 0xFFD08030}));
-        led.set(PropId.LED_COLOR, 0xFFD08030);
+        led.set(PropId.LED_COLOR, Color.of(0xFFD08030));
         if (!pump.tick()) throw new AssertionError("expected update batch");
         Thread.sleep(150);
 

@@ -11,17 +11,16 @@
 #include <string.h>
 
 JNIEXPORT jint JNICALL
-Java_io_lvjb_runtime_NativeBridge_applyBatch(JNIEnv *env, jclass cls, jobject buf)
+Java_io_lvjb_runtime_NativeBridge_applyBatch(JNIEnv *env, jclass cls, jobject buf, jint len)
 {
     (void)cls;
-    if (!buf) return -1;
+    if (!buf || len <= 0) return -1;
     uint8_t *base = (*env)->GetDirectBufferAddress(env, buf);
     jlong cap = (*env)->GetDirectBufferCapacity(env, buf);
-    if (!base || cap <= 0) return -1;
-    /* Wire contract: exactly limit bytes are the batch. Direct buffers
-     * expose no position/limit to JNI, so the Java pump size-slices the
-     * reusable buffer before calling (RuntimePump.submit). */
-    return lvjb_bridge_submit_batch(base, (uint32_t)cap) == 0 ? 0 : -1;
+    if (!base || cap < len) return -1;
+    /* H1: explicit length — Java reuses ONE grow-only direct buffer and
+     * passes the batch size; no per-frame exact-capacity slice alloc. */
+    return lvjb_bridge_submit_batch(base, (uint32_t)len) == 0 ? 0 : -1;
 }
 
 JNIEXPORT jint JNICALL

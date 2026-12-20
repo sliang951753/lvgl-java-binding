@@ -18,6 +18,11 @@ public final class StateStore {
     private final Deque<Node> pendingDeletes = new ArrayDeque<>();
     private int nextId = 1;
     private int seq;
+    /** H1: optional listener cleanup hook (set by RuntimePump). */
+    private EventDispatcher dispatcher;
+
+    /** Wire the dispatcher so delete() also drops the node's listeners. */
+    public void setDispatcher(EventDispatcher d) { this.dispatcher = d; }
 
     public Node create(WidgetType type, Node parent) {
         if (parent != null && parent.deleted) {
@@ -44,6 +49,13 @@ public final class StateStore {
     private void markSubtreeDeleted(Node n) {
         for (Node c : new ArrayList<>(n.children)) markSubtreeDeleted(c);
         n.deleted = true;
+        if (dispatcher != null) dispatcher.forgetNode(n.id);
+        if (n.created) {
+            /* H1: never sent on the wire — elide entirely instead of
+             * emitting a DELETE for an id C has never seen. */
+            nodes.remove(n.id);
+            return;
+        }
         pendingDeletes.add(n); // post-order => children enqueued before parent
     }
 

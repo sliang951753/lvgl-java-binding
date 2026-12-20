@@ -60,9 +60,19 @@ int lvjb_registry_init(void)
 
 void lvjb_registry_deinit(void)
 {
-    for (uint32_t i = 0; i < g_cap; i++)
-        if (g_slots[i].id && g_slots[i].obj)
-            lv_obj_delete(g_slots[i].obj);
+    /* H1: reuse the normal remove path. The old hash-order lv_obj_delete
+     * loop was a UAF: deleting a parent cascades the subtree, later slots
+     * then deleted dangling children. It also skipped g_on_remove, leaking
+     * anim/vector/canvas/font side tables across stop/start.
+     * lvjb_registry_remove() drops descendants + fires the callback, so
+     * already-cascaded entries are simply gone when their turn comes. */
+    while (g_slots && g_count) {
+        uint32_t i;
+        for (i = 0; i < g_cap; i++)
+            if (g_slots[i].id) break;
+        if (i == g_cap) break; /* defensive: count/table out of sync */
+        lvjb_registry_remove(g_slots[i].id, true);
+    }
     free(g_slots);
     g_slots = NULL; g_cap = 0; g_count = 0;
 }
@@ -138,12 +148,12 @@ void lvjb_registry_remove(uint32_t id, bool delete_obj)
                 if (p == obj) { descendant = true; break; }
             }
             if (descendant) {
-                if (g_on_remove) g_on_remove(g_slots[k].obj);
+                if (g_on_remove) g_on_remove(g_slots[k].id, g_slots[k].obj);
                 k = tombstone(g_slots[k].id); /* rescan from hole */
             }
             else k++;
         }
-        if (g_on_remove) g_on_remove(obj);
+        if (g_on_remove) g_on_remove(id, obj);
         lv_obj_delete(obj);
         g_in_remove = false;
     }

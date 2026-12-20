@@ -44,6 +44,7 @@ typedef struct {
     lv_obj_t *obj;
     uint32_t java_id;
     uint32_t mask;
+    bool hooked;      /* single ALL-codes trampoline registered on obj */
 } sub_entry;
 
 #define SUB_CAP 128
@@ -70,6 +71,15 @@ static void trampoline(lv_event_t *e)
     sub_entry *s = sub_find(obj);
     if (!s) return;
     lv_event_code_t code = lv_event_get_code(e);
+    /* H1: ONE ALL-codes hook per object; the mask filters HERE. The old
+     * per-code registrations all shared (trampoline, user_data=NULL), so
+     * lv_obj_remove_event_cb_with_user_data — which removes ALL matching
+     * dsc, not the first — tore down every subscription when one bit was
+     * unsubscribed. Mask-only sync has no LVGL event-list churn at all. */
+    uint32_t bit = 0;
+    for (size_t i = 0; i < MAP_LEN; i++)
+        if (g_map[i].code == code) { bit = g_map[i].bit; break; }
+    if (!bit || !(s->mask & bit)) return;
 
     lvjb_event_rec rec;
     memset(&rec, 0, sizeof rec);
@@ -138,24 +148,28 @@ void lvjb_events_sync(lv_obj_t *obj, uint32_t java_id, uint32_t mask)
         s = sub_alloc(obj);
         if (!s) return;
         s->mask = 0;
+        s->hooked = false;
     }
     s->java_id = java_id;
-    for (size_t i = 0; i < MAP_LEN; i++) {
-        bool was = (s->mask & g_map[i].bit) != 0;
-        bool now = (mask & g_map[i].bit) != 0;
-        if (now && !was)
-            lv_obj_add_event_cb(obj, trampoline, g_map[i].code, NULL);
-        else if (was && !now)
-            lv_obj_remove_event_cb_with_user_data(obj, trampoline, NULL);
+    /* H1: register ONE ALL-codes hook on first subscription; never remove
+     * per-code (see trampoline comment). Unsubscribe = mask update only. */
+    if (mask && !s->hooked) {
+        lv_obj_add_event_cb(obj, trampoline, LV_EVENT_ALL, NULL);
+        s->hooked = true;
     }
     s->mask = mask;
-    if (!mask) { s->obj = NULL; s->mask = 0; }
+    if (!mask) {
+        /* keep the hook installed but inert (mask=0 filters everything);
+         * forget() on delete releases the slot. Removing the hook here
+         * would be safe too, but keeping it makes re-subscribe O(1). */
+        s->java_id = 0;
+    }
 }
 
 void lvjb_events_forget(lv_obj_t *obj)
 {
     sub_entry *s = sub_find(obj);
-    if (s) { s->obj = NULL; s->mask = 0; s->java_id = 0; }
+    if (s) { s->obj = NULL; s->mask = 0; s->java_id = 0; s->hooked = false; }
 }
 
 uint32_t lvjb_events_mask_of(lv_obj_t *obj)

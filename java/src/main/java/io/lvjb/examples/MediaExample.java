@@ -1,6 +1,7 @@
 package io.lvjb.examples;
 
 import io.lvjb.runtime.AssetRegistry;
+import io.lvjb.runtime.Color;
 import io.lvjb.runtime.EventDispatcher;
 import io.lvjb.runtime.Media2;
 import io.lvjb.runtime.NativeBridge;
@@ -70,7 +71,7 @@ public final class MediaExample {
         qr.set(PropId.X, 170).set(PropId.Y, 150)
           .set(PropId.QR_SIZE, 100)
           .set(PropId.QR_DATA, "https://lvgl.io")
-          .set(PropId.QR_DARK, 0xFF203040).set(PropId.QR_LIGHT, 0xFFF0F0F0);
+          .set(PropId.QR_DARK, Color.of(0xFF203040)).set(PropId.QR_LIGHT, Color.of(0xFFF0F0F0));
 
         // --- barcode (explicit height: non-tiled fit needs it) ---
         Node bc = store.create(WidgetType.BARCODE, null);

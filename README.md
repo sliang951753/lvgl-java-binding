@@ -29,9 +29,9 @@ native/            C implementation (renderer + port layer + JNI bridge)
   src/port/        Platform adapters (SDL first; EGL/DRM later)
 java/              Java side: state model, widget tree, generated types
 tools/codegen/     LVGL header parser -> Java source generator
-cmake/             Build modules (FetchContent for LVGL, JNI wiring)
+CMakeLists.txt     Root build (FetchContent for LVGL, JNI wiring)
 docs/              Design documents
-examples/          Sample applications
+java/.../examples/ Sample applications (io.lvjb.examples)
 ```
 
 ## Build (planned)
@@ -56,8 +56,8 @@ LVGL checkout expected at `build/lvgl-961` (or set `LVGL_DIR`).
 ## Status
 
 - M0 done: skeleton + design docs.
-- M1 done: codegen generates 14 constant classes (203 constants) from
-  LVGL v9.6.1 public headers (`include/lvgl/**`).
+- M1 done: codegen generates 26 constant classes (288 constants) from
+  LVGL v9.6.1 public headers (`include/lvgl/**`); allowlist grows append-only.
 - Java state core done (pre-M3): Node/StateStore/BatchWriter/EventRecord/
   EventDispatcher/DisplayList/Color — all `java.base`-only, unit-tested.
 - M4 done: events + vector render + style/layout descriptors (M4c) +

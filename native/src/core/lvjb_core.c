@@ -72,7 +72,7 @@ static lv_color_t argb_to_color(uint32_t argb)
     return lv_color_make((argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF);
 }
 
-static bool apply_generic_prop(lv_obj_t *obj, uint16_t prop, const lvjb_value_view *v)
+static bool apply_generic_prop(uint32_t id, lv_obj_t *obj, uint16_t prop, const lvjb_value_view *v)
 {
     switch (prop) {
         case LVJB_PROP_X:            lv_obj_set_x(obj, v->i32); return true;
@@ -137,15 +137,15 @@ static bool apply_generic_prop(lv_obj_t *obj, uint16_t prop, const lvjb_value_vi
             else lv_obj_remove_state(obj, LV_STATE_CHECKED);
             return true;
         case LVJB_PROP_EVENT_MASK:
-            lvjb_events_sync(obj, lvjb_registry_id_of(obj), (uint32_t)v->i32);
+            lvjb_events_sync(obj, id, (uint32_t)v->i32);
             return true;
         case LVJB_PROP_DISPLAY_LIST:
             if (v->type == LVJB_VT_BLOB)
-                lvjb_vector_set_display_list(lvjb_registry_id_of(obj), v->blob, v->blob_len);
+                lvjb_vector_set_display_list(id, v->blob, v->blob_len);
             return true;
         case LVJB_PROP_TRANSFORM:
             if (v->type == LVJB_VT_BLOB)
-                lvjb_vector_set_transform(lvjb_registry_id_of(obj), v->blob, v->blob_len);
+                lvjb_vector_set_transform(id, v->blob, v->blob_len);
             return true;
         case LVJB_PROP_BG_GRAD:
             return v->type == LVJB_VT_BLOB &&
@@ -167,13 +167,13 @@ static bool apply_generic_prop(lv_obj_t *obj, uint16_t prop, const lvjb_value_vi
                    lvjb_layout_flex_item(obj, v->blob, v->blob_len);
         case LVJB_PROP_GRID:
             return v->type == LVJB_VT_BLOB &&
-                   lvjb_layout_grid(obj, lvjb_registry_id_of(obj), v->blob, v->blob_len);
+                   lvjb_layout_grid(obj, id, v->blob, v->blob_len);
         case LVJB_PROP_GRID_CELL:
             return v->type == LVJB_VT_BLOB &&
                    lvjb_layout_grid_cell(obj, v->blob, v->blob_len);
         case LVJB_PROP_FONT:
             return v->type == LVJB_VT_BLOB &&
-                   lvjb_fonts_apply(obj, lvjb_registry_id_of(obj),
+                   lvjb_fonts_apply(obj, id,
                                     v->blob, v->blob_len);
         default: return false;
     }
@@ -333,7 +333,7 @@ static int op_update(cursor *c)
          * here BEFORE the widget vtable so slider/bar VALUE animates too. */
         if (lvjb_anim_apply_prop(obj, id, prop, &v)) continue;
         if (vt && vt->set_prop && vt->set_prop(obj, prop, &v)) continue;
-        if (!apply_generic_prop(obj, prop, &v))
+        if (!apply_generic_prop(id, obj, prop, &v))
             fprintf(stderr, "lvjb: node %u: unknown prop %u ignored\n", id, prop);
     }
     return 0;
@@ -354,7 +354,10 @@ static int op_reparent(cursor *c)
 {
     uint32_t id = rd_u32(c);
     uint32_t parent_id = rd_u32(c);
-    uint16_t index = rd_u16(c);
+    /* H1: index is a SIGNED i16 on the wire (-1 = append, LVGL semantics).
+     * The old uint16 read turned -1 into 65535 (harmless no-op by luck:
+     * >= child_count bails out — but explicit -1 is the contract). */
+    int32_t index = (int16_t)rd_u16(c);
     if (c->bad) return -4;
     lv_obj_t *obj = lvjb_registry_get(id);
     lv_obj_t *parent = parent_id == LVJB_PARENT_SCREEN
@@ -368,7 +371,7 @@ static int op_reparent(cursor *c)
 static int op_reorder(cursor *c)
 {
     uint32_t id = rd_u32(c);
-    uint16_t index = rd_u16(c);
+    int32_t index = (int16_t)rd_u16(c);   /* signed, see op_reparent */
     if (c->bad) return -4;
     lv_obj_t *obj = lvjb_registry_get(id);
     if (!obj) return -4;
@@ -378,19 +381,21 @@ static int op_reorder(cursor *c)
 
 /* --- entry points ---------------------------------------------------------- */
 
-static void on_registry_remove(lv_obj_t *obj)
+static void on_registry_remove(uint32_t id, lv_obj_t *obj)
 {
+    /* H1: id comes from the registry — the old code did TEN O(N) reverse
+     * lookups of the same obj here (O(N^2) on subtree deletes). */
     lvjb_events_forget(obj);
-    lvjb_anim_forget(lvjb_registry_id_of(obj));
-    lvjb_vector_forget(lvjb_registry_id_of(obj));
-    lvjb_layout_forget(lvjb_registry_id_of(obj));
-    lvjb_fonts_forget(lvjb_registry_id_of(obj));
-    lvjb_media_forget(lvjb_registry_id_of(obj));
-    lvjb_forms_forget(lvjb_registry_id_of(obj));
-    lvjb_nav_forget(lvjb_registry_id_of(obj));
-    lvjb_display_forget(lvjb_registry_id_of(obj));
-    lvjb_media2_forget(lvjb_registry_id_of(obj));
-    lvjb_canvas_forget(lvjb_registry_id_of(obj));
+    lvjb_anim_forget(id);
+    lvjb_vector_forget(id);
+    lvjb_layout_forget(id);
+    lvjb_fonts_forget(id);
+    lvjb_media_forget(id);
+    lvjb_forms_forget(id);
+    lvjb_nav_forget(id);
+    lvjb_display_forget(id);
+    lvjb_media2_forget(id);
+    lvjb_canvas_forget(id);
     lvjb_canvas_src_release(obj);
 }
 

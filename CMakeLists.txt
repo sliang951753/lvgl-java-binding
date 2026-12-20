@@ -71,8 +71,9 @@ add_library(lvjb_core STATIC
     native/src/core/lvjb_anim.c
 )
 target_include_directories(lvjb_core PUBLIC native/include)
-# D1: lvjb_vector.c includes draw/lv_draw_vector_private.h (base.obj)
-target_include_directories(lvjb_core PRIVATE ${lvgl_SOURCE_DIR}/src)
+# H1: NO ${lvgl_SOURCE_DIR}/src include — the public-API-only red line is
+# now compiler-enforced (lesson 35 removed all *_private.h includes; the
+# D1-era include path was stale and would silently re-allow them).
 target_link_libraries(lvjb_core PUBLIC lvgl)
 find_package(Threads REQUIRED)
 target_link_libraries(lvjb_core PUBLIC Threads::Threads)
@@ -135,8 +136,8 @@ if(LVJB_BUILD_TESTS)
     if(LVJB_PORT STREQUAL "headless")
         target_compile_definitions(test_bridge PRIVATE LVJB_PORT_HEADLESS=1)
     endif()
-    # D1 draw-task introspection includes draw/lv_draw_private.h
-    target_include_directories(test_bridge PRIVATE ${lvgl_SOURCE_DIR}/src)
+    # H1: no src include here either — tests are public-API-only too
+    # (the D1c flush-area probe uses the headless port's own hook).
     # real TTF files from the pinned LVGL checkout; absolute paths so ctest
     # works regardless of its working directory
     target_compile_definitions(test_bridge PRIVATE

@@ -29,8 +29,10 @@ uint32_t lvjb_registry_count(void);
 /** Reverse lookup: java id for an lv obj (0 if not registered). */
 uint32_t lvjb_registry_id_of(lv_obj_t *obj);
 
-/** Called for every obj (incl. descendants) right before it is deleted. */
-typedef void (*lvjb_registry_remove_cb)(lv_obj_t *obj);
+/** Called for every obj (incl. descendants) right before it is deleted.
+ *  H1: the id is passed in — the registry knows it at every call site, so
+ *  implementations never need the O(N) reverse lookup. */
+typedef void (*lvjb_registry_remove_cb)(uint32_t id, lv_obj_t *obj);
 void lvjb_registry_set_remove_cb(lvjb_registry_remove_cb cb);
 
 #ifdef __cplusplus

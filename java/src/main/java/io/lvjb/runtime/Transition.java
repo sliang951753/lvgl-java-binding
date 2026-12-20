@@ -198,6 +198,13 @@ public final class Transition {
         return n.set(propId, target);
     }
 
+    /** Color-target overload (H1: colors are typed values on the wire). */
+    public static Node animate(Node n, int propId, Color target,
+                               int durationMs, int curve) {
+        n.set(PropId.TRANSITION, of(propId, durationMs, curve));
+        return n.set(propId, target);
+    }
+
     /** Set timeline content (does not start playback). */
     public static Node timeline(Node n, byte[] blob) {
         return n.set(PropId.ANIM_TIMELINE, blob);

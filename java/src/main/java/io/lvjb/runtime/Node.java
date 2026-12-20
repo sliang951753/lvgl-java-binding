@@ -61,7 +61,7 @@ public final class Node {
     public Node set(int propId, int value)    { return set(propId, (Object) value); }
     public Node set(int propId, float value)  { return set(propId, (Object) value); }
     public Node set(int propId, String value) { return set(propId, (Object) value); }
-    public Node set(int propId, Color value)  { return set(propId, (Object) value.argb); }
+    public Node set(int propId, Color value)  { return set(propId, (Object) value); }
     public Node set(int propId, byte[] value) { return set(propId, (Object) value.clone()); }
 
     @SuppressWarnings("unchecked")
@@ -74,14 +74,19 @@ public final class Node {
 
     /** Subscribe to events (declarative; CREATE mask + EVENT_MASK prop on change). */
     public Node enableEvents(int mask) {
+        return setEvents(eventMask | mask);
+    }
+
+    /** Replace the event subscription set (H1: unsubscribe is now possible;
+     *  mask=0 silences everything). Equal mask => no-op. */
+    public Node setEvents(int mask) {
         checkAlive();
-        int merged = eventMask | mask;
-        if (merged != eventMask) {
-            eventMask = merged;
+        if (mask != eventMask) {
+            eventMask = mask;
             if (!created) {
                 // existing node: re-subscribe via a regular property update
-                props.put(PropId.EVENT_MASK, merged);
-                dirtyProps.put(PropId.EVENT_MASK, merged);
+                props.put(PropId.EVENT_MASK, mask);
+                dirtyProps.put(PropId.EVENT_MASK, mask);
             }
         }
         return this;

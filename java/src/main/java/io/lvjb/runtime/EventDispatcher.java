@@ -65,6 +65,31 @@ public final class EventDispatcher {
              .add(l);
     }
 
+    /** H1: unsubscribe one listener (no-op when absent). Empty maps are
+     *  pruned so deleted nodes don't pin listeners/closures forever. */
+    public void off(int nodeId, int singleBitMask, Listener l) {
+        int code = EventMask.toLvEventCode(singleBitMask);
+        if (code < 0) throw new IllegalArgumentException("not a single-bit mask: " + singleBitMask);
+        Map<Integer, Map<Integer, List<Listener>>> table =
+                (singleBitMask == EventMask.ANIM_READY || singleBitMask == EventMask.ANIM_CANCEL)
+                        ? byNodeAnim : byNode;
+        Map<Integer, List<Listener>> m = table.get(nodeId);
+        if (m == null) return;
+        List<Listener> ls = m.get(code);
+        if (ls == null) return;
+        ls.remove(l);
+        if (ls.isEmpty()) m.remove(code);
+        if (m.isEmpty()) table.remove(nodeId);
+    }
+
+    /** H1: drop ALL listeners for a deleted node (both routing tables).
+     *  Call from the delete path (StateStore.delete does it automatically
+     *  when wired via setDispatcher; reconcilers must call it too). */
+    public void forgetNode(int nodeId) {
+        byNode.remove(nodeId);
+        byNodeAnim.remove(nodeId);
+    }
+
     public void dispatch(EventRecord[] records) {
         for (EventRecord r : records) {
             Map<Integer, Map<Integer, List<Listener>>> table =

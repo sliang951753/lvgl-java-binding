@@ -75,7 +75,9 @@ public final class BatchWriter {
         opCount++;
     }
 
-    /** props: propId -> Integer | Float | String | byte[] (blob). */
+    /** props: propId -> Integer | Color | Float | String | byte[] (blob).
+     *  H1: Color stays a typed value — VT_U32 is derived from the value's
+     *  type, not a hardcoded prop-id list (new color props can't misencode). */
     public void update(int id, Map<Integer, Object> props) {
         if (props.isEmpty()) throw new IllegalArgumentException("empty UPDATE");
         if (props.size() > 0xFFFF) throw new IllegalArgumentException("too many props");
@@ -92,15 +94,10 @@ public final class BatchWriter {
             int propId = e.getKey();
             Object v = e.getValue();
             buf.putShort((short) propId);
-            if (v instanceof Integer) {
-                int iv = (Integer) v;
-                // color props travel as U32, everything else I32
-                boolean unsigned = propId == PropId.BG_COLOR || propId == PropId.TEXT_COLOR
-                        || propId == PropId.BORDER_COLOR || propId == PropId.LED_COLOR
-                        || propId == PropId.QR_DARK || propId == PropId.QR_LIGHT
-                        || propId == PropId.BC_DARK || propId == PropId.BC_LIGHT
-                        || propId == PropId.CANVAS_CLEAR;
-                buf.put((byte) (unsigned ? VT_U32 : VT_I32)).putInt(iv);
+            if (v instanceof Color) {
+                buf.put((byte) VT_U32).putInt(((Color) v).argb);
+            } else if (v instanceof Integer) {
+                buf.put((byte) VT_I32).putInt((Integer) v);
             } else if (v instanceof Float) {
                 buf.put((byte) VT_F32).putFloat((Float) v);
             } else if (v instanceof String) {
@@ -122,6 +119,8 @@ public final class BatchWriter {
 
     /** Patch header, flip, return the ready-to-send slice (position 0). */
     public ByteBuffer finish(int seq) {
+        if (opCount > 0xFFFF)
+            throw new IllegalStateException("op count overflow: " + opCount);
         int end = buf.position();
         buf.putInt(0, MAGIC);
         buf.putShort(4, (short) VERSION);

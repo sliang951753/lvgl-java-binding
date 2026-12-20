@@ -290,15 +290,15 @@ public final class ShowcaseExample {
         Node led1 = store.create(WidgetType.LED, p3);
         led1.set(PropId.X, 350).set(PropId.Y, 390)
             .set(PropId.WIDTH, 28).set(PropId.HEIGHT, 28)
-            .set(PropId.LED_COLOR, 0xFF30B060).set(PropId.BRIGHTNESS, 220);
+            .set(PropId.LED_COLOR, Color.of(0xFF30B060)).set(PropId.BRIGHTNESS, 220);
         Node led2 = store.create(WidgetType.LED, p3);
         led2.set(PropId.X, 390).set(PropId.Y, 390)
             .set(PropId.WIDTH, 28).set(PropId.HEIGHT, 28)
-            .set(PropId.LED_COLOR, 0xFFD08030).set(PropId.BRIGHTNESS, 180);
+            .set(PropId.LED_COLOR, Color.of(0xFFD08030)).set(PropId.BRIGHTNESS, 180);
         Node led3 = store.create(WidgetType.LED, p3);
         led3.set(PropId.X, 430).set(PropId.Y, 390)
             .set(PropId.WIDTH, 28).set(PropId.HEIGHT, 28)
-            .set(PropId.LED_COLOR, 0xFFE05038).set(PropId.BRIGHTNESS, 200);
+            .set(PropId.LED_COLOR, Color.of(0xFFE05038)).set(PropId.BRIGHTNESS, 200);
 
         Node spinner = store.create(WidgetType.SPINNER, p3);
         spinner.set(PropId.X, 380).set(PropId.Y, 440)
@@ -322,7 +322,7 @@ public final class ShowcaseExample {
         qr.set(PropId.X, 330).set(PropId.Y, 10)
           .set(PropId.QR_SIZE, 120)
           .set(PropId.QR_DATA, "https://lvgl.io")
-          .set(PropId.QR_DARK, 0xFF1A237E).set(PropId.QR_LIGHT, 0xFFF5F5F5);
+          .set(PropId.QR_DARK, Color.of(0xFF1A237E)).set(PropId.QR_LIGHT, Color.of(0xFFF5F5F5));
 
         // Barcode
         Node bc = store.create(WidgetType.BARCODE, p4);

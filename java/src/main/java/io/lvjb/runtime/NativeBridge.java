@@ -9,8 +9,9 @@ import java.nio.ByteBuffer;
 public final class NativeBridge {
     private NativeBridge() {}
 
-    /** Apply one declarative state batch (direct ByteBuffer, LE). */
-    public static native int applyBatch(ByteBuffer batch);
+    /** Apply one declarative state batch: first {@code length} bytes of the
+     *  direct LE buffer (H1: explicit length lets Java reuse one buffer). */
+    public static native int applyBatch(ByteBuffer batch, int length);
 
     /**
      * Poll pending native events into {@code out} (direct ByteBuffer).

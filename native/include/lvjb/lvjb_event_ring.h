@@ -3,13 +3,15 @@
  * @brief Fixed 32-byte event records, SPSC ring (render thread produces,
  *        Java state thread polls). design-events-and-vector.md §1.
  *
- * Overflow policy: coalescible records (POINTER_MOVE-like, flagged by
- * producer) drop the oldest move; non-coalescible overflow raises a sticky
- * OVERFLOW flag surfaced as a synthetic record.
+ * Overflow policy (H1): full ring drops the NEWEST record. Coalescible
+ * records (POINTER_MOVE-like) drop silently with a producer-owned sticky
+ * flag; non-coalescible overflow raises a sticky OVERFLOW flag surfaced
+ * as a synthetic record. The producer never touches tail (SPSC).
  */
 #ifndef LVJB_EVENT_RING_H
 #define LVJB_EVENT_RING_H
 
+#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
 
@@ -50,15 +52,21 @@ typedef struct {
 
 typedef struct {
     uint8_t buf[LVJB_EVENT_RING_CAP][LVJB_EVENT_SIZE];
-    uint32_t head;          /* producer writes at head */
-    uint32_t tail;          /* consumer reads at tail */
-    uint32_t seq_counter;
-    bool overflow_sticky;
+    /* H1: real C11 atomics, not casts over plain fields (strict-aliasing).
+     * SPSC contract: ONLY the producer writes head/seq_counter/drop flags,
+     * ONLY the consumer writes tail. Cross-thread fields are all _Atomic. */
+    _Atomic uint32_t head;          /* producer-owned */
+    _Atomic uint32_t tail;          /* consumer-owned */
+    _Atomic uint32_t seq_counter;   /* producer-owned; consumer reads (info) */
+    _Atomic bool overflow_sticky;   /* producer sets, consumer exchanges out */
+    _Atomic bool drop_sticky;       /* producer sets (coalescible drop-newest) */
 } lvjb_event_ring;
 
 void lvjb_ring_init(lvjb_event_ring *r);
 
-/** Producer side. coalescible=true allows drop-oldest of same-kind moves. */
+/** Producer side. Full ring: coalescible records are DROPPED (newest) with
+ *  a sticky drop flag; non-coalescible pushes fail with sticky OVERFLOW.
+ *  The producer NEVER advances tail (drop-oldest would break SPSC). */
 bool lvjb_ring_push(lvjb_event_ring *r, const lvjb_event_rec *rec, bool coalescible);
 
 /** Consumer side: copy up to max records into dst (32B each). Returns count. */

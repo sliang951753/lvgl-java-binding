@@ -46,18 +46,20 @@
   property bag (typed key→value), style list, event subscriptions.
 - Mutating a node marks it dirty. A frame tick collects dirty nodes into a
   **diff batch**: `CREATE / UPDATE(props) / DELETE / REPARENT / REORDER`.
-- Batches are serialized into a compact binary buffer (single direct
-  ByteBuffer reused per frame) and handed to C in one JNI call:
-  `NativeBridge.applyBatch(buffer)`.
+- Batches are serialized into a compact binary buffer and handed to C in
+  one JNI call: `NativeBridge.applyBatch(buffer, length)` (H1: explicit
+  length; the pump reuses ONE grow-only direct buffer — no per-frame alloc).
 - No per-property JNI calls in the hot path. JNI surface stays tiny and
   stable (target: < 10 native methods total).
 
 ### Threading rule
 - Java UI/state thread is the only mutator of the tree.
 - LVGL runs on the native render thread (port-owned). Batches are handed over
-  via a lock-free queue; LVGL API is only ever called from that thread.
-- Events flow back as compact records `(nodeId, eventCode, payload)` polled or
-  pushed via one upcall; Java dispatches to listeners on the state thread.
+  via a mutex-protected bounded queue (H1: heap-owned slots, applied OUTSIDE
+  the mutex; the mutex is intentional — slot lifetime stays trivial).
+  LVGL API is only ever called from that thread.
+- Events flow back as compact records `(nodeId, eventCode, payload)` POLLED
+  by the state thread (zero C→Java upcalls); Java dispatches to listeners.
 
 ## 4. Renderer core (C side)
 
@@ -67,8 +69,10 @@
   setters. Unknown props are logged, never crash.
 - **Styles:** declarative style descriptors (selector + prop list) applied via
   `lv_obj_set_style_*`; generated property IDs keep Java/C in sync.
-- **Reconciliation:** applying a batch is idempotent per node version; stale
-  batches (older node version) are dropped.
+- **Reconciliation:** replay idempotence comes from the Java side: StateStore
+  dedups equal values, and the single-producer FIFO queue guarantees order.
+  The wire `seq` is diagnostic only — there is no per-node versioning and
+  no stale-batch dropping in C (an earlier draft claimed otherwise).
 
 ## 5. Port layer (all platform code lives here)
 
@@ -305,7 +309,8 @@ wire IDs; per-type C vtable; facades stay state-only).
     implemented as 12B (phantom extra u16) — Java allocated 24B for a
     22B payload and the C side read values 2 bytes off. The byte-level
     Java test caught the Java side; the C value assertions caught the
-    C side. Header is 10B; both sides + tests now agree.25. **Jar assets (W4 Plan A): bytes cross JNI once, as data.** Java reads
+    C side. Header is 10B; both sides + tests now agree.
+25. **Jar assets (W4 Plan A): bytes cross JNI once, as data.** Java reads
     its own classpath (`getResourceAsStream`) and registers name->bytes
     via ASSET_SRC on pseudo node 0; C serves them through a runtime-
     registered in-memory fs driver (`lv_fs_drv_register`, letter 'J').
@@ -532,3 +537,33 @@ wire IDs; per-type C vtable; facades stay state-only).
     there. Mid-flight per-track READY from approximate progress is fine
     only for end_time < playtime. Regression test must run against the
     REAL bridge thread (wall clock), not anim_pump.
+53. **SPSC means ONE writer per index (H1)**: the ring's coalescible
+    overflow path had the producer advancing tail (drop-oldest) — a
+    second writer on a consumer-owned field. Dormant while every emit
+    passed coalescible=false; a data race the moment continuous events
+    arrive. Full ring now drops the NEWEST record (producer-owned
+    decision), and every cross-thread field (head/tail/seq/flags) is a
+    real C11 _Atomic in the struct — casting atomic_uint* over a plain
+    uint32_t is strict-aliasing UB even when it "works" on clang/aarch64.
+54. **lv_obj_remove_event_cb_with_user_data removes ALL matches (H1)**:
+    not the first. Per-code subscriptions sharing (trampoline, NULL)
+    meant unsubscribing ONE bit tore down every event hook on the object
+    while the mask still claimed the rest. Fix: ONE LV_EVENT_ALL hook
+    per object, mask filtering inside the trampoline; unsubscribe is a
+    pure mask write with zero LVGL event-list churn.
+55. **Teardown must reuse the normal remove path (H1)**: registry
+    deinit deleted objects in hash order — parent-first cascades the
+    subtree and later slots lv_obj_delete dangling children (UAF), and
+    skipping the remove callback leaks every side table across
+    stop/start. lvjb_registry_remove(id, true) already handles
+    descendants + callbacks + tombstones; deinit now loops it.
+56. **volatile bool is not a threading primitive (H1)**: g_running/
+    g_stop_req were volatile — no atomicity/ordering under C11 on
+    aarch64. _Atomic bool. Also: a start() that returns before the
+    render thread's port->init runs hides init failure from Java;
+    a semaphore handshake makes start() return the real result.
+57. **Encoder value types come from the VALUE, not a prop-id list
+    (H1)**: BatchWriter distinguished U32 colors via 9 hardcoded
+    PropIds — every new color prop was a silent I32 misencode waiting
+    to happen. Color now stays a typed object in the props map and
+    VT_U32 is derived from instanceof Color. Wire bytes unchanged.

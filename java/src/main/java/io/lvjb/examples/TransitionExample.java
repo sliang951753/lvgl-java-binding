@@ -117,7 +117,7 @@ public final class TransitionExample {
         // ---- row 3: color (alpha included) + slider VALUE
         label(store, 10, 300, "color convergence (incl. alpha)");
         Node fade = card(store, 10, 320, Color.rgba(0xE0, 0x50, 0x38, 0));
-        Transition.animate(fade, PropId.BG_COLOR, Color.rgba(0xE0, 0x50, 0x38, 255).argb,
+        Transition.animate(fade, PropId.BG_COLOR, Color.rgba(0xE0, 0x50, 0x38, 255),
                 800, Transition.Curve.EASE_IN_OUT);
         label(store, 10, 372, "slider VALUE via widget setter");
         Node slider = store.create(WidgetType.SLIDER, null);

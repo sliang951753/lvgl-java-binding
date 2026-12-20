@@ -84,16 +84,18 @@ static void test_ring_overflow_noncoalescible(void)
      * n and corrupt tail; empty pop must return ONLY the OVERFLOW prefix
      * and leave head == tail. */
     lvjb_event_ring r2; lvjb_ring_init(&r2);
-    r2.overflow_sticky = true;                   /* empty ring, sticky armed */
+    atomic_store(&r2.overflow_sticky, true);    /* empty ring, sticky armed */
     uint8_t one[LVJB_EVENT_SIZE];
     CHECK(lvjb_ring_pop(&r2, one, 1) == 1);
     CHECK(one[0] == LVJB_REC_OVERFLOW);
-    CHECK(r2.head == r2.tail);                   /* tail must NOT have moved */
+    CHECK(atomic_load(&r2.head) == atomic_load(&r2.tail)); /* tail must NOT move */
     CHECK(lvjb_ring_pop(&r2, one, 1) == 0);      /* clean empty pop */
 }
 
-static void test_ring_coalesce_drop_oldest(void)
+static void test_ring_coalesce_drop_newest(void)
 {
+    /* H1: full ring drops the NEWEST record; producer never writes tail.
+     * (Old drop-oldest had the producer advancing tail = SPSC violation.) */
     lvjb_event_ring r; lvjb_ring_init(&r);
     lvjb_event_rec in = {0};
     in.record_type = LVJB_REC_INPUT;
@@ -101,12 +103,23 @@ static void test_ring_coalesce_drop_oldest(void)
         in.payload0 = i;
         CHECK(lvjb_ring_push(&r, &in, true));
     }
+    uint32_t tail_before = atomic_load(&r.tail);
     in.payload0 = 9999;
-    CHECK(lvjb_ring_push(&r, &in, true)); /* drops oldest (payload0=0) */
+    CHECK(lvjb_ring_push(&r, &in, true)); /* accepted-but-dropped (newest) */
+    CHECK(atomic_load(&r.tail) == tail_before);   /* producer untouched tail */
+    CHECK(atomic_load(&r.drop_sticky));           /* loss is recorded */
     uint8_t out[LVJB_EVENT_SIZE];
     CHECK(lvjb_ring_pop(&r, out, 1) == 1);
     int32_t p0 = out[12] | out[13] << 8 | out[14] << 16 | (uint32_t)out[15] << 24;
-    CHECK(p0 == 1); /* oldest was dropped */
+    CHECK(p0 == 0); /* OLDEST survives — newest was dropped */
+    CHECK(!atomic_load(&r.drop_sticky));          /* pop drains the flag */
+    /* ring still fully intact: drain all CAP records, seq 1..CAP */
+    for (int i = 1; i < LVJB_EVENT_RING_CAP; i++) {
+        CHECK(lvjb_ring_pop(&r, out, 1) == 1);
+        int32_t p = out[12] | out[13] << 8 | out[14] << 16 | (uint32_t)out[15] << 24;
+        CHECK(p == i);
+    }
+    CHECK(lvjb_ring_pop(&r, out, 1) == 0);
 }
 
 /* --- bridge threading test -------------------------------------------------- */
@@ -209,6 +222,28 @@ static void test_event_trampoline(void)
     CHECK(lvjb_bridge_poll_events(out, 1) == 1);
     CHECK((out[2] | out[3] << 8) == LV_EVENT_PRESSED);
 
+    /* H1 regression: UNSUBSCRIBE one bit must keep the other alive.
+     * Old code: all per-code hooks shared (trampoline, NULL) and
+     * lv_obj_remove_event_cb_with_user_data removes ALL matches —
+     * dropping PRESSED tore down CLICKED too while the mask lied. */
+    m[26]=LVJB_EV_CLICKED;                      /* drop PRESSED, keep CLICKED */
+    CHECK(lvjb_apply_batch(m, 30) == 0);
+    CHECK(lvjb_events_mask_of(btn) == LVJB_EV_CLICKED);
+    lv_obj_send_event(btn, LV_EVENT_PRESSED, NULL);
+    CHECK(lvjb_bridge_poll_events(out, 1) == 0); /* unsubscribed: silent */
+    lv_obj_send_event(btn, LV_EVENT_CLICKED, NULL);
+    CHECK(lvjb_bridge_poll_events(out, 1) == 1); /* still subscribed: fires */
+    CHECK((out[2] | out[3] << 8) == LV_EVENT_CLICKED);
+    /* mask=0 silences everything, re-subscribe works again */
+    m[26]=0;
+    CHECK(lvjb_apply_batch(m, 30) == 0);
+    lv_obj_send_event(btn, LV_EVENT_CLICKED, NULL);
+    CHECK(lvjb_bridge_poll_events(out, 1) == 0);
+    m[26]=LVJB_EV_CLICKED;
+    CHECK(lvjb_apply_batch(m, 30) == 0);
+    lv_obj_send_event(btn, LV_EVENT_CLICKED, NULL);
+    CHECK(lvjb_bridge_poll_events(out, 1) == 1);
+
     /* delete drops subscriptions (no dangling trampoline) */
     uint8_t d[32] = {0};
     d[0]='L'; d[1]='J'; d[2]='B'; d[3]='1'; d[4]=1; d[6]=1;
@@ -218,6 +253,91 @@ static void test_event_trampoline(void)
 
     lvjb_core_deinit();
     port->deinit();
+}
+
+/* --- H1: deinit must not UAF on parent/child hash order ---------------------- */
+
+static void test_registry_deinit_restart(void)
+{
+    /* Old deinit deleted objects in HASH order: parent-first cascaded the
+     * subtree, later slots then lv_obj_delete'd dangling children (UAF).
+     * It also skipped the remove callback, leaking side tables. */
+    for (int round = 0; round < 3; round++) {
+        lvjb_core_init();
+        const lvjb_port *port = lvjb_port_get();
+        lvjb_port_cfg cfg = {320, 240, "deinit"};
+        CHECK(port->init(&cfg) == 0);
+        /* parent id=10 with children 11..14 (ids hash to scattered slots) */
+        uint8_t b[256] = {0};
+        b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=5;
+        int off = 16;
+        for (int i = 0; i < 5; i++) {
+            b[off]=LVJB_OP_CREATE; b[off+1]=(uint8_t)(10+i);
+            uint32_t par = i == 0 ? 0 : 10;
+            b[off+5]=(uint8_t)par;
+            b[off+9]=LVJB_WIDGET_OBJ;
+            off += 15;
+        }
+        CHECK(lvjb_apply_batch(b, (uint32_t)off) == 0);
+        CHECK(lvjb_registry_count() == 5);
+        /* deinit with everything alive: must cascade cleanly, no UAF */
+        lvjb_core_deinit();
+        port->deinit();
+        CHECK(lvjb_registry_count() == 0);
+    }
+    /* restart once more and verify the registry is usable */
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {320, 240, "deinit2"};
+    CHECK(port->init(&cfg) == 0);
+    uint8_t c[31] = {0};
+    c[0]='L'; c[1]='J'; c[2]='B'; c[3]='1'; c[4]=1; c[6]=1;
+    c[16]=LVJB_OP_CREATE; c[17]=99; c[25]=LVJB_WIDGET_LABEL;
+    CHECK(lvjb_apply_batch(c, 31) == 0);
+    CHECK(lvjb_registry_get(99) != NULL);
+    lvjb_core_deinit();
+    port->deinit();
+}
+
+/* --- H1: batches larger than the old 64 KiB cap ------------------------------ */
+
+static void test_big_batch(void)
+{
+    CHECK(lvjb_bridge_start(320, 240, "big-batch") == 0);
+    /* one UPDATE with a ~200 KiB BLOB (DISPLAY_LIST is validated, so use
+     * a config-node ASSET_SRC blob: name + raw bytes, decoder-free) */
+    uint32_t payload = 200 * 1024;
+    uint32_t name_len = 4;
+    uint32_t blob_len = 6 + name_len + 4 + payload;
+    uint32_t total = 16 + 7 + 3 + 4 + blob_len;
+    uint8_t *b = calloc(1, total);
+    CHECK(b != NULL);
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=1;
+    uint8_t *p = b + 16;
+    *p++ = LVJB_OP_UPDATE;                      /* node id 0 = config */
+    p += 4;                                     /* id 0 */
+    *p++ = 1; *p++ = 0;                         /* 1 prop */
+    *p++ = LVJB_PROP_ASSET_SRC & 0xFF; *p++ = LVJB_PROP_ASSET_SRC >> 8;
+    *p++ = LVJB_VT_BLOB;
+    *p++ = blob_len & 0xFF; *p++ = (blob_len >> 8) & 0xFF;
+    *p++ = (blob_len >> 16) & 0xFF; *p++ = blob_len >> 24;
+    *p++ = 1;                                   /* ver */
+    *p++ = 0;                                   /* flags: register */
+    *p++ = 0; *p++ = 0;                         /* pad */
+    *p++ = name_len & 0xFF; *p++ = 0;           /* name len */
+    memcpy(p, "big1", 4); p += 4;
+    *p++ = payload & 0xFF; *p++ = (payload >> 8) & 0xFF;
+    *p++ = (payload >> 16) & 0xFF; *p++ = payload >> 24;
+    memset(p, 0xAB, payload);                   /* opaque bytes */
+    CHECK(lvjb_bridge_submit_batch(b, total) == 0); /* old cap: -1 */
+    int applied = 0;
+    for (int i = 0; i < 400; i++) {
+        if (lvjb_bridge_batches_applied() >= 1) { applied = 1; break; }
+        sleep_ms(5);
+    }
+    CHECK(applied);
+    free(b);
+    lvjb_bridge_stop();
 }
 
 /* --- M4b: display-list compile + cache + real render ------------------------ */
@@ -3309,13 +3429,19 @@ int main(int argc, char **argv)
     printf("RUN ring tests\n");
     test_ring_roundtrip();
     test_ring_overflow_noncoalescible();
-    test_ring_coalesce_drop_oldest();
+    test_ring_coalesce_drop_newest();
 
     printf("RUN bridge threading\n");
     test_bridge_threading();
 
     printf("RUN event trampoline (M4a)\n");
     test_event_trampoline();
+
+    printf("RUN registry deinit/restart (H1)\n");
+    test_registry_deinit_restart();
+
+    printf("RUN big batch >64KiB (H1)\n");
+    test_big_batch();
 
     printf("RUN vector display list (M4b)\n");
     test_vector_display_list();

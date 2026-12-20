@@ -35,7 +35,7 @@ public final class Canvas {
     /** Fill the buffer with a color and drop the retained display list. */
     public static Node clear(Node canvas, Color argb) {
         requireCanvas(canvas);
-        return canvas.set(PropId.CANVAS_CLEAR, argb.argb);
+        return canvas.set(PropId.CANVAS_CLEAR, (Object) argb);
     }
 
     /** Publish the buffer as image source "C:name". */

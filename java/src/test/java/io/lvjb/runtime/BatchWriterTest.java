@@ -50,7 +50,7 @@ class BatchWriterTest {
         props.put(PropId.X, 10);                          // I32
         props.put(PropId.VALUE_F, 1.5f);                  // F32
         props.put(PropId.TEXT, "héllo");                  // STR utf8
-        props.put(PropId.BG_COLOR, 0xFF112233);           // U32
+        props.put(PropId.BG_COLOR, Color.of(0xFF112233)); // U32 (typed Color)
         props.put(PropId.DISPLAY_LIST, new byte[]{9, 8}); // BLOB
         w.update(3, props);
         ByteBuffer b = w.finish(1);
