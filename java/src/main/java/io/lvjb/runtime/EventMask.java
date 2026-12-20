@@ -23,8 +23,17 @@ public final class EventMask {
     // --- W1 (append-only) ---
     public static final int READY         = 1 << 10; // LvEventCode.READY
     public static final int CANCEL        = 1 << 11; // LvEventCode.CANCEL
+    // --- A1' (append-only): animation lifecycle (TYPE_ANIM records).
+    // Binding-synthetic codes, NOT LvEventCode values: ANIM_READY = reached
+    // the declared target / timeline end (payload0 = PropId, 0 = timeline);
+    // ANIM_CANCEL = retargeted / policy removed / node deleted.
+    public static final int ANIM_READY    = 1 << 12; // Transition lifecycle
+    public static final int ANIM_CANCEL   = 1 << 13;
 
-    /** LVGL event code for a single-bit mask; -1 if not exactly one bit. */
+    /** LVGL event code for a single-bit mask; -1 if not exactly one bit.
+     *  A1' ANIM_* bits map to BINDING-synthetic TYPE_ANIM codes (1/2),
+     *  not LvEventCode values — EventDispatcher routes on them the same
+     *  way because the codes live in a disjoint numeric space. */
     public static int toLvEventCode(int singleBit) {
         switch (singleBit) {
             case CLICKED:       return LvEventCode.CLICKED;
@@ -39,6 +48,8 @@ public final class EventMask {
             case UNCHECKED:     return LvEventCode.UNCHECKED;
             case READY:         return LvEventCode.READY;
             case CANCEL:        return LvEventCode.CANCEL;
+            case ANIM_READY:    return EventRecord.ANIM_READY;
+            case ANIM_CANCEL:   return EventRecord.ANIM_CANCEL;
             default:            return -1;
         }
     }

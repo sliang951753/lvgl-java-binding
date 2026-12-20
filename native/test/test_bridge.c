@@ -15,6 +15,7 @@
 #include "lvjb/lvjb_fonts.h"
 #include "lvjb/lvjb_media.h"
 #include "lvjb/lvjb_canvas.h"
+#include "lvjb/lvjb_anim.h"
 
 /* PUBLIC-API ONLY policy: no *_private.h includes anywhere, tests included.
  * Draw-task introspection uses lv_event_get_draw_task + lv_draw_task_get_type
@@ -78,6 +79,17 @@ static void test_ring_overflow_noncoalescible(void)
     CHECK(lvjb_ring_pop(&r, out, 2) == 2);
     CHECK(out[0] == LVJB_REC_OVERFLOW);
     CHECK(out[LVJB_EVENT_SIZE] == LVJB_REC_INPUT);
+    /* regression: sticky OVERFLOW on an EMPTY ring with max=1. The old
+     * clamp ordering let take = n > max-1 ? max-1 : n run with unclamped
+     * n and corrupt tail; empty pop must return ONLY the OVERFLOW prefix
+     * and leave head == tail. */
+    lvjb_event_ring r2; lvjb_ring_init(&r2);
+    r2.overflow_sticky = true;                   /* empty ring, sticky armed */
+    uint8_t one[LVJB_EVENT_SIZE];
+    CHECK(lvjb_ring_pop(&r2, one, 1) == 1);
+    CHECK(one[0] == LVJB_REC_OVERFLOW);
+    CHECK(r2.head == r2.tail);                   /* tail must NOT have moved */
+    CHECK(lvjb_ring_pop(&r2, one, 1) == 0);      /* clean empty pop */
 }
 
 static void test_ring_coalesce_drop_oldest(void)
@@ -2898,6 +2910,342 @@ static void test_vector_ext(void)
 #endif
 }
 
+/* --- A1': declarative animation ------------------------------------------- */
+
+#if LVJB_PORT_HEADLESS
+/* manual tick pump: advance LVGL time by ms in refr-period steps, running
+ * the timer handler each step (drives anims + the timeline poller).
+ * Granularity 16ms; callers pick multiples accordingly. */
+static void anim_pump(int ms)
+{
+    int step = 16;
+    for (int t = 0; t < ms; t += step) {
+        lv_tick_inc(step);
+        lv_timer_handler();
+    }
+}
+
+/* one-entry TRANSITION policy blob (16B: hdr4 + entry12:
+ * prop u16 | curve u8 | pad u8 | dur u32 | delay u32) */
+static uint32_t pol1(uint8_t *b, uint16_t prop, uint8_t curve,
+                     uint32_t dur, uint32_t delay)
+{
+    memset(b, 0, 16);
+    b[0]=1; b[1]=1;
+    b[4]=(uint8_t)prop; b[5]=(uint8_t)(prop>>8);
+    b[6]=curve;
+    memcpy(b+8, &dur, 4); memcpy(b+12, &delay, 4);
+    return 16;
+}
+
+/* apply policy + I32 target in ONE UPDATE.
+ * Wire: hdr16 | op@16 | id@17..20 | cnt@21,22 |
+ *       prop0@23,24 vt@25 [val@26..29 | len@26..29 blob@30..] | prop1...
+ * NOTE: blob length is u32 LE @26..29, blob bytes @30 (same as blob_update). */
+static int send_trans(uint32_t id, uint16_t prop, uint8_t curve,
+                      uint32_t dur, int32_t target, bool target_first)
+{
+    static uint8_t pol[16], u[512];
+    uint32_t plen = pol1(pol, prop, curve, dur, 0);
+    memset(u, 0, sizeof u);
+    u[0]='L'; u[1]='J'; u[2]='B'; u[3]='1'; u[4]=1; u[6]=1; /* one UPDATE op */
+    u[16]=LVJB_OP_UPDATE;
+    u[17]=(uint8_t)id; u[18]=(uint8_t)(id>>8);
+    u[21]=2;
+    uint32_t o = 23;
+    for (int pass = 0; pass < 2; pass++) {
+        bool do_target = target_first ? (pass == 0) : (pass == 1);
+        if (do_target) {
+            u[o++]=(uint8_t)prop; u[o++]=(uint8_t)(prop>>8);
+            u[o++]=LVJB_VT_I32;
+            memcpy(u+o, &target, 4); o+=4;
+        } else {
+            u[o++]=(uint8_t)LVJB_PROP_TRANSITION; u[o++]=(uint8_t)(LVJB_PROP_TRANSITION>>8);
+            u[o++]=LVJB_VT_BLOB;
+            memcpy(u+o, &plen, 4); o+=4;
+            memcpy(u+o, pol, plen); o+=plen;
+        }
+    }
+    return lvjb_apply_batch(u, o);
+}
+
+static int anim_rec(uint8_t *out, uint16_t *code, uint32_t *node, int32_t *p0)
+{
+    if (lvjb_bridge_poll_events(out, 1) != 1) return 0;
+    if (out[0] != LVJB_REC_ANIM) return 0;
+    *code = (uint16_t)(out[2] | out[3] << 8);
+    *node = out[4] | out[5] << 8 | out[6] << 16 | (uint32_t)out[7] << 24;
+    memcpy(p0, out + 12, 4);
+    return 1;
+}
+
+/* drain stale lifecycle records between test sections */
+static void anim_drain(void)
+{
+    uint8_t out[LVJB_EVENT_SIZE];
+    while (lvjb_bridge_poll_events(out, 1) == 1) { }
+}
+#endif
+
+static void test_anim(void)
+{
+#if LVJB_PORT_HEADLESS
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {320, 240, "anim"};
+    CHECK(port->init(&cfg) == 0);
+
+    uint8_t b[512], u[512], out[LVJB_EVENT_SIZE];
+    uint16_t code; uint32_t node; int32_t p0;
+
+    /* CREATE obj 200 (mask ANIM_READY|ANIM_CANCEL) at x=0, slider 201 */
+    memset(b, 0, sizeof b);
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=4;
+    b[16]=LVJB_OP_CREATE; b[17]=200; b[25]=LVJB_WIDGET_OBJ;
+    uint32_t mask = LVJB_EV_ANIM_READY | LVJB_EV_ANIM_CANCEL;
+    memcpy(b+27, &mask, 4);
+    b[31]=LVJB_OP_UPDATE; b[32]=200; b[36]=2;
+    b[38]=LVJB_PROP_X; b[40]=LVJB_VT_I32;                 /* x=0 @41..44 */
+    b[45]=LVJB_PROP_WIDTH; b[47]=LVJB_VT_I32; b[48]=40;   /* w=40 @48..51 */
+    b[52]=LVJB_OP_CREATE; b[53]=201; b[61]=LVJB_WIDGET_SLIDER;
+    memcpy(b+63, &mask, 4);
+    b[67]=LVJB_OP_UPDATE; b[68]=201; b[72]=1;
+    b[74]=LVJB_PROP_VALUE; b[76]=LVJB_VT_I32;             /* value=0 @77..80 */
+    CHECK(lvjb_apply_batch(b, 81) == 0);
+    lv_obj_t *obj = lvjb_registry_get(200);
+    lv_obj_t *sld = lvjb_registry_get(201);
+    CHECK(obj && sld);
+    lv_obj_update_layout(lv_screen_active());
+
+    /* 1) policy + target in ONE update, TARGET FIRST on the wire:
+     *    pre-pass must install the policy before the target applies. */
+    CHECK(send_trans(200, LVJB_PROP_X, 0 /*linear*/, 200, 100, true) == 0);
+    /* early_apply: at t0 the anim holds the START value, not the target */
+    CHECK(lv_obj_get_style_x(obj, LV_PART_MAIN) == 0);
+    anim_pump(100);
+    int32_t mid = lv_obj_get_style_x(obj, LV_PART_MAIN);
+    CHECK(mid > 30 && mid < 70);                 /* converging, ~50 */
+    anim_pump(150);
+    CHECK(lv_obj_get_style_x(obj, LV_PART_MAIN) == 100);
+    CHECK(anim_rec(out, &code, &node, &p0));
+    CHECK(code == LVJB_ANIM_EV_READY && node == 200 && p0 == LVJB_PROP_X);
+
+    /* 2) retarget mid-flight: CANCEL for the old anim, continue from
+     *    current rendered value (not from the old target). */
+    CHECK(send_trans(200, LVJB_PROP_X, 0, 200, 200, false) == 0);
+    anim_pump(80);                               /* ~40% toward 200 */
+    int32_t cur = lv_obj_get_style_x(obj, LV_PART_MAIN);
+    CHECK(cur > 100 && cur < 200);
+    CHECK(send_trans(200, LVJB_PROP_X, 0, 200, 0, false) == 0);
+    CHECK(anim_rec(out, &code, &node, &p0));
+    CHECK(code == LVJB_ANIM_EV_CANCEL && node == 200 && p0 == LVJB_PROP_X);
+    /* new anim starts FROM cur (continuity), not from 200 */
+    int32_t after = lv_obj_get_style_x(obj, LV_PART_MAIN);
+    CHECK(after <= cur && after >= cur - 20);
+    anim_pump(250);
+    CHECK(lv_obj_get_style_x(obj, LV_PART_MAIN) == 0);
+    CHECK(anim_rec(out, &code, &node, &p0));
+    CHECK(code == LVJB_ANIM_EV_READY);
+
+    /* 3) same target re-send = Java-side dedup; C-side start_transition
+     *    with start==target reports READY immediately (no stall). */
+    CHECK(send_trans(200, LVJB_PROP_X, 0, 200, 0, false) == 0);
+    CHECK(anim_rec(out, &code, &node, &p0));
+    CHECK(code == LVJB_ANIM_EV_READY && p0 == LVJB_PROP_X);
+
+    /* 4) policy clear (count 0) cancels in-flight + later updates snap */
+    CHECK(send_trans(200, LVJB_PROP_X, 0, 500, 100, false) == 0);
+    anim_pump(100);
+    uint8_t clear[4] = {1, 0, 0, 0};
+    CHECK(lvjb_apply_batch(u, blob_update(u, 200, LVJB_PROP_TRANSITION, clear, 4)) == 0);
+    CHECK(anim_rec(out, &code, &node, &p0));
+    CHECK(code == LVJB_ANIM_EV_CANCEL);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 200, LVJB_PROP_X, 55)) == 0);
+    CHECK(lv_obj_get_style_x(obj, LV_PART_MAIN) == 55);   /* immediate */
+
+    /* 5) slider VALUE animates through the widget setter (pre-vtable hook) */
+    CHECK(send_trans(201, LVJB_PROP_VALUE, 0, 200, 80, false) == 0);
+    anim_pump(250);
+    CHECK(lv_slider_get_value(sld) == 80);
+    CHECK(anim_rec(out, &code, &node, &p0));
+    CHECK(code == LVJB_ANIM_EV_READY && node == 201 && p0 == LVJB_PROP_VALUE);
+
+    /* 6) color transition interpolates alpha too (BG_COLOR ARGB) */
+    /* from transparent black (0x00000000) to opaque red (0xFFFF0000) */
+    CHECK(lvjb_apply_batch(u, i32_update(u, 200, LVJB_PROP_BG_COLOR, 0)) == 0);
+    CHECK(send_trans(200, LVJB_PROP_BG_COLOR, 0, 200, (int32_t)0xFFFF0000, false) == 0);
+    anim_pump(100);
+    lv_opa_t mid_opa = lv_obj_get_style_bg_opa(obj, LV_PART_MAIN);
+    CHECK(mid_opa > 60 && mid_opa < 200);        /* alpha mid-flight */
+    anim_pump(150);
+    CHECK(lv_obj_get_style_bg_opa(obj, LV_PART_MAIN) == 255);
+    lv_color_t bc = lv_obj_get_style_bg_color(obj, LV_PART_MAIN);
+    CHECK(bc.red == 255 && bc.green == 0 && bc.blue == 0);
+    CHECK(anim_rec(out, &code, &node, &p0));
+    CHECK(code == LVJB_ANIM_EV_READY && p0 == LVJB_PROP_BG_COLOR);
+
+    /* 7) malformed blobs rejected without killing the batch */
+    anim_drain();
+    /* baseline: valid policy installs (send_trans installed one for BG_COLOR) */
+    uint8_t curve; uint32_t dur, delay;
+    CHECK(lvjb_anim_transition_get(200, LVJB_PROP_BG_COLOR, &curve, &dur, &delay));
+    /* removal is explicit state: count=0 blob clears all policies */
+    uint8_t clr[4] = {1, 0, 0, 0};
+    CHECK(lvjb_apply_batch(u, blob_update(u, 200, LVJB_PROP_TRANSITION, clr, 4)) == 0);
+    CHECK(!lvjb_anim_transition_get(200, LVJB_PROP_BG_COLOR, &curve, &dur, &delay));
+    /* malformed replacement must NOT clobber the live policy */
+    uint8_t pol[16], bad[16];
+    pol1(pol, LVJB_PROP_BG_COLOR, 0, 200, 0);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 200, LVJB_PROP_TRANSITION, pol, 16)) == 0);
+    CHECK(lvjb_anim_transition_get(200, LVJB_PROP_BG_COLOR, &curve, &dur, &delay));
+    memcpy(bad, pol, 16); bad[0] = 9;                     /* bad version */
+    CHECK(lvjb_apply_batch(u, blob_update(u, 200, LVJB_PROP_TRANSITION, bad, 16)) == 0);
+    CHECK(lvjb_anim_transition_get(200, LVJB_PROP_BG_COLOR, &curve, &dur, &delay));
+    CHECK(dur == 200);                                  /* still the good one */
+    memcpy(bad, pol, 16); bad[6] = 99;                    /* bad curve */
+    CHECK(lvjb_apply_batch(u, blob_update(u, 200, LVJB_PROP_TRANSITION, bad, 16)) == 0);
+    CHECK(lvjb_anim_transition_get(200, LVJB_PROP_BG_COLOR, &curve, &dur, &delay));
+    /* non-animatable prop in policy -> whole blob rejected, live kept */
+    pol1(pol, LVJB_PROP_TEXT, 0, 100, 0);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 200, LVJB_PROP_TRANSITION, pol, 16)) == 0);
+    CHECK(!lvjb_anim_transition_get(200, LVJB_PROP_TEXT, &curve, &dur, &delay));
+    CHECK(lvjb_anim_transition_get(200, LVJB_PROP_BG_COLOR, &curve, &dur, &delay));
+
+    lvjb_core_deinit();
+    port->deinit();
+#endif
+}
+
+static void test_anim_timeline(void)
+{
+#if LVJB_PORT_HEADLESS
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {320, 240, "animtl"};
+    CHECK(port->init(&cfg) == 0);
+
+    uint8_t b[512], u[1024], out[LVJB_EVENT_SIZE];
+    uint16_t code; uint32_t node; int32_t p0;
+
+    memset(b, 0, sizeof b);
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=1;
+    b[16]=LVJB_OP_CREATE; b[17]=210; b[25]=LVJB_WIDGET_OBJ;
+    uint32_t mask = LVJB_EV_ANIM_READY | LVJB_EV_ANIM_CANCEL;
+    memcpy(b+27, &mask, 4);
+    CHECK(lvjb_apply_batch(b, 31) == 0);
+    lv_obj_t *obj = lvjb_registry_get(210);
+    CHECK(obj != NULL);
+    /* deterministic pose: default obj x/y are align-derived, pin to 0 */
+    CHECK(lvjb_apply_batch(u, i32_update(u, 210, LVJB_PROP_X, 0)) == 0);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 210, LVJB_PROP_Y, 0)) == 0);
+    lv_obj_update_layout(lv_screen_active());
+
+    /* timeline: X 0->100 over 200ms at t=0; Y 0->50 over 100ms at t=100.
+     * header 12B + 2 entries * 20B = 52B */
+    uint8_t tl[52];
+    memset(tl, 0, sizeof tl);
+    tl[0]=1; tl[1]=0;                                    /* ver, no loop */
+    uint32_t zero32 = 0, start1 = 100, dur200 = 200, dur100 = 100;
+    int32_t from0 = 0, to100 = 100, to50 = 50;
+    uint16_t cnt = 2, px = LVJB_PROP_X, py = LVJB_PROP_Y;
+    memcpy(tl+8, &cnt, 2);
+    /* entry 0 @12 */
+    memcpy(tl+12, &zero32, 4); memcpy(tl+16, &px, 2); tl[18]=0;
+    memcpy(tl+20, &from0, 4); memcpy(tl+24, &to100, 4); memcpy(tl+28, &dur200, 4);
+    /* entry 1 @32 */
+    memcpy(tl+32, &start1, 4); memcpy(tl+36, &py, 2); tl[38]=0;
+    memcpy(tl+40, &from0, 4); memcpy(tl+44, &to50, 4); memcpy(tl+48, &dur100, 4);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 210, LVJB_PROP_ANIM_TIMELINE, tl, 52)) == 0);
+    /* content alone does NOT play: pose = start */
+    CHECK(lv_obj_get_style_x(obj, LV_PART_MAIN) == 0);
+    anim_pump(100);
+    CHECK(lv_obj_get_style_x(obj, LV_PART_MAIN) == 0);   /* still stopped */
+
+    /* PLAY state = 1 */
+    CHECK(lvjb_apply_batch(u, i32_update(u, 210, LVJB_PROP_ANIM_PLAY, 1)) == 0);
+    anim_pump(96);                                       /* 6 steps: t=96 */
+    int32_t x100 = lv_obj_get_style_x(obj, LV_PART_MAIN);
+    CHECK(x100 > 30 && x100 < 70);                       /* X mid-flight */
+    /* Y entry starts at t=100: at t=96 it must still be at its from pose */
+    CHECK(lv_obj_get_style_y(obj, LV_PART_MAIN) == 0);   /* Y not started */
+    anim_pump(120);
+    CHECK(lv_obj_get_style_y(obj, LV_PART_MAIN) > 0);    /* Y running */
+    anim_pump(150);
+    CHECK(lv_obj_get_style_x(obj, LV_PART_MAIN) == 100);
+    CHECK(lv_obj_get_style_y(obj, LV_PART_MAIN) == 50);
+    /* per-entry READY (X then Y) + whole-timeline READY (payload0=0) */
+    int ready_x = 0, ready_y = 0, ready_tl = 0;
+    for (int i = 0; i < 8; i++) {
+        if (!anim_rec(out, &code, &node, &p0)) break;
+        if (code != LVJB_ANIM_EV_READY || node != 210) continue;
+        if (p0 == LVJB_PROP_X) ready_x = 1;
+        else if (p0 == LVJB_PROP_Y) ready_y = 1;
+        else if (p0 == 0) ready_tl = 1;
+    }
+    CHECK(ready_x && ready_y && ready_tl);
+
+    /* SEEK scrubs without playing: mid pose */
+    CHECK(lvjb_apply_batch(u, i32_update(u, 210, LVJB_PROP_ANIM_SEEK, 0x8000)) == 0);
+    int32_t xs = lv_obj_get_style_x(obj, LV_PART_MAIN);
+    CHECK(xs > 40 && xs < 60);
+    anim_pump(100);
+    CHECK(lv_obj_get_style_x(obj, LV_PART_MAIN) == xs);  /* frozen */
+
+    /* STOPPED resets pose to 0 (from PLAYING).
+     * Seek first to 1/4 so X is mid-flight at stop time. */
+    CHECK(lvjb_apply_batch(u, i32_update(u, 210, LVJB_PROP_ANIM_PLAY, 1)) == 0);
+    anim_pump(96);                                       /* X ~48 */
+    CHECK(lvjb_apply_batch(u, i32_update(u, 210, LVJB_PROP_ANIM_PLAY, 0)) == 0);
+    CHECK(lv_obj_get_style_x(obj, LV_PART_MAIN) == 0);
+    CHECK(lv_obj_get_style_y(obj, LV_PART_MAIN) == 0);
+    /* STOPPED again is idempotent; pose stays 0 */
+    CHECK(lvjb_apply_batch(u, i32_update(u, 210, LVJB_PROP_ANIM_PLAY, 0)) == 0);
+    CHECK(lv_obj_get_style_x(obj, LV_PART_MAIN) == 0);
+    /* settled-at-end STOPPED (poller already set state 0) keeps end pose */
+    CHECK(lvjb_apply_batch(u, i32_update(u, 210, LVJB_PROP_ANIM_PLAY, 1)) == 0);
+    anim_pump(400);
+    CHECK(lv_obj_get_style_x(obj, LV_PART_MAIN) == 100);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 210, LVJB_PROP_ANIM_PLAY, 0)) == 0);
+    CHECK(lv_obj_get_style_x(obj, LV_PART_MAIN) == 100); /* end pose kept */
+
+    /* PAUSE freezes mid-flight; PLAY resumes */
+    CHECK(lvjb_apply_batch(u, i32_update(u, 210, LVJB_PROP_ANIM_PLAY, 1)) == 0);
+    anim_pump(96);                                       /* X mid-flight (~48) */
+    CHECK(lvjb_apply_batch(u, i32_update(u, 210, LVJB_PROP_ANIM_PLAY, 2)) == 0);
+    int32_t frozen = lv_obj_get_style_x(obj, LV_PART_MAIN);
+    anim_pump(200);
+    CHECK(lv_obj_get_style_x(obj, LV_PART_MAIN) == frozen);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 210, LVJB_PROP_ANIM_PLAY, 1)) == 0);
+    anim_pump(250);
+    CHECK(lv_obj_get_style_x(obj, LV_PART_MAIN) == 100);
+
+    /* rebuild while playing = CANCEL + restart from 0 */
+    CHECK(lvjb_apply_batch(u, i32_update(u, 210, LVJB_PROP_ANIM_PLAY, 0)) == 0);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 210, LVJB_PROP_ANIM_PLAY, 1)) == 0);
+    anim_pump(100);
+    anim_drain();                        /* drop READYs from earlier sections */
+    CHECK(lvjb_apply_batch(u, blob_update(u, 210, LVJB_PROP_ANIM_TIMELINE, tl, 52)) == 0);
+    CHECK(anim_rec(out, &code, &node, &p0));
+    CHECK(code == LVJB_ANIM_EV_CANCEL && node == 210 && p0 == 0);
+    anim_pump(350);
+    CHECK(lv_obj_get_style_x(obj, LV_PART_MAIN) == 100);
+
+    /* delete node mid-play: no dangling anim var, no crash on next pump */
+    CHECK(lvjb_apply_batch(u, i32_update(u, 210, LVJB_PROP_ANIM_PLAY, 0)) == 0);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 210, LVJB_PROP_ANIM_PLAY, 1)) == 0);
+    anim_pump(50);
+    uint8_t d[32] = {0};
+    d[0]='L'; d[1]='J'; d[2]='B'; d[3]='1'; d[4]=1; d[6]=1;
+    d[16]=LVJB_OP_DELETE; d[17]=210;
+    CHECK(lvjb_apply_batch(d, 21) == 0);
+    anim_pump(300);                                      /* must not crash */
+    CHECK(lvjb_registry_get(210) == NULL);
+
+    lvjb_core_deinit();
+    port->deinit();
+#endif
+}
+
 int main(int argc, char **argv)
 {
     printf("RUN ring tests\n");
@@ -2961,6 +3309,12 @@ int main(int argc, char **argv)
 
     printf("RUN vector family completion (D3)\n");
     test_vector_ext();
+
+    printf("RUN declarative transitions (A1')\n");
+    test_anim();
+
+    printf("RUN anim timeline playback state (A1')\n");
+    test_anim_timeline();
 
     if (argc > 1) {
         fprintf(stderr, "W4 step 18-pre: entering wire block\n"); fflush(stderr);

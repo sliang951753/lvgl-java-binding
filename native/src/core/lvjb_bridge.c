@@ -48,6 +48,17 @@ static void sleep_ms(int ms)
     nanosleep(&ts, NULL);
 }
 
+/* Wall-clock tick source for ports that don't install their own (headless).
+ * The SDL port sets SDL_GetTicks inside lv_sdl_window_create; only install
+ * ours when nothing is set yet, so SDL keeps its source. Without this the
+ * headless render loop never advances LVGL time: timers/anims freeze. */
+static uint32_t monotonic_ms(void)
+{
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint32_t)((uint64_t)ts.tv_sec * 1000u + (uint64_t)ts.tv_nsec / 1000000u);
+}
+
 /* --- render loop ------------------------------------------------------------ */
 
 static void *render_main(void *arg)
@@ -57,6 +68,10 @@ static void *render_main(void *arg)
     lvjb_core_init();
     lvjb_port_cfg cfg = { g_width, g_height, g_title };
     if (port->init(&cfg) != 0) { g_running = false; return NULL; }
+    /* Save/restore the tick source: unit tests mix the bridge (wall clock)
+     * with manual lv_tick_inc pumps; the callback must not leak past stop. */
+    lv_tick_get_cb_t prev_tick = lv_tick_get_cb();
+    if (!prev_tick) lv_tick_set_cb(monotonic_ms);
 
     while (!g_stop_req) {
         /* 1) drain submitted batches (apply INSIDE the mutex: bounded work,
@@ -76,6 +91,7 @@ static void *render_main(void *arg)
 
     lvjb_core_deinit();
     port->deinit();
+    lv_tick_set_cb(prev_tick);
     g_running = false;
     return NULL;
 }

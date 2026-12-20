@@ -27,6 +27,15 @@ enum lvjb_record_type {
     LVJB_REC_GESTURE   = 3,
     LVJB_REC_LIFECYCLE = 4,
     LVJB_REC_OVERFLOW  = 5,
+    LVJB_REC_ANIM      = 6,   /* A1': animation lifecycle (append-only) */
+};
+
+/* A1' synthetic anim event codes (binding-level, NOT lv_event_code_t;
+ * valid only when record_type == LVJB_REC_ANIM). payload0 = PropId of the
+ * animated property (transition) or 0 (timeline). */
+enum lvjb_anim_event {
+    LVJB_ANIM_EV_READY  = 1,   /* reached the declared target / timeline end */
+    LVJB_ANIM_EV_CANCEL = 2,   /* retargeted, policy cleared, or node deleted */
 };
 
 typedef struct {

@@ -235,6 +235,16 @@ enum lvjb_prop_id {
     LVJB_PROP_CANVAS_CLEAR     = 119, /* U32 ARGB: fill buffer + drop retained list */
     LVJB_PROP_CANVAS_EXPORT    = 120, /* STR name: register buffer as "C:<name>"
                                        * image source; empty string unregisters */
+    /* A1': declarative animation (append-only). State-driven: TRANSITION is
+     * a convergence POLICY, the animated prop keeps carrying the TARGET.
+     * ANIM_TIMELINE is content (keyframes); ANIM_PLAY/SEEK are scrubber
+     * state, never commands. docs/plan-animation.md */
+    LVJB_PROP_TRANSITION       = 121, /* BLOB: ver u8|count u8|pad u16|
+                                       * count*(prop u16|curve u8|pad u8|
+                                       * dur u32|delay u32). count 0 clears. */
+    LVJB_PROP_ANIM_TIMELINE    = 122, /* BLOB: keyframe timeline (see plan) */
+    LVJB_PROP_ANIM_PLAY        = 123, /* I32 state: 0 stopped/reset, 1 play, 2 pause */
+    LVJB_PROP_ANIM_SEEK        = 124, /* I32 progress 0..65535 (scrub, keeps state) */
 };
 
 /** Event mask bits (mirrors EventMask.java). */
@@ -252,6 +262,12 @@ enum lvjb_event_bit {
     /* W1 (append-only) */
     LVJB_EV_READY         = 1u << 10,
     LVJB_EV_CANCEL        = 1u << 11,
+    /* A1' (append-only): animation lifecycle, REC_ANIM records.
+     * These bits gate BINDING-synthetic events (not lv_event_code_t):
+     * READY = reached declared target / timeline end;
+     * CANCEL = retargeted / policy removed / node deleted. */
+    LVJB_EV_ANIM_READY    = 1u << 12,
+    LVJB_EV_ANIM_CANCEL   = 1u << 13,
 };
 
 /** Root parent id (screen). */

@@ -16,6 +16,14 @@ public final class EventRecord {
     public static final int TYPE_GESTURE = 3;
     public static final int TYPE_LIFECYCLE = 4;
     public static final int TYPE_OVERFLOW = 5;
+    /** A1': animation lifecycle. eventCode uses the ANIM_* codes below
+     *  (binding-synthetic, NOT LvEventCode); payload0 = PropId (0=timeline). */
+    public static final int TYPE_ANIM = 6;
+
+    /** TYPE_ANIM codes: reached declared target / timeline end. */
+    public static final int ANIM_READY = 1;
+    /** TYPE_ANIM codes: retargeted / policy removed / node deleted. */
+    public static final int ANIM_CANCEL = 2;
 
     public final int recordType;
     public final int eventCode;   // LvEventCode value
@@ -25,19 +33,23 @@ public final class EventRecord {
     public final int payload1;
     public final long timestampMs;
 
-    private EventRecord(ByteBuffer b) {
-        recordType = b.getShort() & 0xFFFF;
-        eventCode = b.getShort() & 0xFFFF;
-        nodeId = b.getInt();
-        seq = b.getInt() & 0xFFFFFFFFL;
-        payload0 = b.getInt();
-        payload1 = b.getInt();
-        timestampMs = b.getLong();
+    private EventRecord(ByteBuffer b, int base) {
+        // absolute reads: decode must not depend on (or mutate) the
+        // caller's buffer position — a prior absolute get() loop or a
+        // flipped buffer would otherwise shift the record window.
+        recordType = b.getShort(base) & 0xFFFF;
+        eventCode = b.getShort(base + 2) & 0xFFFF;
+        nodeId = b.getInt(base + 4);
+        seq = b.getInt(base + 8) & 0xFFFFFFFFL;
+        payload0 = b.getInt(base + 12);
+        payload1 = b.getInt(base + 16);
+        timestampMs = b.getLong(base + 20);
     }
 
     public float payload1AsFloat() { return Float.intBitsToFloat(payload1); }
 
-    /** Decode {@code count} records from position 0; buffer must be LE. */
+    /** Decode {@code count} records from offset 0 (absolute reads; never
+     *  touches the buffer's position). Buffer must be LE. */
     public static EventRecord[] decode(ByteBuffer buf, int count) {
         if (buf.order() != ByteOrder.LITTLE_ENDIAN) {
             throw new IllegalArgumentException("event buffer must be LITTLE_ENDIAN");
@@ -46,8 +58,7 @@ public final class EventRecord {
             throw new IllegalArgumentException("count exceeds buffer capacity");
         }
         EventRecord[] out = new EventRecord[count];
-        buf.position(0);
-        for (int i = 0; i < count; i++) out[i] = new EventRecord(buf);
+        for (int i = 0; i < count; i++) out[i] = new EventRecord(buf, i * SIZE);
         return out;
     }
 

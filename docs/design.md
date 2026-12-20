@@ -494,3 +494,28 @@ wire IDs; per-type C vtable; facades stay state-only).
     image dsc has no base.obj (public-API policy), so slow-path presence
     can't be asserted via task counts — assert pixels instead. The fast
     path's ZERO layer-task count IS observable and meaningful.
+48. **LVGL timeline pose clobber (A1')**: lv_anim_timeline_start
+    early-applies the driver through anim_timeline_set_act_time BEFORE
+    the driver registers as running, so entries posed while paused are
+    overwritten by the driver's own start value. Keep entry
+    early_apply=false, restore from-poses explicitly on STOPPED, and
+    re-pose after start. Also: STOPPED when settled-at-end must be a
+    no-op (end pose is valid state) or every replay snap-backs.
+49. **Headless bridge had NO tick source**: the render loop called
+    lv_timer_handler but nothing advanced lv_tick — SDL port installs
+    SDL_GetTicks, headless installed nothing, so ALL timers/anims froze
+    in headless JNI runs. Bridge now installs CLOCK_MONOTONIC when the
+    port hasn't set a callback, and restores the previous callback on
+    stop: C tests mix wall-clock bridge runs with manual lv_tick_inc
+    pumps, and a leaked callback desyncs every later test.
+50. **EventRecord.decode must not depend on buffer position**: relative
+    getShort/getInt chains silently shift the record window when a
+    caller has touched position (absolute get loops, flip). Decode now
+    uses absolute offsets i*32. Fabricating multi-record buffers with
+    relative puts needs position(i*32) per record: the wire record is
+    32B (28B data + 4B pad) but the puts only advance 28B — a 4B drift
+    per record that looks exactly like memory corruption.
+51. **Ring pop clamp ordering**: clamp n to max BEFORE the overflow
+    branch; the branch's take = n > max-1 ? max-1 : n must never see
+    unclamped n. Regression: sticky OVERFLOW on an EMPTY ring with
+    max=1 must return only the prefix and leave head==tail.

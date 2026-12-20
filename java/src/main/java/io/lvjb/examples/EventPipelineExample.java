@@ -45,6 +45,7 @@ public final class EventPipelineExample {
         ByteBuffer buf = ByteBuffer.allocateDirect(3 * EventRecord.SIZE)
                 .order(ByteOrder.LITTLE_ENDIAN);
         for (int i = 0; i < 3; i++) {
+            buf.position(i * EventRecord.SIZE);   // records are 32B: 28B data + 4B pad
             buf.putShort((short) EventRecord.TYPE_INPUT)
                .putShort((short) LvEventCode.CLICKED)
                .putInt(button.id())

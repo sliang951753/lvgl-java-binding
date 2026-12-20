@@ -171,6 +171,19 @@ public final class PropId {
      *  the buffer contents, re-export (and re-set IMG_SRC) to publish. */
     public static final int CANVAS_EXPORT = 120; // STR name ("" = unregister)
 
+    // --- A1': declarative animation (append-only). docs/plan-animation.md ---
+    /** BLOB {@link Transition#of}: per-prop convergence POLICIES. Once set,
+     *  later UPDATEs of whitelisted props animate current->target. The Java
+     *  store keeps the TARGET; count-0 blob clears (cancels in-flight). */
+    public static final int TRANSITION    = 121; // BLOB Transition.of
+    /** BLOB {@link Transition.Timeline}: keyframe content (CSS-@keyframes
+     *  style). Does NOT start playback — see ANIM_PLAY. */
+    public static final int ANIM_TIMELINE = 122; // BLOB Transition.timeline()
+    /** I32 playback STATE: 0 stopped/reset, 1 playing, 2 paused. */
+    public static final int ANIM_PLAY     = 123; // I32 Transition.STOPPED/PLAYING/PAUSED
+    /** I32 scrub position 0..65535; applies the pose, keeps play state. */
+    public static final int ANIM_SEEK     = 124; // I32 progress
+
     /** Buffer descriptor for {@link #CANVAS_BUFFER}. v1: ARGB8888 only. */
     public static byte[] canvasBuffer(int w, int h) {
         if (w <= 0 || h <= 0 || w > 4096 || h > 4096)

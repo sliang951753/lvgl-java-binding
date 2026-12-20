@@ -63,6 +63,9 @@ uint32_t lvjb_ring_pop(lvjb_event_ring *r, uint8_t *dst, uint32_t max)
     uint32_t t = atomic_load_explicit(&TAIL(r), memory_order_relaxed);
     uint32_t h = atomic_load_explicit(&HEAD(r), memory_order_acquire);
     uint32_t n = h - t;
+    /* clamp BEFORE the overflow branch: take = n > max-1 ... underflows
+     * when n == 0 and max == 1 (take = 0xFFFFFFFF), corrupting the ring. */
+    if (n > max) n = max;
     if (r->overflow_sticky && max > 0) {
         /* synthetic OVERFLOW record must arrive FIRST. Emit it as a
          * standalone prefix of this pop WITHOUT touching the ring slots

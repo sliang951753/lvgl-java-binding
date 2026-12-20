@@ -68,6 +68,7 @@ add_library(lvjb_core STATIC
     native/src/core/lvjb_assets.c
     native/src/core/lvjb_media2.c
     native/src/core/lvjb_canvas.c
+    native/src/core/lvjb_anim.c
 )
 target_include_directories(lvjb_core PUBLIC native/include)
 # D1: lvjb_vector.c includes draw/lv_draw_vector_private.h (base.obj)

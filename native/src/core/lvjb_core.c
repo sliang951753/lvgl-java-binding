@@ -21,6 +21,7 @@
 #include "lvjb/lvjb_assets.h"
 #include "lvjb/lvjb_media2.h"
 #include "lvjb/lvjb_canvas.h"
+#include "lvjb/lvjb_anim.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -247,6 +248,27 @@ static int op_update(cursor *c)
     uint32_t id = rd_u32(c);
     uint16_t n = rd_u16(c);
     if (c->bad) return -4;
+    /* A1' pre-pass: TRANSITION policies must be in place BEFORE the
+     * animated props of the SAME update apply (Java sends policy+target
+     * in one batch; map order may put the target first). The pre-pass
+     * VALIDATES the whole prop list by scanning (bounds discipline
+     * unchanged: first bad value aborts), installing only TRANSITION.
+     * The main pass below then re-reads and applies everything; the
+     * policy blob is SKIPPED there (installed exactly once — a second
+     * install would cancel the animation the main pass just started). */
+    const uint8_t *props_start = c->p;
+    lv_obj_t *pobj = (id == LVJB_PARENT_SCREEN) ? NULL : lvjb_registry_get(id);
+    for (uint16_t i = 0; i < n; i++) {
+        uint16_t prop = rd_u16(c);
+        lvjb_value_view v;
+        memset(&v, 0, sizeof v);
+        if (!rd_value(c, &v)) return -4;
+        if (pobj && prop == LVJB_PROP_TRANSITION && v.type == LVJB_VT_BLOB) {
+            if (!lvjb_anim_transition(pobj, id, v.blob, v.blob_len))
+                fprintf(stderr, "lvjb: node %u: TRANSITION rejected\n", id);
+        }
+    }
+    c->p = props_start;
     /* node id 0 = config pseudo node (FONT_SRC/FONT_ALIAS/ASSET_SRC):
      * the op shape stays UPDATE, no new opcode, wire v1 unchanged */
     bool cfg_node = (id == LVJB_PARENT_SCREEN);
@@ -288,6 +310,28 @@ static int op_update(cursor *c)
             continue; /* registration errors must not kill the batch */
         }
         if (!obj) continue; /* node skipped earlier (unknown type): drain props */
+        /* A1': binding-level anim props first (never widget-specific) */
+        if (prop == LVJB_PROP_TRANSITION) continue;  /* installed in pre-pass */
+        if (prop == LVJB_PROP_ANIM_TIMELINE) {
+            if (v.type != LVJB_VT_BLOB ||
+                !lvjb_anim_timeline_set(obj, id, v.blob, v.blob_len))
+                fprintf(stderr, "lvjb: node %u: ANIM_TIMELINE rejected\n", id);
+            continue;
+        }
+        if (prop == LVJB_PROP_ANIM_PLAY) {
+            if (!lvjb_anim_play_set(obj, id, v.i32))
+                fprintf(stderr, "lvjb: node %u: ANIM_PLAY rejected\n", id);
+            continue;
+        }
+        if (prop == LVJB_PROP_ANIM_SEEK) {
+            if (!lvjb_anim_seek(obj, id, v.i32))
+                fprintf(stderr, "lvjb: node %u: ANIM_SEEK rejected\n", id);
+            continue;
+        }
+        /* A1': a TRANSITION policy on this prop turns the UPDATE into a
+         * convergence animation (current -> declared target). Consumed
+         * here BEFORE the widget vtable so slider/bar VALUE animates too. */
+        if (lvjb_anim_apply_prop(obj, id, prop, &v)) continue;
         if (vt && vt->set_prop && vt->set_prop(obj, prop, &v)) continue;
         if (!apply_generic_prop(obj, prop, &v))
             fprintf(stderr, "lvjb: node %u: unknown prop %u ignored\n", id, prop);
@@ -337,6 +381,7 @@ static int op_reorder(cursor *c)
 static void on_registry_remove(lv_obj_t *obj)
 {
     lvjb_events_forget(obj);
+    lvjb_anim_forget(lvjb_registry_id_of(obj));
     lvjb_vector_forget(lvjb_registry_id_of(obj));
     lvjb_layout_forget(lvjb_registry_id_of(obj));
     lvjb_fonts_forget(lvjb_registry_id_of(obj));
