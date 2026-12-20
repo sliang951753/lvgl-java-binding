@@ -22,6 +22,7 @@
 #include "lvjb/lvjb_media2.h"
 #include "lvjb/lvjb_canvas.h"
 #include "lvjb/lvjb_anim.h"
+#include "lvjb/lvjb_bridge.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -142,6 +143,31 @@ static bool apply_generic_prop(uint32_t id, lv_obj_t *obj, uint16_t prop, const 
             if (v->i32) lv_obj_add_state(obj, LV_STATE_CHECKED);
             else lv_obj_remove_state(obj, LV_STATE_CHECKED);
             return true;
+        /* W5: clickability knob (gauge arcs must not eat pointer input) */
+        case LVJB_PROP_CLICKABLE:
+            if (v->i32) lv_obj_add_flag(obj, LV_OBJ_FLAG_CLICKABLE);
+            else lv_obj_remove_flag(obj, LV_OBJ_FLAG_CLICKABLE);
+            return true;
+        /* W5: calendar date pick — read the pressed date and emit it as a
+         * REC_VALUE record (payload0 = y*10000+m*100+d, 0 = none). The
+         * Java side triggers this from the calendar's CLICKED handler;
+         * state-driven pull, no new event bit. */
+        case LVJB_PROP_CAL_PICK: {
+            if (!v->i32 || !lv_obj_has_class(obj, &lv_calendar_class)) return true;
+            lv_calendar_date_t d;
+            int32_t packed = 0;
+            if (lv_calendar_get_pressed_date(obj, &d) == LV_RESULT_OK && d.year)
+                packed = (int32_t)d.year * 10000 + (int32_t)d.month * 100 + d.day;
+            lvjb_event_rec rec;
+            memset(&rec, 0, sizeof rec);
+            rec.record_type = LVJB_REC_VALUE;
+            rec.event_code = LV_EVENT_VALUE_CHANGED;
+            rec.node_id = id;
+            rec.payload0 = packed;
+            rec.timestamp_ms = lv_tick_get();
+            lvjb_bridge_emit_event(&rec, false);
+            return true;
+        }
         case LVJB_PROP_EVENT_MASK:
             lvjb_events_sync(obj, id, (uint32_t)v->i32);
             return true;
@@ -400,6 +426,7 @@ static void on_registry_remove(uint32_t id, lv_obj_t *obj)
     lvjb_forms_forget(id);
     lvjb_nav_forget(id);
     lvjb_display_forget(id);
+    lvjb_display_scale_forget(id);
     lvjb_media2_forget(id);
     lvjb_canvas_forget(id);
     lvjb_canvas_src_release(obj);

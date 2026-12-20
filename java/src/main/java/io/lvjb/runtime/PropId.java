@@ -187,6 +187,21 @@ public final class PropId {
     public static final int SCROLL_MODE   = 125; // I32
     /** I32 lv_scrollbar_mode_t: 0 OFF, 1 ON, 2 ACTIVE, 3 AUTO. */
     public static final int SCROLLBAR_MODE = 126; // I32
+    // --- W5: widgets-demo parity (append-only) ---
+    public static final int ARC_ANGLE_START = 127; // F32 deg indicator start
+    public static final int ARC_ANGLE_END   = 128; // F32 deg indicator end
+    public static final int ARC_BG_START    = 129; // F32 deg background start
+    public static final int ARC_BG_END      = 130; // F32 deg background end
+    public static final int ARC_ROTATION    = 131; // I32 deg
+    public static final int ARC_MODE        = 132; // I32 0 normal/1 symmetrical/2 reverse
+    public static final int LABEL_LONG_MODE = 133; // I32 lv_label_long_mode_t (0 WRAP)
+    public static final int SCALE_TEXT_SRC  = 134; // STR "\n"-joined major labels
+    public static final int SCALE_POST_DRAW = 135; // I32 0/1
+    public static final int SCALE_SECTIONS  = 136; // BLOB Display.scaleSections
+    public static final int SCALE_NEEDLE    = 137; // I32 needle IMAGE node id
+    public static final int CLICKABLE       = 138; // I32 0/1
+    public static final int CAL_PICK        = 139; // I32 1: emit pressed date
+    public static final int SCALE_NEEDLE_VALUE = 140; // I32 needle target value
 
     /** Buffer descriptor for {@link #CANVAS_BUFFER}. v1: ARGB8888 only. */
     public static byte[] canvasBuffer(int w, int h) {

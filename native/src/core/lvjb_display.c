@@ -3,6 +3,7 @@
  * @brief W3: chart series bookkeeping + table/span blob decoding.
  */
 #include "lvjb/lvjb_display.h"
+#include "lvjb/lvjb_registry.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -39,9 +40,11 @@ static lv_color_t d_color(uint32_t argb)
 
 /* LVGL owns series memory; we track which series belong to which node so
  * a SERIES re-send can remove the previous ones first. */
+#define CHART_SER_CAP 8
 typedef struct {
     uint32_t node_id;               /* 0 = empty */
-    lv_chart_series_t *series;      /* single series per v1 blob */
+    lv_chart_series_t *series[CHART_SER_CAP];
+    uint8_t nser;
 } chart_ent;
 
 #define CHART_CAP 32
@@ -54,7 +57,11 @@ static chart_ent *chart_slot(uint32_t node_id, bool alloc)
         if (g_charts[i].node_id == node_id) return &g_charts[i];
         if (!free_slot && !g_charts[i].node_id) free_slot = &g_charts[i];
     }
-    if (alloc && free_slot) { free_slot->node_id = node_id; return free_slot; }
+    if (alloc && free_slot) {
+        memset(free_slot, 0, sizeof *free_slot);
+        free_slot->node_id = node_id;
+        return free_slot;
+    }
     return NULL;
 }
 
@@ -63,48 +70,75 @@ void lvjb_display_forget(uint32_t node_id)
     chart_ent *e = chart_slot(node_id, false);
     if (!e || e->node_id != node_id) return;
     /* series memory dies with the chart object itself; just drop tracking */
-    e->series = NULL; e->node_id = 0;
+    memset(e, 0, sizeof *e);
+}
+
+static int32_t rd_i32_at(const uint8_t *p)
+{
+    return (int32_t)((uint32_t)p[0] | (uint32_t)p[1] << 8 |
+                     (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24);
 }
 
 bool lvjb_display_series(lv_obj_t *chart, uint32_t node_id,
                          const uint8_t *blob, uint32_t len)
 {
-    if (len < 10) return false;
-    dcur c = { blob, blob + len, false };
-    uint8_t ver = d_u8(&c);
-    uint8_t axis = d_u8(&c);
-    uint16_t count = d_u16(&c);
-    d_u16(&c);
-    uint32_t argb = d_u32(&c);   /* header = 10B */
-    if (c.bad || ver != 1 || count == 0 || axis > LV_CHART_AXIS_SECONDARY_X)
+    if (len < 6) return false;
+    uint8_t ver = blob[0];
+    uint8_t nser; uint16_t count; uint32_t hdr_len;
+    if (ver == 1) {
+        nser = 1;
+        count = (uint16_t)(blob[2] | blob[3] << 8);
+        hdr_len = 10;
+        if (len != 10u + 4u * count) return false;
+        if (blob[1] > LV_CHART_AXIS_SECONDARY_X) return false;
+    } else if (ver == 2) {
+        nser = blob[1];
+        count = (uint16_t)(blob[2] | blob[3] << 8);
+        hdr_len = 6u + 8u * nser;
+        if (nser == 0 || nser > CHART_SER_CAP) return false;
+        if (len != hdr_len + 4u * nser * count) return false;
+        for (uint8_t s = 0; s < nser; s++)
+            if (blob[6 + 8u * s] > LV_CHART_AXIS_SECONDARY_X) return false;
+    } else {
         return false;
-    if (len != (uint32_t)(10 + 4 * count)) return false;
+    }
+    if (count == 0 || count > 512) return false;
 
     chart_ent *e = chart_slot(node_id, true);
     if (!e) { fprintf(stderr, "lvjb: chart cache full\n"); return false; }
-    if (e->series) lv_chart_remove_series(chart, e->series);
-    lv_chart_series_t *ser = lv_chart_add_series(chart, d_color(argb),
-                                                 (lv_chart_axis_t)axis);
-    if (!ser) return false;
+    /* full declarative replace: drop ALL previous series first */
+    for (uint8_t s = 0; s < e->nser; s++)
+        if (e->series[s]) lv_chart_remove_series(chart, e->series[s]);
+    memset(e->series, 0, sizeof e->series);
+    e->nser = 0;
+
     /* index-addressed fill: set_next_value is a circular cursor and
      * would rotate data once start_point wraps; SERIES is a full
      * declarative replacement, so write by id instead.
-     * Lesson 14 redux: NEVER interleave cursor reads with other calls
-     * in the same statement sequence — argument evaluation order is
-     * unspecified. Decode fully first, then apply. */
-    int32_t vals[512];
-    if (count > 512) return false;
-    /* explicit LE assembly from the ORIGINAL blob pointer: cursor-based
-     * reads here got miscompiled (clang 21 -O2, Termux); index math is
-     * immune and the length precheck above bounds every access */
-    for (uint16_t i = 0; i < count; i++) {
-        const uint8_t *q = blob + 10 + 4u * i;
-        vals[i] = (int32_t)((uint32_t)q[0] | (uint32_t)q[1] << 8 |
-                            (uint32_t)q[2] << 16 | (uint32_t)q[3] << 24);
+     * Lesson 14 redux: explicit LE assembly from the ORIGINAL blob
+     * pointer (cursor reads got miscompiled, clang 21 -O2 Termux);
+     * the length prechecks above bound every access. */
+    for (uint8_t s = 0; s < nser; s++) {
+        uint8_t axis; uint32_t argb; uint32_t val_base;
+        if (ver == 1) {
+            axis = blob[1];
+            argb = (uint32_t)rd_i32_at(blob + 6);
+            val_base = 10;
+        } else {
+            const uint8_t *sh = blob + 6 + 8u * s;
+            axis = sh[0];
+            argb = (uint32_t)rd_i32_at(sh + 4);
+            val_base = hdr_len + 4u * count * s;
+        }
+        lv_chart_series_t *ser = lv_chart_add_series(chart, d_color(argb),
+                                                     (lv_chart_axis_t)axis);
+        if (!ser) return false;
+        for (uint16_t i = 0; i < count; i++)
+            lv_chart_set_series_value_by_id(chart, ser, i,
+                                            rd_i32_at(blob + val_base + 4u * i));
+        e->series[s] = ser;
+        e->nser++;
     }
-    for (uint16_t i = 0; i < count; i++)
-        lv_chart_set_series_value_by_id(chart, ser, i, vals[i]);
-    e->series = ser;
     lv_chart_refresh(chart);
     return true;
 }
@@ -198,5 +232,164 @@ bool lvjb_display_spans(lv_obj_t *group, const uint8_t *blob, uint32_t len)
         lv_style_set_text_color(st, d_color(argb));
     }
     lv_spangroup_refresh(group);
+    return true;
+}
+
+/* --- W5: scale text src / sections / needle -----------------------------------
+ * LVGL keeps text_src and section styles BY POINTER -> heap-owned per node,
+ * freed on forget. Sections are replaced wholesale on re-send (there is no
+ * remove-section API; we reset the scale's section list by re-adding). */
+
+typedef struct {
+    uint32_t node_id;                  /* 0 = empty */
+    char **text;                       /* NULL-terminated, heap */
+    lv_style_t *sec_styles;            /* 3 per section: main/indicator/items */
+    lv_scale_section_t **secs;
+    uint16_t sec_count;
+    uint32_t needle_id;                /* registered needle IMAGE node */
+} scale_ent;
+
+#define SCALE_CAP 16
+static scale_ent g_scales[SCALE_CAP];
+
+static scale_ent *scale_slot(uint32_t node_id, bool alloc)
+{
+    scale_ent *free_slot = NULL;
+    for (int i = 0; i < SCALE_CAP; i++) {
+        if (g_scales[i].node_id == node_id) return &g_scales[i];
+        if (!free_slot && !g_scales[i].node_id) free_slot = &g_scales[i];
+    }
+    if (alloc && free_slot) {
+        memset(free_slot, 0, sizeof *free_slot);
+        free_slot->node_id = node_id;
+        return free_slot;
+    }
+    return NULL;
+}
+
+static void scale_text_free(scale_ent *e)
+{
+    if (!e->text) return;
+    for (char **p = e->text; *p; p++) free(*p);
+    free(e->text);
+    e->text = NULL;
+}
+
+static void scale_secs_free(scale_ent *e)
+{
+    /* LVGL scale has no remove-section API; sections die with the obj.
+     * We only own the styles + pointer array. */
+    free(e->sec_styles); e->sec_styles = NULL;
+    free(e->secs); e->secs = NULL;
+    e->sec_count = 0;
+}
+
+void lvjb_display_scale_forget(uint32_t node_id)
+{
+    scale_ent *e = scale_slot(node_id, false);
+    if (!e || e->node_id != node_id) return;
+    scale_text_free(e);
+    scale_secs_free(e);
+    e->node_id = 0; e->needle_id = 0;
+}
+
+bool lvjb_display_scale_text(lv_obj_t *scale, uint32_t node_id,
+                             const char *str, uint32_t len)
+{
+    if (!str || len == 0) return false;
+    /* split "\n"-joined labels; LVGL wants a NULL-terminated char*[] and
+     * keeps the POINTER — heap-owned until replace/forget. */
+    uint32_t n = 1;
+    for (uint32_t i = 0; i < len; i++) if (str[i] == '\n') n++;
+    char **arr = calloc((size_t)n + 1, sizeof(char *));
+    if (!arr) return false;
+    uint32_t ai = 0, start = 0;
+    for (uint32_t i = 0; i <= len; i++) {
+        if (i == len || str[i] == '\n') {
+            uint32_t seg = i - start;
+            arr[ai] = malloc((size_t)seg + 1);
+            if (!arr[ai]) goto oom;
+            memcpy(arr[ai], str + start, seg); arr[ai][seg] = '\0';
+            ai++;
+            start = i + 1;
+        }
+    }
+    arr[ai] = NULL;
+    scale_ent *e = scale_slot(node_id, true);
+    if (!e) goto oom;
+    lv_scale_set_text_src(scale, (const char **)arr);
+    scale_text_free(e);
+    e->text = arr;
+    return true;
+oom:
+    for (char **p = arr; *p; p++) free(*p);
+    free(arr);
+    return false;
+}
+
+bool lvjb_display_scale_sections(lv_obj_t *scale, uint32_t node_id,
+                                 const uint8_t *blob, uint32_t len)
+{
+    if (len < 4) return false;
+    dcur c = { blob, blob + len, false };
+    uint8_t ver = d_u8(&c);
+    d_u8(&c);
+    uint16_t count = d_u16(&c);
+    if (c.bad || ver != 1 || count == 0 || count > 16) return false;
+    if (len != (uint32_t)(4 + 12 * count)) return false;
+    scale_ent *e = scale_slot(node_id, true);
+    if (!e) return false;
+    if (e->sec_count) {
+        /* re-send on the same node: styles are re-pointed; old sections
+         * stay in LVGL (no remove API) — REJECT instead of leaking. The
+         * Java side sends sections once per scale (declarative content). */
+        fprintf(stderr, "lvjb: scale %u sections already set\n", node_id);
+        return false;
+    }
+    lv_style_t *styles = calloc((size_t)count * 3, sizeof(lv_style_t));
+    lv_scale_section_t **secs = calloc(count, sizeof(lv_scale_section_t *));
+    if (!styles || !secs) { free(styles); free(secs); return false; }
+    for (uint16_t i = 0; i < count; i++) {
+        int32_t mn = (int32_t)d_u32(&c);
+        int32_t mx = (int32_t)d_u32(&c);
+        uint32_t argb = d_u32(&c);
+        if (c.bad) { free(styles); free(secs); return false; }
+        lv_color_t col = d_color(argb);
+        lv_style_t *sm = &styles[i * 3], *si = &styles[i * 3 + 1], *st = &styles[i * 3 + 2];
+        lv_style_init(sm); lv_style_init(si); lv_style_init(st);
+        lv_style_set_arc_width(sm, 8);
+        lv_style_set_arc_color(sm, col);
+        lv_style_set_line_width(si, 4); lv_style_set_line_color(si, col);
+        lv_style_set_line_width(st, 4); lv_style_set_line_color(st, col);
+        lv_scale_section_t *sec = lv_scale_add_section(scale);
+        if (!sec) { free(styles); free(secs); return false; }
+        lv_scale_set_section_range(scale, sec, mn, mx);
+        lv_scale_set_section_style_main(scale, sec, sm);
+        lv_scale_set_section_style_indicator(scale, sec, si);
+        lv_scale_set_section_style_items(scale, sec, st);
+        secs[i] = sec;
+    }
+    e->sec_styles = styles; e->secs = secs; e->sec_count = count;
+    return true;
+}
+
+bool lvjb_display_scale_needle(lv_obj_t *scale, uint32_t node_id, uint32_t needle_id)
+{
+    scale_ent *e = scale_slot(node_id, true);
+    if (!e) return false;
+    if (needle_id == 0) { e->needle_id = 0; return true; }
+    lv_obj_t *img = lvjb_registry_get(needle_id);
+    if (!img || !lv_obj_has_class(img, &lv_image_class)) return false;
+    e->needle_id = needle_id;
+    return true;
+}
+
+bool lvjb_display_scale_needle_value(lv_obj_t *scale, uint32_t node_id, int32_t value)
+{
+    scale_ent *e = scale_slot(node_id, false);
+    if (!e || e->node_id != node_id || !e->needle_id) return false;
+    lv_obj_t *img = lvjb_registry_get(e->needle_id);
+    if (!img) return false;
+    lv_scale_set_image_needle_value(scale, img, value);
     return true;
 }

@@ -40,6 +40,30 @@ public final class Display {
         return out;
     }
 
+    /** W5 multi-series (v2): ver u8=2 | nser u8 | count u16 | pad u16 |
+     *  nser*(axis u8|pad u8|pad u16|argb u32) | nser*count*i32 (series-major).
+     *  All series share the point count; re-send replaces ALL. */
+    public static byte[] seriesMulti(int[] axes, int[] argbs, int[][] values) {
+        if (axes == null || axes.length == 0 || axes.length > 8
+                || axes.length != argbs.length || axes.length != values.length)
+            throw new IllegalArgumentException("axes/argbs/values must be equal, 1..8");
+        int count = values[0] == null ? 0 : values[0].length;
+        if (count == 0 || count > 512)
+            throw new IllegalArgumentException("1..512 values required");
+        for (int[] v : values)
+            if (v == null || v.length != count)
+                throw new IllegalArgumentException("all series must share the point count");
+        int nser = axes.length;
+        ByteBuffer b = ByteBuffer.allocate(6 + 8 * nser + 4 * nser * count)
+                .order(ByteOrder.LITTLE_ENDIAN);
+        b.put((byte) 2).put((byte) nser).putShort((short) count).putShort((short) 0);
+        for (int s = 0; s < nser; s++)
+            b.put((byte) axes[s]).put((byte) 0).putShort((short) 0).putInt(argbs[s]);
+        for (int s = 0; s < nser; s++)
+            for (int v : values[s]) b.putInt(v);
+        return b.array();
+    }
+
     public static byte[] chartAxis(int axis, int min, int max) {
         ByteBuffer b = ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN);
         b.put((byte) axis).put((byte) 0).putShort((short) 0).putInt(min).putInt(max);
@@ -85,5 +109,32 @@ public final class Display {
         for (int i = 0; i < texts.length; i++)
             b.putInt(argbs[i]).putShort((short) utf8[i].length).put(utf8[i]);
         return b.array();
+    }
+
+    // --- W5: scale content (append-only) ---
+
+    /** SCALE_SECTIONS blob v1: ver|pad|count u16|count*(min i32|max i32|argb u32).
+     *  One-shot per scale node (LVGL has no remove-section API). */
+    public static byte[] scaleSections(int[] mins, int[] maxs, int[] argbs) {
+        if (mins == null || mins.length == 0 || mins.length > 16
+                || mins.length != maxs.length || mins.length != argbs.length)
+            throw new IllegalArgumentException("mins/maxs/argbs must be equal, 1..16");
+        ByteBuffer b = ByteBuffer.allocate(4 + 12 * mins.length)
+                .order(ByteOrder.LITTLE_ENDIAN);
+        b.put((byte) 1).put((byte) 0).putShort((short) mins.length);
+        for (int i = 0; i < mins.length; i++) {
+            b.putInt(mins[i]).putInt(maxs[i]).putInt(argbs[i]);
+        }
+        return b.array();
+    }
+
+    /** SCALE_TEXT_SRC: "\n"-joined major-tick labels. */
+    public static String scaleText(String... labels) {
+        if (labels == null || labels.length == 0)
+            throw new IllegalArgumentException("labels");
+        for (String s : labels)
+            if (s == null || s.indexOf('\n') >= 0)
+                throw new IllegalArgumentException("label must be non-null, no newline");
+        return String.join("\n", labels);
     }
 }

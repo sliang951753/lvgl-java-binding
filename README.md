@@ -31,7 +31,10 @@ java/              Java side: state model, widget tree, generated types
 tools/codegen/     LVGL header parser -> Java source generator
 CMakeLists.txt     Root build (FetchContent for LVGL, JNI wiring)
 docs/              Design documents
-java/.../examples/ Sample applications (io.lvjb.examples)
+java/src/examples/ Sample applications (io.lvjb.examples) — OUTSIDE the
+                 library tree; compiled to build/example-classes so
+                 build/classes (the packaging unit) stays library-only
+java/src/demo/     Full-app demos (io.lvjb.demo) — same packaging boundary
 ```
 
 ## Build (planned)

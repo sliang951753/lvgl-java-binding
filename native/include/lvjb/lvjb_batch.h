@@ -252,6 +252,22 @@ enum lvjb_prop_id {
                                        * 4 LEFT,8 RIGHT,15 ALL (LV_DIR_HOR|VER) */
     LVJB_PROP_SCROLLBAR_MODE   = 126, /* I32 lv_scrollbar_mode_t: 0 OFF,1 ON,
                                        * 2 ACTIVE,3 AUTO */
+    /* W5: widgets-demo parity (append-only) */
+    LVJB_PROP_ARC_ANGLE_START  = 127, /* F32 deg: indicator start (lv_arc_set_angles) */
+    LVJB_PROP_ARC_ANGLE_END    = 128, /* F32 deg: indicator end */
+    LVJB_PROP_ARC_BG_START     = 129, /* F32 deg: background start */
+    LVJB_PROP_ARC_BG_END       = 130, /* F32 deg: background end */
+    LVJB_PROP_ARC_ROTATION     = 131, /* I32 deg offset */
+    LVJB_PROP_ARC_MODE         = 132, /* I32 lv_arc_mode_t 0 normal/1 sym/2 reverse */
+    LVJB_PROP_LABEL_LONG_MODE  = 133, /* I32 lv_label_long_mode_t (0 WRAP) */
+    LVJB_PROP_SCALE_TEXT_SRC   = 134, /* STR "\n"-joined major-tick labels */
+    LVJB_PROP_SCALE_POST_DRAW  = 135, /* I32 0/1 */
+    LVJB_PROP_SCALE_SECTIONS   = 136, /* BLOB ver|pad|count u16|count*(min i32|max i32|argb u32) */
+    LVJB_PROP_SCALE_NEEDLE     = 137, /* I32 node id of needle IMAGE child */
+    LVJB_PROP_CLICKABLE        = 138, /* I32 0/1 (LV_OBJ_FLAG_CLICKABLE) */
+    LVJB_PROP_CAL_PICK         = 139, /* I32 1: read pressed date, emit REC_VALUE
+                                       * payload0 = y*10000+m*100+d (0 = none) */
+    LVJB_PROP_SCALE_NEEDLE_VALUE = 140, /* I32: drive registered needle to value */
 };
 
 /** Event mask bits (mirrors EventMask.java). */

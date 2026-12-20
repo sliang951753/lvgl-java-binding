@@ -3722,6 +3722,143 @@ static void test_stroke_open(void)
 #endif
 }
 
+/* W5: widgets-demo parity — arc angles, label wrap, scale content,
+ * multi-series, clickable, calendar pick. */
+static void test_w5_parity(void)
+{
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {320, 240, "w5"};
+    CHECK(port->init(&cfg) == 0);
+
+    uint8_t b[256] = {0}, u[1024], ev[8 * LVJB_EVENT_SIZE];
+    /* CREATE arc 250, label 251, scale 252, chart 253, calendar 254 */
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=5;
+    b[16]=LVJB_OP_CREATE; b[17]=250; b[25]=LVJB_WIDGET_ARC;
+    b[31]=LVJB_OP_CREATE; b[32]=251; b[40]=LVJB_WIDGET_LABEL;
+    b[46]=LVJB_OP_CREATE; b[47]=252; b[55]=LVJB_WIDGET_SCALE;
+    b[61]=LVJB_OP_CREATE; b[62]=253; b[70]=LVJB_WIDGET_CHART;
+    b[76]=LVJB_OP_CREATE; b[77]=254; b[85]=LVJB_WIDGET_CALENDAR;
+    CHECK(lvjb_apply_batch(b, 95) == 0);
+    lv_obj_t *arc = lvjb_registry_get(250);
+    lv_obj_t *lbl = lvjb_registry_get(251);
+    lv_obj_t *cht = lvjb_registry_get(253);
+    CHECK(arc && lbl && cht);
+    CHECK(lvjb_registry_get(252) && lvjb_registry_get(254));
+
+    /* 1) arc angle endpoints compose (each prop carries ONE endpoint) */
+    CHECK(lvjb_apply_batch(u, f32_update(u, 250, LVJB_PROP_ARC_BG_START, 0)) == 0);
+    CHECK(lvjb_apply_batch(u, f32_update(u, 250, LVJB_PROP_ARC_BG_END, 360)) == 0);
+    CHECK(lv_arc_get_bg_angle_start(arc) == 0);
+    CHECK(lv_arc_get_bg_angle_end(arc) == 360);
+    CHECK(lvjb_apply_batch(u, f32_update(u, 250, LVJB_PROP_ARC_ANGLE_START, 10)) == 0);
+    CHECK(lvjb_apply_batch(u, f32_update(u, 250, LVJB_PROP_ARC_ANGLE_END, 90)) == 0);
+    CHECK(lv_arc_get_angle_start(arc) == 10);
+    CHECK(lv_arc_get_angle_end(arc) == 90);
+    /* single-endpoint update keeps the other */
+    CHECK(lvjb_apply_batch(u, f32_update(u, 250, LVJB_PROP_ARC_ANGLE_END, 120)) == 0);
+    CHECK(lv_arc_get_angle_start(arc) == 10);
+    CHECK(lv_arc_get_angle_end(arc) == 120);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 250, LVJB_PROP_ARC_ROTATION, 45)) == 0);
+    CHECK(lv_arc_get_rotation(arc) == 45);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 250, LVJB_PROP_ARC_MODE, LV_ARC_MODE_REVERSE)) == 0);
+    CHECK(lv_arc_get_mode(arc) == LV_ARC_MODE_REVERSE);
+
+    /* 2) label long mode */
+    CHECK(lvjb_apply_batch(u, i32_update(u, 251, LVJB_PROP_LABEL_LONG_MODE,
+                                         LV_LABEL_LONG_MODE_DOTS)) == 0);
+    CHECK(lv_label_get_long_mode(lbl) == LV_LABEL_LONG_MODE_DOTS);
+
+    /* 3) scale text src (heap-owned, replace-safe) + sections + needle */
+    CHECK(lvjb_apply_batch(u, str_update(u, 252, LVJB_PROP_SCALE_TEXT_SRC,
+                                         "0\n10\n20")) == 0);
+    CHECK(lvjb_apply_batch(u, str_update(u, 252, LVJB_PROP_SCALE_TEXT_SRC,
+                                         "A\nB")) == 0);   /* replace frees old */
+    CHECK(lvjb_apply_batch(u, i32_update(u, 252, LVJB_PROP_SCALE_POST_DRAW, 1)) == 0);
+    uint8_t secs[4 + 12 * 2];
+    secs[0]=1; secs[1]=0; secs[2]=2; secs[3]=0;
+    int32_t mn0=0, mx0=20, mn1=40, mx1=60;
+    uint32_t c0=0xFF2196F3, c1=0xFF4CAF50;
+    memcpy(secs+4,&mn0,4); memcpy(secs+8,&mx0,4); memcpy(secs+12,&c0,4);
+    memcpy(secs+16,&mn1,4); memcpy(secs+20,&mx1,4); memcpy(secs+24,&c1,4);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 252, LVJB_PROP_SCALE_SECTIONS,
+                                          secs, sizeof secs)) == 0);
+    /* re-send: batch ok, prop refused (one-shot content, no remove API) */
+    CHECK(lvjb_apply_batch(u, blob_update(u, 252, LVJB_PROP_SCALE_SECTIONS,
+                                          secs, sizeof secs)) == 0);
+
+    /* needle: IMAGE child 255 under the scale */
+    uint8_t nb[32] = {0};
+    nb[0]='L'; nb[1]='J'; nb[2]='B'; nb[3]='1'; nb[4]=1; nb[6]=1;
+    nb[16]=LVJB_OP_CREATE; nb[17]=255;
+    nb[21]=252; nb[22]=0; nb[23]=0; nb[24]=0;   /* parent u32 @ op+5 */
+    nb[25]=LVJB_WIDGET_IMAGE;
+    CHECK(lvjb_apply_batch(nb, 31) == 0);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 252, LVJB_PROP_SCALE_NEEDLE, 255)) == 0);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 252, LVJB_PROP_SCALE_NEEDLE_VALUE, 42)) == 0);
+
+    /* 4) SERIES v2: two series, full replace; v1 single re-send replaces BOTH */
+    uint8_t ser2[6 + 8*2 + 4*2*3];
+    memset(ser2, 0, sizeof ser2);
+    ser2[0]=2; ser2[1]=2; ser2[2]=3; ser2[3]=0;
+    ser2[6]=LV_CHART_AXIS_PRIMARY_Y;
+    uint32_t colA=0xFF808080; memcpy(ser2+10,&colA,4);
+    ser2[14]=LV_CHART_AXIS_PRIMARY_Y;
+    uint32_t colB=0xFF2196F3; memcpy(ser2+18,&colB,4);
+    int32_t va[3]={10,20,30}, vb[3]={40,50,60};
+    memcpy(ser2+22,va,12); memcpy(ser2+34,vb,12);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 253, LVJB_PROP_SERIES,
+                                          ser2, sizeof ser2)) == 0);
+    lv_chart_series_t *s0 = lv_chart_get_series_next(cht, NULL);
+    lv_chart_series_t *s1 = lv_chart_get_series_next(cht, s0);
+    CHECK(s0 && s1);
+    CHECK(lv_chart_get_series_next(cht, s1) == NULL);   /* exactly 2 */
+    CHECK(lv_chart_get_series_y_array(cht, s0)[1] == 20);
+    CHECK(lv_chart_get_series_y_array(cht, s1)[2] == 60);
+    uint8_t ser1[10 + 4*2];
+    memset(ser1, 0, sizeof ser1);
+    ser1[0]=1; ser1[1]=LV_CHART_AXIS_PRIMARY_Y; ser1[2]=2; ser1[3]=0;
+    uint32_t colC=0xFFE5484D; memcpy(ser1+6,&colC,4);
+    int32_t vc[2]={7,8}; memcpy(ser1+10,vc,8);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 253, LVJB_PROP_SERIES,
+                                          ser1, sizeof ser1)) == 0);
+    s0 = lv_chart_get_series_next(cht, NULL);
+    CHECK(s0 && lv_chart_get_series_next(cht, s0) == NULL);
+    CHECK(lv_chart_get_series_y_array(cht, s0)[0] == 7);
+
+    /* 5) CLICKABLE knob */
+    CHECK(lvjb_apply_batch(u, i32_update(u, 250, LVJB_PROP_CLICKABLE, 0)) == 0);
+    CHECK(!lv_obj_has_flag(arc, LV_OBJ_FLAG_CLICKABLE));
+    CHECK(lvjb_apply_batch(u, i32_update(u, 250, LVJB_PROP_CLICKABLE, 1)) == 0);
+    CHECK(lv_obj_has_flag(arc, LV_OBJ_FLAG_CLICKABLE));
+
+    /* 6) CAL_PICK: no pressed date -> packed 0; record bypasses echo
+     *    suppression by design (binding-synthetic, like anim records) */
+    lvjb_bridge_poll_events(ev, 8);   /* drain */
+    CHECK(lvjb_apply_batch(u, i32_update(u, 254, LVJB_PROP_CAL_PICK, 1)) == 0);
+    uint32_t n = lvjb_bridge_poll_events(ev, 8);
+    int found = 0;
+    for (uint32_t k = 0; k < n; k++) {
+        const uint8_t *r = ev + k * LVJB_EVENT_SIZE;
+        uint32_t node = r[4] | r[5] << 8 | r[6] << 16 | (uint32_t)r[7] << 24;
+        if (r[0] == LVJB_REC_VALUE && node == 254) {
+            int32_t p0; memcpy(&p0, r+12, 4);
+            if (p0 == 0) found = 1;
+        }
+    }
+    CHECK(found);
+
+    /* 7) delete scale + chart: heap text/styles/series freed via forget */
+    uint8_t d[64] = {0};
+    d[0]='L'; d[1]='J'; d[2]='B'; d[3]='1'; d[4]=1; d[6]=2;
+    d[16]=LVJB_OP_DELETE; d[17]=252;
+    d[21]=LVJB_OP_DELETE; d[22]=253;
+    CHECK(lvjb_apply_batch(d, 26) == 0);
+
+    lvjb_core_deinit();
+    port->deinit();
+}
+
 /* U1 demo regression: props 125/126 scroll knobs reach LVGL. */
 static void test_scroll_props(void)
 {
@@ -4146,6 +4283,9 @@ int main(int argc, char **argv)
 
     printf("RUN scroll knobs (props 125/126)\n");
     test_scroll_props();
+
+    printf("RUN widgets-demo parity (W5)\n");
+    test_w5_parity();
 
     if (argc > 1) {
         fprintf(stderr, "W4 step 18-pre: entering wire block\n"); fflush(stderr);

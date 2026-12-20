@@ -51,6 +51,11 @@ public final class StyleDescriptor {
             STYLE_OPA = 9, STYLE_PAD_TOP = 10, STYLE_PAD_BOTTOM = 11,
             STYLE_PAD_LEFT = 12, STYLE_PAD_RIGHT = 13,
             STYLE_PAD_ROW = 14, STYLE_PAD_COLUMN = 15;
+    // W5 (append-only): widgets-demo parity
+    public static final int STYLE_ARC_WIDTH = 16, STYLE_ARC_COLOR = 17,
+            STYLE_ARC_OPA = 18, STYLE_ARC_ROUNDED = 19, STYLE_TEXT_OPA = 20,
+            STYLE_MARGIN_ALL = 21, STYLE_LENGTH = 22, STYLE_MAX_HEIGHT = 23,
+            STYLE_LINE_WIDTH = 24, STYLE_LINE_COLOR = 25;
 
     public static int selector(int part, int stateMask) {
         if (part < 0 || part > 5) throw new IllegalArgumentException("part " + part);

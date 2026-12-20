@@ -185,6 +185,17 @@ static bool s_ext_prop(uint8_t id, lv_style_prop_t *prop, bool *is_color)
         case 13: *prop = LV_STYLE_PAD_RIGHT;    return true;
         case 14: *prop = LV_STYLE_PAD_ROW;      return true;
         case 15: *prop = LV_STYLE_PAD_COLUMN;   return true;
+        /* W5 (append-only): widgets-demo parity */
+        case 16: *prop = LV_STYLE_ARC_WIDTH;    return true;
+        case 17: *prop = LV_STYLE_ARC_COLOR;    *is_color = true; return true;
+        case 18: *prop = LV_STYLE_ARC_OPA;      return true;
+        case 19: *prop = LV_STYLE_ARC_ROUNDED;  return true;
+        case 20: *prop = LV_STYLE_TEXT_OPA;     return true;
+        case 21: *prop = LV_STYLE_MARGIN_TOP;   return true; /* MARGIN_ALL: fan out */
+        case 22: *prop = LV_STYLE_LENGTH;       return true;
+        case 23: *prop = LV_STYLE_MAX_HEIGHT;   return true;
+        case 24: *prop = LV_STYLE_LINE_WIDTH;   return true;
+        case 25: *prop = LV_STYLE_LINE_COLOR;   *is_color = true; return true;
         default: return false;
     }
 }
@@ -220,6 +231,12 @@ bool lvjb_style_ext(lv_obj_t *obj, const uint8_t *b, uint32_t len)
             lv_obj_set_local_style_prop(obj, LV_STYLE_PAD_BOTTOM, v, selector);
             lv_obj_set_local_style_prop(obj, LV_STYLE_PAD_LEFT, v, selector);
             lv_obj_set_local_style_prop(obj, LV_STYLE_PAD_RIGHT, v, selector);
+        } else if (id == 21) {
+            /* MARGIN_ALL (W5): same fan-out pattern */
+            lv_obj_set_local_style_prop(obj, LV_STYLE_MARGIN_TOP, v, selector);
+            lv_obj_set_local_style_prop(obj, LV_STYLE_MARGIN_BOTTOM, v, selector);
+            lv_obj_set_local_style_prop(obj, LV_STYLE_MARGIN_LEFT, v, selector);
+            lv_obj_set_local_style_prop(obj, LV_STYLE_MARGIN_RIGHT, v, selector);
         } else {
             lv_obj_set_local_style_prop(obj, prop, v, selector);
         }

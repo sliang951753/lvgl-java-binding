@@ -63,6 +63,11 @@ static bool label_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
         free(s);
         return true;
     }
+    /* W5: long-text policy (WRAP for profile descriptions etc.) */
+    if (p == LVJB_PROP_LABEL_LONG_MODE) {
+        lv_label_set_long_mode(o, (lv_label_long_mode_t)v->i32);
+        return true;
+    }
     return false;
 }
 
@@ -136,6 +141,27 @@ static bool arc_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
             lv_arc_set_range(o, mn, mx);
             return true;
         }
+        /* W5: explicit angle control (gauge arcs). Angles are F32 pairs;
+         * each prop carries ONE endpoint, the other is read back from the
+         * widget so single-prop updates compose. */
+        case LVJB_PROP_ARC_ANGLE_START:
+            if (v->type != LVJB_VT_F32) return false;
+            lv_arc_set_angles(o, v->f32, lv_arc_get_angle_end(o));
+            return true;
+        case LVJB_PROP_ARC_ANGLE_END:
+            if (v->type != LVJB_VT_F32) return false;
+            lv_arc_set_angles(o, lv_arc_get_angle_start(o), v->f32);
+            return true;
+        case LVJB_PROP_ARC_BG_START:
+            if (v->type != LVJB_VT_F32) return false;
+            lv_arc_set_bg_angles(o, v->f32, lv_arc_get_bg_angle_end(o));
+            return true;
+        case LVJB_PROP_ARC_BG_END:
+            if (v->type != LVJB_VT_F32) return false;
+            lv_arc_set_bg_angles(o, lv_arc_get_bg_angle_start(o), v->f32);
+            return true;
+        case LVJB_PROP_ARC_ROTATION: lv_arc_set_rotation(o, v->i32); return true;
+        case LVJB_PROP_ARC_MODE:     lv_arc_set_mode(o, (lv_arc_mode_t)v->i32); return true;
         default: return false;
     }
 }
@@ -565,6 +591,7 @@ static const lvjb_widget_vt vt_table = { &lv_table_class, table_create, table_se
 static lv_obj_t *scale_create(lv_obj_t *parent) { return lv_scale_create(parent); }
 static bool scale_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
 {
+    uint32_t id = lvjb_registry_id_of(o);
     switch (p) {
         case LVJB_PROP_SCALE_MODE:  lv_scale_set_mode(o, (lv_scale_mode_t)v->i32); return true;
         case LVJB_PROP_TICK_COUNT:  lv_scale_set_total_tick_count(o, (uint32_t)v->i32); return true;
@@ -575,6 +602,18 @@ static bool scale_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
         /* range reuses the generic MIN/MAX props via explicit pair here */
         case LVJB_PROP_MIN_VALUE:   lv_scale_set_min_value(o, v->i32); return true;
         case LVJB_PROP_MAX_VALUE:   lv_scale_set_max_value(o, v->i32); return true;
+        /* W5: widgets-demo parity */
+        case LVJB_PROP_SCALE_TEXT_SRC:
+            return v->type == LVJB_VT_STR &&
+                   lvjb_display_scale_text(o, id, v->str, v->str_len);
+        case LVJB_PROP_SCALE_POST_DRAW: lv_scale_set_post_draw(o, v->i32 != 0); return true;
+        case LVJB_PROP_SCALE_SECTIONS:
+            return v->type == LVJB_VT_BLOB &&
+                   lvjb_display_scale_sections(o, id, v->blob, v->blob_len);
+        case LVJB_PROP_SCALE_NEEDLE:
+            return lvjb_display_scale_needle(o, id, (uint32_t)v->i32);
+        case LVJB_PROP_SCALE_NEEDLE_VALUE:
+            return lvjb_display_scale_needle_value(o, id, v->i32);
         default: return false;
     }
 }

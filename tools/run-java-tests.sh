@@ -24,12 +24,16 @@ python tools/codegen/run.py --lvgl-dir "$LVGL_DIR" --out java/src/main/java \
     --model-json build/codegen/lvgl-api.json
 
 echo "== compile (release 11) =="
-mkdir -p build/classes build/test-classes
+mkdir -p build/classes build/example-classes build/test-classes
 javac --release 11 -d build/classes $(find java/src/main/java -name '*.java')
 # classpath resources (jar-packed assets for AssetRegistry examples/tests)
 if [ -d java/src/main/resources ]; then
     cp -r java/src/main/resources/. build/classes/
 fi
+# examples live OUTSIDE the library tree (java/src/examples) and compile
+# to a SEPARATE output dir — build/classes stays packaging-clean.
+javac --release 11 -cp build/classes -d build/example-classes \
+    $(find java/src/examples -name '*.java')
 javac --release 11 -cp "build/classes:$JUNIT_JAR" -d build/test-classes \
     $(find java/src/test/java -name '*.java')
 

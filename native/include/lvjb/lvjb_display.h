@@ -22,7 +22,10 @@ extern "C" {
 #endif
 
 /** SERIES blob v1 (header 10B): ver u8 | axis u8 | count u16 | pad u16 |
- * argb u32 | count * i32 values. Replaces ALL series with this one. */
+ * argb u32 | count * i32 values. Replaces ALL series with this one.
+ * v2 (W5): ver u8=2 | nser u8 | count u16 | pad u16 |
+ *          nser * (axis u8 | pad u8 | pad u16 | argb u32) |
+ *          nser * count * i32 values (series-major). Replaces ALL. */
 bool lvjb_display_series(lv_obj_t *chart, uint32_t node_id,
                          const uint8_t *blob, uint32_t len);
 
@@ -44,6 +47,28 @@ bool lvjb_display_spans(lv_obj_t *group, const uint8_t *blob, uint32_t len);
 
 /** Free per-node series bookkeeping (registry remove hook). */
 void lvjb_display_forget(uint32_t node_id);
+
+/* --- W5: scale content (append-only) --- */
+
+/** SCALE_TEXT_SRC: "\n"-joined labels -> heap-owned NULL-terminated array
+ *  (LVGL keeps the pointer). Re-send replaces; forget frees. */
+bool lvjb_display_scale_text(lv_obj_t *scale, uint32_t node_id,
+                             const char *str, uint32_t len);
+
+/** SCALE_SECTIONS blob v1: ver u8 | pad u8 | count u16 |
+ *  count * (min i32 | max i32 | argb u32). One-shot per node (LVGL has
+ *  no remove-section API); re-send is rejected. */
+bool lvjb_display_scale_sections(lv_obj_t *scale, uint32_t node_id,
+                                 const uint8_t *blob, uint32_t len);
+
+/** Register the needle IMAGE child by node id (0 = unregister). */
+bool lvjb_display_scale_needle(lv_obj_t *scale, uint32_t node_id, uint32_t needle_id);
+
+/** Drive the registered needle to a value (lv_scale_set_image_needle_value). */
+bool lvjb_display_scale_needle_value(lv_obj_t *scale, uint32_t node_id, int32_t value);
+
+/** Free scale text/section bookkeeping (registry remove hook). */
+void lvjb_display_scale_forget(uint32_t node_id);
 
 #ifdef __cplusplus
 }

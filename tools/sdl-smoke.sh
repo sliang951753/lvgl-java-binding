@@ -16,18 +16,18 @@ if [ ! -f build/cm-sdl/liblvjb_native.so ]; then
     echo "error: build/cm-sdl/liblvjb_native.so missing (see header)" >&2
     exit 1
 fi
-if [ ! -d build/classes ]; then
+if [ ! -d build/example-classes ]; then
     echo "error: run tools/run-java-tests.sh first" >&2
     exit 1
 fi
 
 # make sure the SDL example is compiled even if tests ran before it existed
-javac --release 11 -cp build/classes -d build/classes \
-    java/src/main/java/io/lvjb/examples/SdlSmokeExample.java
+javac --release 11 -cp build/classes -d build/example-classes \
+    java/src/examples/SdlSmokeExample.java
 
 echo "== Track 1: SDL offscreen =="
 SDL_VIDEODRIVER=offscreen java -Djava.library.path=build/cm-sdl \
-    -cp build/classes io.lvjb.examples.SdlSmokeExample 3 \
+    -cp build/classes:build/example-classes io.lvjb.examples.SdlSmokeExample 3 \
     | tee /dev/stderr | grep -q "EXAMPLE OK"
 
 if command -v Xvfb >/dev/null && command -v xdotool >/dev/null; then
@@ -39,7 +39,7 @@ if command -v Xvfb >/dev/null && command -v xdotool >/dev/null; then
     export DISPLAY=:95
 
     OUT=$(mktemp)
-    java -Djava.library.path=build/cm-sdl -cp build/classes \
+    java -Djava.library.path=build/cm-sdl -cp build/classes:build/example-classes \
         io.lvjb.examples.SdlSmokeExample 12 >"$OUT" 2>&1 &
     JAVA_PID=$!
     sleep 4   # window up + first frames
