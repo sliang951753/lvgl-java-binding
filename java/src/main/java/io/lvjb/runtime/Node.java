@@ -29,6 +29,7 @@ public final class Node {
     boolean deleted;
     final Map<Integer, Object> dirtyProps = new LinkedHashMap<>();
     boolean dirtyStructure;            // reparent/reorder pending
+    boolean dirtyReorder;              // U1b: same-parent move -> OP_REORDER
     int pendingIndex = -1;
 
     Node(int id, WidgetType type) {
@@ -122,6 +123,22 @@ public final class Node {
             pendingIndex = index;
         }
         dirtyStructure = true;
+    }
+
+    /** U1b: move within the CURRENT parent (keyed reconcile shuffle).
+     *  Emits OP_REORDER (signed i16 index, H1 contract: -1 = append/end). */
+    public void reorder(int index) {
+        checkAlive();
+        List<Node> siblings = parent == null ? null : parent.children;
+        if (siblings != null) {
+            siblings.remove(this);
+            int i = index < 0 || index > siblings.size() ? siblings.size() : index;
+            siblings.add(i, this);
+            pendingIndex = i;
+        } else {
+            pendingIndex = index;
+        }
+        dirtyReorder = true;
     }
 
     void checkAlive() {

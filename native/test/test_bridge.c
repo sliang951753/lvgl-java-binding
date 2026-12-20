@@ -214,6 +214,60 @@ static void test_bridge_queue_wraparound(void)
     CHECK(submitted == 400);
 }
 
+/* --- U1b: OP_REORDER (first C-side coverage; Java Host emits it now) -------- */
+static void test_op_reorder(void)
+{
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {320, 240, "reorder"};
+    CHECK(port->init(&cfg) == 0);
+
+    /* parent 250 with three label children 251/252/253 */
+    uint8_t b[128] = {0};
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=4;
+    b[16]=LVJB_OP_CREATE; b[17]=250; b[25]=LVJB_WIDGET_OBJ;
+    b[31]=LVJB_OP_CREATE; b[32]=251; b[36]=250; b[40]=LVJB_WIDGET_LABEL;
+    b[46]=LVJB_OP_CREATE; b[47]=252; b[51]=250; b[55]=LVJB_WIDGET_LABEL;
+    b[61]=LVJB_OP_CREATE; b[62]=253; b[66]=250; b[70]=LVJB_WIDGET_LABEL;
+    CHECK(lvjb_apply_batch(b, 76) == 0);
+    lv_obj_t *p = lvjb_registry_get(250);
+    lv_obj_t *c1 = lvjb_registry_get(251);
+    lv_obj_t *c2 = lvjb_registry_get(252);
+    lv_obj_t *c3 = lvjb_registry_get(253);
+    CHECK(p && c1 && c2 && c3);
+    CHECK(lv_obj_get_index(c1) == 0);
+    CHECK(lv_obj_get_index(c3) == 2);
+
+    /* REORDER 253 -> 0 (the Java shuffle's first move) */
+    uint8_t r[32] = {0};
+    r[0]='L'; r[1]='J'; r[2]='B'; r[3]='1'; r[4]=1; r[6]=1;
+    r[16]=LVJB_OP_REORDER; r[17]=253; r[21]=0;
+    CHECK(lvjb_apply_batch(r, 23) == 0);
+    CHECK(lv_obj_get_index(c3) == 0);
+    CHECK(lv_obj_get_index(c1) == 1);
+    CHECK(lv_obj_get_index(c2) == 2);
+
+    /* REORDER 251 -> 2 (signed i16 path; completes the rotation) */
+    r[17]=251; r[21]=2;
+    CHECK(lvjb_apply_batch(r, 23) == 0);
+    CHECK(lv_obj_get_index(c3) == 0);
+    CHECK(lv_obj_get_index(c2) == 1);
+    CHECK(lv_obj_get_index(c1) == 2);
+
+    /* REORDER -1 (0xFFFF) = append/end, H1 signed contract */
+    r[17]=253; r[21]=0xFF; r[22]=0xFF;
+    CHECK(lvjb_apply_batch(r, 23) == 0);
+    CHECK(lv_obj_get_index(c3) == 2);
+
+    /* unknown id: rejected cleanly, tree untouched */
+    r[17]=99; r[21]=0;
+    CHECK(lvjb_apply_batch(r, 23) != 0);
+    CHECK(lv_obj_get_index(c3) == 2);
+
+    lvjb_core_deinit();
+    port->deinit();
+}
+
 /* --- M4a: real LVGL events -> trampoline -> ring ---------------------------- */
 
 static void test_event_trampoline(void)
@@ -3897,6 +3951,9 @@ int main(int argc, char **argv)
 
     printf("RUN bridge queue wraparound (P0 regression)\n");
     test_bridge_queue_wraparound();
+
+    printf("RUN OP_REORDER (U1b)\n");
+    test_op_reorder();
 
     printf("RUN event trampoline (M4a)\n");
     test_event_trampoline();

@@ -64,7 +64,7 @@ public final class StateStore {
     public boolean hasPendingChanges() {
         if (!pendingDeletes.isEmpty()) return true;
         for (Node n : nodes.values()) {
-            if (n.created || n.dirtyStructure || !n.dirtyProps.isEmpty()) return true;
+            if (n.created || n.dirtyStructure || n.dirtyReorder || !n.dirtyProps.isEmpty()) return true;
         }
         return false;
     }
@@ -98,6 +98,13 @@ public final class StateStore {
                         ? -1 : n.parent.children.indexOf(n);
                 w.reparent(n.id, n.parentId(), idx);
                 n.dirtyStructure = false;
+                n.dirtyReorder = false;      // reparent subsumes the move
+                n.pendingIndex = -1;
+            } else if (!n.created && !n.deleted && n.dirtyReorder) {
+                int idx = n.pendingIndex >= 0 ? n.pendingIndex
+                        : n.parent == null ? -1 : n.parent.children.indexOf(n);
+                w.reorder(n.id, idx);
+                n.dirtyReorder = false;
                 n.pendingIndex = -1;
             }
         }

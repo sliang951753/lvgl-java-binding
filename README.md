@@ -96,6 +96,7 @@ Every feature ships a runnable example in `io.lvjb.examples`:
 | Keyframe timelines: content blob + playback STATE (play/pause/seek/stop), staggered entrance, infinite loop pulse, delete-mid-play safety (A1') | `AnimTimelineExample` | yes |
 | Declarative foundations: SAVE/RESTORE concat scopes (ops 42/43), CJK self-drawn text via FONT_BOUND 0x80, SIZE_CHANGED-driven canvas redraw (D0) | `DeclarativeFoundationExample` | yes |
 | Declarative core: El + State/derived + Host positional reconcile; controlled slider (sync-before-dispatch, zero drag echo), stable event proxies, prop-removal defaults (U1a) | `DeclarativeCounterExample` | yes |
+| Keyed reconcile: shuffle reuses Node ids (REORDER-only wire), host.node(key) escape hatch, Todo add/remove exact op counts (U1b) | `KeyedShuffleExample` | yes |
 | SDL port smoke + real input (M4) | `SdlSmokeExample` | yes (`build/cm-sdl`) |
 
 Run all: `tools/run-examples.sh` (requires `tools/run-java-tests.sh` first;

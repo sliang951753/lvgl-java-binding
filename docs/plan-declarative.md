@@ -311,7 +311,18 @@ before SIZE_CHANGED, 1 after.
    (controlled slider + derived title + counter, real JNI loop).
    Todo example deferred to U1b (needs keyed lists to be honest).
 3. **U1b (Java):** keyed reconcile/reorder + host.node escape hatch +
-   ShuffleList example.
+   ShuffleList example. **SHIPPED**: `Node.reorder(int)` → OP_REORDER
+   (signed i16, -1=end; StateStore emits it, reparent subsumes pending
+   reorder); Host.updateKeyed (key match + type check, same-key-type-
+   change remounts, keyed↔unkeyed switch remounts the child list);
+   `host.node(key)` depth-first escape hatch. CRITICAL implementation
+   note: reorder indices come from the PRE-reconcile sibling snapshot —
+   Node.reorder edits the store list in place, so live index reads skip
+   implicitly-shifted nodes (reverse needs c→0 AND a→2). C side: first
+   OP_REORDER coverage (test_op_reorder: rotation, -1 append, unknown-id
+   rejection). 8 Java tests (KeyedReconcileTest) incl. wire-replay model
+   check. Example: KeyedShuffleExample (shuffle=reorder-only + id reuse
+   + Todo add/remove exact op counts over real JNI).
 4. **U1c (Java):** DrawScope + Brush/Stroke/TextStyle + static/dynamic
    layers + CanvasDial example (rotate-by-state, layout-fed size,
    drag via DragGesture) + Transition interplay asserts.

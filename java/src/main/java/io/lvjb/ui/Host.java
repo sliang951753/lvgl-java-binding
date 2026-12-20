@@ -95,6 +95,24 @@ public final class Host {
     /** Escape hatch (§5): runtime node of the current root element. */
     public Node rootNode() { return root == null ? null : root.node; }
 
+    /** U1b escape hatch: runtime Node for a keyed element (depth-first
+     *  search; keys are unique per sibling list, first match wins across
+     *  levels). Null when absent. Use sparingly — imperative prop writes
+     *  on the returned Node are overwritten by the next reconcile of
+     *  that element (the El tree stays the source of truth). */
+    public Node node(String key) {
+        return root == null ? null : findKey(root, key);
+    }
+
+    private static Node findKey(Entry e, String key) {
+        if (key.equals(e.el.key)) return e.node;
+        for (Entry c : e.children) {
+            Node n = findKey(c, key);
+            if (n != null) return n;
+        }
+        return null;
+    }
+
     /**
      * One frame: dispatch native records (C1 sync + user callbacks),
      * render if dirty, collect ONE diff. Returns the wire batch (caller
@@ -186,7 +204,57 @@ public final class Host {
     private void update(Entry e, El el) {
         applyProps(e, el, false);
         installHandlers(e, el);
+        El oldEl = e.el;
         e.el = el;
+        boolean keyed = !el.children.isEmpty() && el.children.get(0).key != null;
+        boolean wasKeyed = !oldEl.children.isEmpty() && oldEl.children.get(0).key != null;
+        if (keyed && wasKeyed) {
+            updateKeyed(e, el);
+        } else if (keyed != wasKeyed) {
+            // keyed<->unkeyed switch: replace the whole child list (React
+            // treats this as a remount boundary; documented, rare)
+            for (Entry c : new ArrayList<>(e.children)) unmount(c);
+            e.children.clear();
+            for (El k : el.children) e.children.add(mount(k, e.node));
+        } else {
+            updatePositional(e, el);
+        }
+    }
+
+    /** U1b keyed reconcile: match by key (type must also match, else the
+     *  entry remounts under the same key), reuse Node ids, emit REORDER
+     *  for moved survivors. New keys mount at their target index; gone
+     *  keys unmount (children-first DELETE via the store). */
+    private void updateKeyed(Entry e, El el) {
+        Map<String, Entry> byKey = new LinkedHashMap<>();
+        for (Entry c : e.children) byKey.put(c.el.key, c);
+        List<Entry> next = new ArrayList<>(el.children.size());
+        for (El k : el.children) {
+            Entry c = byKey.remove(k.key);
+            if (c != null && c.el.type == k.type) {
+                update(c, k);
+                next.add(c);
+            } else {
+                if (c != null) unmount(c);      // same key, different type
+                next.add(mount(k, e.node));
+            }
+        }
+        for (Entry gone : byKey.values()) unmount(gone);
+        // move survivors into target order. IMPORTANT: Node.reorder edits
+        // the store's sibling list in place, so indices must come from the
+        // PRE-reconcile snapshot — re-reading live indices after each move
+        // skips nodes that shifted implicitly (reverse [a,b,c]->[c,b,a]
+        // needs c->0 AND a->2; live reads would miss the second move).
+        List<Node> before = new ArrayList<>(e.node.children());
+        for (int i = 0; i < next.size(); i++) {
+            Entry c = next.get(i);
+            if (before.indexOf(c.node) != i) c.node.reorder(i);
+        }
+        e.children.clear();
+        e.children.addAll(next);
+    }
+
+    private void updatePositional(Entry e, El el) {
         // positional reconcile: min-length pairwise, extras mount/unmount
         int common = Math.min(e.children.size(), el.children.size());
         for (int i = 0; i < common; i++) {

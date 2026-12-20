@@ -621,3 +621,10 @@ wire IDs; per-type C vtable; facades stay state-only).
 64. **Java: a class cannot implement its own nested interface**
     (`class State implements State.Dependent` = cyclic inheritance).
     Extract the interface to a top-level package-private file.
+65. **Keyed reorder indices need a pre-move snapshot (U1b)**: the
+    runtime sibling list is edited in place by each Node.reorder, so
+    comparing live indices against target positions skips nodes that
+    shifted implicitly — [a,b,c]→[c,b,a] then emits only c→0 and leaves
+    a/b swapped. Snapshot the sibling order BEFORE the move loop and
+    compare against that. Verify by REPLAYING the emitted op sequence
+    on a model list, not by eyeballing op counts.
