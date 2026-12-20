@@ -474,3 +474,23 @@ wire IDs; per-type C vtable; facades stay state-only).
     the shifted ramp; solid-color strokes are unaffected. Picture
     fills do NOT auto-fit: the source renders at 100% unless the paint
     matrix scales it, and dark logos need a light plate behind them.
+45. **Zero-copy clip via _clip_area scoping (D4, user-approved exception)**:
+    `lv_layer_t::_clip_area` is public-header declared and sanctioned for
+    task-creation-time use ("set before new draw tasks are added"); LVGL
+    itself scopes it in lv_obj_redraw. Tasks snapshot it at creation, so
+    save→intersect→replay→restore is safe and gives square-corner clips
+    (BOTH families, incl. vector paths) for ~0µs vs +4.5..12µs per
+    offscreen layer. Trap: vector dsc snapshots scissor_area at CREATE —
+    one dsc per clip segment is mandatory. Fast path blends ops against
+    the parent individually vs the layer's composite-first: differs only
+    for translucent overlapping ops in one region. Clearing MASK_RECT
+    and BLUR must stay on the layer path (they mutate composited pixels
+    and would hit content beneath the region). All access isolated in
+    lvjb_clip.h with a 9.6-only #error guard.
+46. **lv_area_intersect went private in 9.6**: the public lv_area.h keeps
+    the type but the function moved to src/misc/lv_area_private.h. Inline
+    the 4-line max/min intersection instead of including a private header.
+47. **LAYER tasks don't emit DRAW_TASK_ADDED to the obj**: the blend-back
+    image dsc has no base.obj (public-API policy), so slow-path presence
+    can't be asserted via task counts — assert pixels instead. The fast
+    path's ZERO layer-task count IS observable and meaningful.

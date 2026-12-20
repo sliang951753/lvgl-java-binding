@@ -13,11 +13,14 @@
 #include "lvjb/lvjb_registry.h"
 #include "lvjb/lvjb_style.h"
 #include "lvjb/lvjb_canvas.h"
-/* PUBLIC-API ONLY policy (user directive): no *_private.h includes, no
- * private struct fields. lv_draw_vector_dsc_t is opaque in 9.6 and has
- * no public base.obj setter, so we simply don't set it: DRAW_TASK_ADDED
- * introspection for vector tasks is not available without private access
- * (tests assert vector output via flush areas / pixels instead). */
+#include "lvjb/lvjb_clip.h"
+/* PUBLIC-API ONLY policy (user directive) with ONE sanctioned exception:
+ * lv_layer_t::_clip_area scoping for zero-copy clips (D4, user-approved).
+ * All access is isolated in lvjb_clip.h; see its header for the 9.6 audit.
+ * No *_private.h includes anywhere. lv_draw_vector_dsc_t is opaque in 9.6
+ * and has no public base.obj setter, so we simply don't set it:
+ * DRAW_TASK_ADDED introspection for vector tasks is not available without
+ * private access (tests assert vector output via pixels instead). */
 
 #include <stdlib.h>
 #include <string.h>
@@ -579,15 +582,27 @@ static lv_color32_t argb32(uint32_t argb)
     return c;
 }
 
-/* --- D1d: internal clip regions (ops 10/11) --------------------------------
- * CLIP_BEGIN renders every following op — BOTH families — into an offscreen
- * sub-layer whose buffer/clip is exactly the requested rect, optionally
- * corner-masked via lv_draw_mask_rect, then blends it back with lv_draw_layer.
- * This is LVGL's own bar-indicator pattern (lv_bar.c), public API only:
- * lv_draw_layer_create / lv_draw_mask_rect / lv_draw_layer. Nesting works by
- * recursing into the same replay loop on the sub-layer. Coordinates stay
- * object-local; the origin offset is carried down. The vector TRANSFORM
- * applies to vector ops inside the clip exactly as outside it.
+/* --- D1d/D4: internal clip regions (ops 10/11) ----------------------------
+ * Two paths, chosen per region:
+ *
+ * FAST (D4, zero-copy): radius==0 and no MASK_RECT(keep_outside=0) inside.
+ *   Scope the layer's live _clip_area to the region rect (lvjb_clip.h —
+ *   LVGL's own lv_obj_redraw pattern), replay enclosed ops directly into
+ *   the parent layer, restore. Every draw task snapshots the clip at
+ *   creation, so both families clip correctly with NO offscreen buffer.
+ *   Nesting = recursive scoping = automatic rect intersection.
+ *
+ * SLOW (D1d, offscreen layer): radius>0, or a clearing MASK_RECT inside
+ *   (it must not erase content beneath the region), or a GPU draw backend
+ *   (SW-only optimization; vg_lite/GLES keep the layer path). Renders into
+ *   a sub-layer whose buffer == clip rect, optional corner mask, blends
+ *   back. Semantics: the region composites as ONE flattened image.
+ *
+ * Known semantic delta (documented, lesson 45): on the fast path each op
+ * blends against the parent individually; on the slow path enclosed ops
+ * composite together first. Differs only for translucent OVERLAPPING ops
+ * inside one region — opaque content (the progress-bar use case) is
+ * pixel-identical, which the C tests pin down.
  */
 #define DL_CLIP_MAX_DEPTH 8
 
@@ -629,6 +644,33 @@ static void clip_region(const compiled_dl *dl, uint16_t begin, uint16_t after,
                     ox + (int32_t)(cmd->f[0] + cmd->f[2]) - 1,
                     oy + (int32_t)(cmd->f[1] + cmd->f[3]) - 1 };
     if (a.x2 < a.x1 || a.y2 < a.y1) return;
+
+    /* D4 fast-path eligibility: square corners, no clearing MASK_RECT and
+     * no BLUR inside (both mutate already-composited pixels — on the fast
+     * path they would erase/blur content BENEATH the region, not just the
+     * region's own ops). Compile-time constant per region; the scan is
+     * cheap (regions are small) and keeps replay allocation-free. */
+    bool fast = cmd->i[0] <= 0;
+    if (fast) {
+        for (uint16_t j = begin + 1; j < after - 1; j++) {
+            uint8_t op = dl->cmds[j].op;
+            if (op == LVJB_DL_MASK_RECT && !dl->cmds[j].b0) { fast = false; break; }
+            if (op == LVJB_DL_BLUR) { fast = false; break; }
+        }
+    }
+#if !LV_USE_DRAW_SW
+    fast = false;   /* GPU backends: keep the audited offscreen-layer path */
+#endif
+
+    if (fast) {
+        /* zero-copy: scope the live clip, replay into the parent, restore.
+         * Empty intersection -> skip the whole region (nothing visible). */
+        lvjb_clip_scope scope;
+        if (!lvjb_clip_begin(&scope, layer, &a)) return;
+        replay_cmds(dl, begin + 1, after - 1, obj, layer, ox, oy, depth + 1);
+        lvjb_clip_restore(&scope);
+        return;
+    }
 
     lv_layer_t *sub = lv_draw_layer_create(layer, LV_COLOR_FORMAT_ARGB8888, &a);
     if (!sub) return;   /* OOM: skip region, LVGL frees nothing (not attached) */

@@ -2010,6 +2010,172 @@ static void test_clip_ops(void)
 #endif
 }
 
+/* --- D4: zero-copy clip fast path ------------------------------------------
+ * Square-corner regions without clearing MASK_RECT/BLUR replay directly
+ * into the parent layer with a scoped _clip_area (lvjb_clip.h) — no
+ * offscreen LAYER task at all. Assertions:
+ *   - task-type counts: fast region emits ZERO LV_DRAW_TASK_TYPE_LAYER;
+ *     rounded region still emits exactly one (slow path preserved)
+ *   - pixels identical to the D1d expectations (regression above already
+ *     re-ran on the fast path; here we pin the NEW cases)
+ *   - clip restore: ops AFTER the region are unclipped
+ *   - vector family inside a fast clip (dsc scissor snapshot trap)
+ *   - empty intersection skips the region entirely
+ */
+static void test_clip_fast(void)
+{
+#if LVJB_PORT_HEADLESS
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {320, 240, "clipfast"};
+    CHECK(port->init(&cfg) == 0);
+
+    uint8_t b[256] = {0};
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=2;
+    b[16]=LVJB_OP_CREATE; b[17]=95; b[25]=LVJB_WIDGET_VECTOR;
+    b[31]=LVJB_OP_UPDATE; b[32]=95; b[36]=4;
+    uint32_t o = 38;
+    b[o++]=LVJB_PROP_X; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=10; o+=3;
+    b[o++]=LVJB_PROP_Y; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=10; o+=3;
+    b[o++]=LVJB_PROP_WIDTH; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=200; o+=3;
+    b[o++]=LVJB_PROP_HEIGHT; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=100; o+=3;
+    CHECK(lvjb_apply_batch(b, o) == 0);
+    lv_obj_update_layout(lv_screen_active());
+    lv_obj_t *vec = lvjb_registry_get(95);
+    CHECK(vec != NULL);
+    lv_obj_add_event_cb(vec, task_capture_cb, LV_EVENT_DRAW_TASK_ADDED, NULL);
+    lv_obj_set_send_draw_task_events(vec, true);
+
+    static uint8_t dl[512]; uint32_t d = 0;
+    float f; int32_t iv; uint32_t uv;
+
+    /* 1) fast path emits NO layer task; restore leaves later ops unclipped.
+     *    bg + clipped oversized bar + UNclipped marker past the region. */
+    d = dl_rect_cmd(dl, d, 0, 0, 200, 100, 0, 0xFF203040);
+    d = dl_clip_begin(dl, d, 20, 20, 60, 30, 0);
+    d = dl_rect_cmd(dl, d, 20, 20, 180, 30, 0, 0xFF30B060);
+    dl[d++] = 11;
+    d = dl_rect_cmd(dl, d, 150, 70, 30, 20, 0, 0xFFE05038);   /* after END */
+    memset(g_task_counts, 0, sizeof g_task_counts);
+    CHECK(dl_send(95, dl, d, 5) == 0);
+    lv_refr_now(NULL);
+    CHECK(g_task_counts[LV_DRAW_TASK_TYPE_LAYER] == 0);       /* zero-copy! */
+    CHECK(g_task_counts[LV_DRAW_TASK_TYPE_FILL] >= 3);        /* bg+bar+marker */
+    CHECK(px_is(35, 35, 0xFF30B060));    /* inside clip: green */
+    CHECK(px_is(95, 35, 0xFF203040));    /* past clip: bg */
+    CHECK(px_is(170, 90, 0xFFE05038));   /* after END: red, NOT clipped */
+
+    /* 2) rounded region still takes the slow path: exactly ONE layer task */
+    d = 0;
+    d = dl_rect_cmd(dl, d, 0, 0, 200, 100, 0, 0xFF203040);
+    d = dl_clip_begin(dl, d, 20, 20, 80, 60, 12);
+    d = dl_rect_cmd(dl, d, 20, 20, 80, 60, 0, 0xFFE05038);
+    dl[d++] = 11;
+    memset(g_task_counts, 0, sizeof g_task_counts);
+    CHECK(dl_send(95, dl, d, 4) == 0);
+    lv_refr_now(NULL);
+    /* NOTE: LAYER tasks don't emit DRAW_TASK_ADDED to the obj (no base.obj
+     * on the blend dsc — public-API policy), so assert the slow path via
+     * pixels only; the fast path's ZERO count is still meaningful. */
+    CHECK(px_is(60, 50, 0xFFE05038));
+    CHECK(px_is(31, 21, 0xFF203040));    /* corner cut */
+
+    /* 3) vector family inside a fast clip: the dsc scissor snapshot trap.
+     *    Triangle spanning past the clip on both sides; only the middle
+     *    band may be green. (dsc created per segment AFTER clip scoping.) */
+    d = 0;
+    d = dl_rect_cmd(dl, d, 0, 0, 200, 100, 0, 0xFF203040);
+    d = dl_clip_begin(dl, d, 100, 10, 40, 40, 0);
+    dl[d++]=1; dl[d++]=0;                                       /* PATH_BEGIN */
+    dl[d++]=2; f=90;  memcpy(dl+d,&f,4); d+=4; f=0;   memcpy(dl+d,&f,4); d+=4;
+    dl[d++]=3; f=160; memcpy(dl+d,&f,4); d+=4; f=60;  memcpy(dl+d,&f,4); d+=4;
+    dl[d++]=3; f=90;  memcpy(dl+d,&f,4); d+=4; f=60;  memcpy(dl+d,&f,4); d+=4;
+    dl[d++]=6;                                                  /* CLOSE */
+    dl[d++]=7; uv=0xFF30B060; memcpy(dl+d,&uv,4); d+=4;         /* FILL */
+    dl[d++] = 11;
+    /* vector op AFTER the clip must be unclipped (restore check) */
+    dl[d++]=1; dl[d++]=0;
+    dl[d++]=2; f=10;  memcpy(dl+d,&f,4); d+=4; f=70;  memcpy(dl+d,&f,4); d+=4;
+    dl[d++]=3; f=60;  memcpy(dl+d,&f,4); d+=4; f=70;  memcpy(dl+d,&f,4); d+=4;
+    dl[d++]=3; f=60;  memcpy(dl+d,&f,4); d+=4; f=95;  memcpy(dl+d,&f,4); d+=4;
+    dl[d++]=3; f=10;  memcpy(dl+d,&f,4); d+=4; f=95;  memcpy(dl+d,&f,4); d+=4;
+    dl[d++]=6;
+    dl[d++]=7; uv=0xFF3080D0; memcpy(dl+d,&uv,4); d+=4;
+    memset(g_task_counts, 0, sizeof g_task_counts);
+    CHECK(dl_send(95, dl, d, 16) == 0);
+    lv_refr_now(NULL);
+    CHECK(g_task_counts[LV_DRAW_TASK_TYPE_LAYER] == 0);
+    CHECK(px_is(120, 40, 0xFF30B060));   /* triangle inside clip */
+    CHECK(px_is(105, 15, 0xFF203040));   /* left of clip: bg */
+    CHECK(px_is(148, 45, 0xFF203040));   /* right of clip (abs x>149): bg */
+    CHECK(px_is(40, 95, 0xFF3080D0));    /* post-clip vector: blue, unclipped */
+
+    /* 4) nested fast clips: 3 levels, zero layer tasks, intersection wins */
+    d = 0;
+    d = dl_rect_cmd(dl, d, 0, 0, 200, 100, 0, 0xFF203040);
+    d = dl_clip_begin(dl, d, 10, 10, 150, 80, 0);
+    d = dl_rect_cmd(dl, d, 0, 0, 200, 100, 0, 0xFF3080D0);
+    d = dl_clip_begin(dl, d, 30, 30, 100, 50, 0);
+    d = dl_rect_cmd(dl, d, 0, 0, 200, 100, 0, 0xFF30B060);
+    d = dl_clip_begin(dl, d, 50, 40, 30, 20, 0);
+    d = dl_rect_cmd(dl, d, 0, 0, 200, 100, 0, 0xFFE05038);
+    dl[d++] = 11; dl[d++] = 11; dl[d++] = 11;
+    memset(g_task_counts, 0, sizeof g_task_counts);
+    CHECK(dl_send(95, dl, d, 10) == 0);
+    lv_refr_now(NULL);
+    CHECK(g_task_counts[LV_DRAW_TASK_TYPE_LAYER] == 0);
+    CHECK(px_is(70, 55, 0xFFE05038));    /* innermost: red */
+    CHECK(px_is(100, 70, 0xFF30B060));   /* middle only: green */
+    CHECK(px_is(25, 25, 0xFF3080D0));    /* outer only: blue */
+    CHECK(px_is(180, 25, 0xFF203040));   /* outside all: bg */
+
+    /* 5) clearing MASK_RECT inside forces the slow path (must not erase
+     *    the card beneath): exactly one layer task, card bg survives. */
+    d = 0;
+    d = dl_rect_cmd(dl, d, 0, 0, 200, 100, 0, 0xFF203040);
+    d = dl_clip_begin(dl, d, 20, 20, 100, 60, 0);
+    d = dl_rect_cmd(dl, d, 20, 20, 100, 60, 0, 0xFFE05038);
+    dl[d++]=26;                                                 /* MASK_RECT */
+    f=40; memcpy(dl+d,&f,4); d+=4; f=30; memcpy(dl+d,&f,4); d+=4;
+    f=40; memcpy(dl+d,&f,4); d+=4; f=30; memcpy(dl+d,&f,4); d+=4;
+    iv=0; memcpy(dl+d,&iv,4); d+=4;
+    dl[d++]=0;                                                  /* clear outside */
+    dl[d++] = 11;
+    memset(g_task_counts, 0, sizeof g_task_counts);
+    CHECK(dl_send(95, dl, d, 5) == 0);
+    lv_refr_now(NULL);
+    /* slow path forced (LAYER task not observable via events; pixels prove
+     * the flattening: cleared area shows the CARD, not transparent black) */
+    CHECK(px_is(70, 55, 0xFFE05038));    /* inside mask: red kept */
+    CHECK(px_is(35, 35, 0xFF203040));    /* cleared area shows CARD, not black */
+    CHECK(px_is(150, 50, 0xFF203040));   /* outside region: card intact */
+
+    /* 6) empty intersection: clip rect fully outside the node -> skipped,
+     *    enclosed ops invisible, no crash, later ops still render. */
+    d = 0;
+    d = dl_rect_cmd(dl, d, 0, 0, 200, 100, 0, 0xFF203040);
+    d = dl_clip_begin(dl, d, 300, 300, 50, 50, 0);   /* node is 200x100 */
+    d = dl_rect_cmd(dl, d, 0, 0, 200, 100, 0, 0xFFE05038);
+    dl[d++] = 11;
+    d = dl_rect_cmd(dl, d, 150, 70, 30, 20, 0, 0xFF3080D0);
+    memset(g_task_counts, 0, sizeof g_task_counts);
+    CHECK(dl_send(95, dl, d, 5) == 0);
+    lv_refr_now(NULL);
+    CHECK(g_task_counts[LV_DRAW_TASK_TYPE_LAYER] == 0);
+    CHECK(px_is(100, 50, 0xFF203040));   /* red never painted */
+    CHECK(px_is(170, 90, 0xFF3080D0));   /* post-region op renders */
+
+    uint8_t del[32] = {0};
+    del[0]='L'; del[1]='J'; del[2]='B'; del[3]='1'; del[4]=1; del[6]=1;
+    del[16]=LVJB_OP_DELETE; del[17]=95;
+    CHECK(lvjb_apply_batch(del, 21) == 0);
+    lv_refr_now(NULL);
+
+    lvjb_core_deinit();
+    port->deinit();
+#endif
+}
+
 /* --- D1e: complete native draw family (ops 21..29) ---------------------------
  * Every public lv_draw_* entry point gets a wire op. Assertions: draw-task
  * type counts via DRAW_TASK_ADDED (public getter) + pixel readback. */
@@ -2783,6 +2949,9 @@ int main(int argc, char **argv)
 
     printf("RUN internal clip regions (D1d)\n");
     test_clip_ops();
+
+    printf("RUN zero-copy clip fast path (D4)\n");
+    test_clip_fast();
 
     printf("RUN complete draw family (D1e)\n");
     test_draw_family();

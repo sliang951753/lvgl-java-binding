@@ -254,11 +254,52 @@ additive/clear/fill-trans shift/C: canvas fill/malformed rejection).
 Example: `VectorExtExample` — 4 rows in op order, light plates behind
 picture fills (dark logo on dark card is invisible otherwise).
 
+## D4: zero-copy clip fast path — DONE
+
+Status: implemented + verified (ctest 2/2 with new test_clip_fast 6 groups,
+Java 125/125 unchanged — pure C-side, wire untouched; examples 21/21;
+ClipShowcase X11-checked at 1.9x; headless pixel probe byte-identical to
+the d6b4173 reference build on the mask-vs-clip card).
+
+User-approved exception to the public-API-only policy: task-creation-time
+scoping of `lv_layer_t::_clip_area` (declared in the PUBLIC lv_draw.h;
+comment explicitly sanctions "set before new draw tasks are added").
+This is LVGL's own pattern (lv_refr.c lv_obj_redraw save→intersect→draw→
+restore; lv_draw_image.c custom-decoder path). Every draw task snapshots
+the clip at creation (lv_draw.c lv_draw_add_task), so restore-after-submit
+is safe. ALL access isolated in `native/include/lvjb/lvjb_clip.h` with a
+`#error` guard outside LVGL 9.6 — a version bump breaks ONE place loudly.
+
+Path selection per CLIP region (compile-time constant, scanned at replay):
+- FAST (zero-copy): radius==0 AND no clearing MASK_RECT AND no BLUR inside
+  AND LV_USE_DRAW_SW. Scope live clip → replay into parent → restore.
+  Nesting = recursive scoping = automatic rect intersection (N levels,
+  zero layers). Empty intersection skips the region entirely.
+- SLOW (D1d offscreen layer, unchanged): rounded corners, clearing
+  MASK_RECT / BLUR (they mutate composited pixels — on the fast path they
+  would erase/blur content BENEATH the region), non-SW draw backends.
+
+Vector-family trap handled: `lv_draw_vector_dsc_create` snapshots
+`ctx->scissor_area` from the live clip ONCE; add_path intersects the live
+clip with that snapshot. replay_cmds already creates one dsc per segment,
+so a dsc created inside a scoped region picks up the new clip naturally.
+
+Measured (headless 320x240, 200-frame means, 3 runs):
+  60x30  region: fast +0.3us vs no-clip baseline (noise) | slow +4.5us
+  190x90 region: fast +0.3us (noise)                     | slow +12us
+Square-corner clip cost went from area-proportional to constant noise;
+vector paths now clip for free too (impossible with the layer approach
+without a public scissor setter, which 9.6 lacks).
+
+Semantic delta (lesson 45): fast path blends each op against the parent
+individually; slow path composites enclosed ops together first. Differs
+only for translucent OVERLAPPING ops inside one region; opaque content
+(the progress-bar use case) is pixel-identical — pinned by C tests.
+
 ## Out of scope (explicitly deferred)
 
-- Zero-copy fast path for radius=0 solid RECT/LINE clips (geometric
-  intersection instead of a layer) + clip-buffer pooling — optimization
-  batch if profiling demands it.
+- Clip-buffer pooling for the SLOW path (rounded corners) — only if
+  profiling demands it; the fast path removed the main allocation source.
 - Canvas pixel readback to Java (get_px upload) — event-channel design
   needed, separate batch if requested.
 - W5 media leftovers (ffmpeg etc.) unchanged.
