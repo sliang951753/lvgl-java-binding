@@ -567,3 +567,28 @@ wire IDs; per-type C vtable; facades stay state-only).
     PropIds — every new color prop was a silent I32 misencode waiting
     to happen. Color now stays a typed object in the props map and
     VT_U32 is derived from instanceof Color. Wire bytes unchanged.
+58. **LVGL vector dsc ctx ownership: never flush+delete mid-replay
+    (D0)**: `lv_draw_vector()` memcpy's the dsc INTO the task — but
+    `ctx` is a POINTER, and `lv_draw_vector_dsc_delete()` frees it
+    while task cleanup (`lv_draw_cleanup_task`) never does for VECTOR
+    tasks. An early flush+delete therefore leaves the submitted task
+    dereferencing freed ctx (UAF; symptoms: paths vanish or land at
+    stale matrices). The correct pattern needs no mid-replay flush at
+    all: `add_path` deep-copies fill/stroke/matrix per subtask
+    (`_copy_draw_dsc`), so retargeting the live dsc between paths is
+    safe — one dsc, one flush at segment end.
+59. **Scope transforms must CONCAT, and node truth needs its own flag
+    (D0)**: a SET-semantics op 9 inside SAVE/RESTORE erases the outer
+    scope's matrix (nested translate lands at inner-only offsets).
+    Concat (`lv_matrix_multiply`) matches Canvas.concat / Compose
+    withTransform. And the node-level PROP_TRANSFORM must be marked
+    (`transform_from_node`) when seeded into a fresh compile —
+    otherwise a scope-mode op 9 write doubles as the node transform
+    and the translate applies twice (rect at x=90 instead of 50).
+60. **Wire test op-counts are part of the test, not boilerplate (D0)**:
+    every `dl_send(..., count)` literal must be recomputed when a
+    helper's op shape changes (dl_vrect grew CLOSE: 3→4 ops). A stale
+    count truncates the stream mid-op → compile rejects the blob →
+    the PREVIOUS list keeps rendering, which reads exactly like a
+    rendering bug ("rect disappeared"). When pixels vanish, check
+    stderr for `bad display list` BEFORE touching the renderer.

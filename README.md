@@ -94,6 +94,7 @@ Every feature ships a runnable example in `io.lvjb.examples`:
 | Vector family completion ops 30..41: arcTo/append*/fillRule/fillImage/fillTrans/strokeExt/strokeGrad/strokeTrans/blendMode/clearArea (D3) | `VectorExtExample` | yes |
 | Declarative transitions: convergence policies (prop 121), 7 curves, mid-flight retarget, color incl. alpha, slider VALUE — no "play" commands (A1') | `TransitionExample` | yes |
 | Keyframe timelines: content blob + playback STATE (play/pause/seek/stop), staggered entrance, infinite loop pulse, delete-mid-play safety (A1') | `AnimTimelineExample` | yes |
+| Declarative foundations: SAVE/RESTORE concat scopes (ops 42/43), CJK self-drawn text via FONT_BOUND 0x80, SIZE_CHANGED-driven canvas redraw (D0) | `DeclarativeFoundationExample` | yes |
 | SDL port smoke + real input (M4) | `SdlSmokeExample` | yes (`build/cm-sdl`) |
 
 Run all: `tools/run-examples.sh` (requires `tools/run-java-tests.sh` first;

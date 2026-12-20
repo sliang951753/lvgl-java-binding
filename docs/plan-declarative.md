@@ -1,0 +1,253 @@
+# U1 — declarative layer + Canvas/DrawScope alignment (design, pre-implementation)
+
+Status: DESIGN ONLY. No code landed. Supersedes the earlier U1 sketch by
+folding in the second external review (Gemini, DisplayList vs Compose
+Canvas / SwiftUI Canvas). User directive: align the drawing surface with
+Compose/SwiftUI **before** building the upper layer.
+
+External review source: https://share.gemini.google/EPjkVuqYmT9A
+(extracted via the share GraphQL endpoint; full text archived locally).
+
+---
+
+## 0. Review verdict audit (claim-by-claim against source)
+
+| # | Gemini claim | Verdict | Evidence |
+|---|---|---|---|
+| 1 | Primitives ~parity with DrawScope | **TRUE** | ops 1–41 cover path/fill/stroke/grad/blend/clip + native rect/arc/line/text/image/shadow/blur/triangle/mask |
+| 2 | No transform STATE STACK; only clip stack | **TRUE** | compile keeps ONE global `dl->transform`; no save/restore ops; CLIP_BEGIN/END (10/11) is the only stack |
+| 3 | TRANSFORM has no effect on rect/text/image | **TRUE but DOCUMENTED v1 SCOPE, not a bug** | `lvjb_vector.c` native_draw comment: "vector TRANSFORM op intentionally does NOT apply to native ops (v1)"; review calls it a bug — mischaracterisation |
+| 4 | "Updating DISPLAY_LIST loses TRANSFORM" bug | **TRUE (real bug, different shape)** | `set_display_list` frees old compiled_dl and installs fresh one → node-level PROP_TRANSFORM (set earlier via prop 121-range TRANSFORM blob) is silently dropped. In-DL TRANSFORM survives (it's inside the blob). Fix: carry transform+has_transform across recompile |
+| 5 | Java can't read layout-computed size | **TRUE, with nuance** | no SIZE_CHANGED bit; LVGL sends LV_EVENT_SIZE_CHANGED on every real size change (`lv_obj_pos.c:211`), payload = previous area. Our ALL-trampoline already receives it — just unmapped. BUT: Java-set sizes during apply are echo-suppressed; events must be emitted AFTER the suppression window (layout pass), see §2.1 |
+| 6 | DisplayList text limited to montserrat ids; TTF not wired | **TRUE** | TEXT/TEXT_EXT font byte → `lvjb_style_font()` montserrat switch only; `lvjb_fonts` manager is reachable only via node FONT prop (34), style-level |
+| 7 | No measureText | **TRUE** | C already calls `lv_text_get_size` internally for auto-size; nothing surfaces to Java |
+| 8 | No state-driven redraw; manual build()+set() | **TRUE** | that's exactly U1's reason to exist |
+| 9 | Full recompile + invalidate on every DISPLAY_LIST change | **PARTLY** | recompile: true. Full invalidate: false — same-hash blobs early-return (`set_display_list` hash check), and invalidate is object-scoped, not screen-wide. Missing piece is动静分离 (static/dynamic split), not "invalidates everything" |
+| 10 | Only discrete pointer events, no continuous move | **TRUE** | LV_EVENT_PRESSING exists in LVGL indev loop (`lv_indev.c:920`), unmapped in our g_map. Ring already supports coalescible drop-newest (H1) — purpose-built for this |
+| 11 | No vsync/frame callback for self-drawn animation | **TRUE** | A1' animates node props in C; no frame-tick upcall. Deliberately deferred: a frame callback is an upcall-shaped hole in the zero-upcall invariant; see §4 |
+
+Overall: the review's direction is right and its "5 minimal steps" are
+mostly cheap. One mischaracterisation (#3 documented scope ≠ bug), one
+exaggeration (#9), one REAL bug it found in passing (#4).
+
+---
+
+## 1. Target experience (what "close to Compose/SwiftUI" means here)
+
+Compose:
+```kotlin
+val progress = remember { mutableStateOf(0f) }
+Canvas(Modifier.fillMaxSize()) {          // size from layout
+    withTransform({ rotate(progress.value * 360f) }) {
+        drawRect(brush, size = size)
+    }
+}
+```
+SwiftUI:
+```swift
+Canvas { ctx, size in                     // size from layout
+    ctx.rotate(by: .degrees(angle))
+    ctx.fill(Path(...), with: .color(.red))
+}
+```
+U1 target (Java):
+```java
+State<Float> angle = State.of(0f);
+El.canvas("dial")
+  .draw((scope, size) -> {                // size = layout-measured, fed back via SIZE_CHANGED
+      scope.save();
+      scope.rotate(angle.get(), size.w/2f, size.h/2f);   // read → auto-subscribe
+      scope.fillRoundRect(0, 0, size.w, size.h, 12, Brush.solid(RED));
+      scope.restore();
+  });
+```
+Invariants preserved: zero C→Java upcalls (draw lambda runs on the Java
+thread during reconcile, NOT from C); single ByteBuffer diff; Java holds
+no native handles; 4 JNI methods unchanged; append-only wire IDs.
+
+The Compose "draw-phase-only invalidation" maps naturally: a State read
+inside `draw()` marks ONLY that canvas element dirty → rebuild one blob
+→ one UPDATE op. No tree reconcile, no layout pass. This falls out of
+our architecture for free (C owns layout; Java never re-lays-out).
+
+## 2. New wire/event surface (batch D0 — "Canvas enablement", C-side)
+
+### 2.1 SIZE_CHANGED event bit (append bit 14)
+- `EventMask.SIZE_CHANGED = 1 << 14`, g_map entry → LV_EVENT_SIZE_CHANGED,
+  record_type = LVJB_REC_SIZE (=7, append).
+- payload0 = new width, payload1 = new height (`lv_obj_get_width/height`
+  at event time; previous-area param ignored — Java wants current truth).
+- **Suppression subtlety (must-test):** Java-set W/H fire SIZE_CHANGED
+  synchronously INSIDE the apply suppression window → dropped. That is
+  CORRECT for echoes (Java already knows the size it set). Layout-derived
+  sizes (flex/grid/content-size) fire during `lv_obj_update_layout` /
+  refresh AFTER apply, unsuppressed → delivered. Spike must assert both:
+  echo suppressed, flex-computed size delivered.
+- Coalescible = true (intermediate sizes during animated layout may drop;
+  final size always lands because ring drains every pump tick).
+
+### 2.2 PRESSING event bit (append bit 15)
+- → LV_EVENT_PRESSING, record_type = LVJB_REC_INPUT, payload = pointer
+  x/y (same code path as PRESSED). Coalescible = true — H1's drop-newest
+  ring is exactly the right substrate; losing intermediate moves is the
+  documented contract.
+- Java-side `DragGesture` helper (pure Java): PRESSED→PRESSING*→RELEASED
+  state machine over the existing dispatcher; no new wire.
+
+### 2.3 TRANSFORM survives DISPLAY_LIST update (bug fix, no wire change)
+**IMPLEMENTED (D0).** The transform moved OUT of the compiled list into
+the node slot (`node_dl.node_transform`), so recompiles can never free
+it. `set_display_list` seeds a fresh list from the slot when the blob
+has no in-DL TRANSFORM (`transform_from_node` flag distinguishes slot
+truth from DL writes — without it, scope-mode op 9 double-applied the
+node translate). Legacy in-DL TRANSFORM still overrides (last-writer-
+wins). C regression: PROP_TRANSFORM → DL → still transformed → second
+recompile → STILL transformed (test_d0_scope_transform §3).
+
+### 2.4 DL text fonts via FontRegistry (TEXT/TEXT_EXT font byte extension)
+- Keep u8 font field; reserve high bit: `0x80 | slot` = font-manager
+  binding slot (see below), low values stay montserrat ids. Wire bytes
+  of existing lists unchanged (append-only semantics preserved).
+- New C API `lvjb_fonts_dl_bind(node_id, blob)` reusing the FONT prop
+  blob shape: creates manager font, stores in the node's font_binding
+  (already exists!). DL text with 0x80 flag resolves
+  `bind_find(node_id)->font`. Zero new prop IDs: a VECTOR node may now
+  ALSO carry prop FONT (34); applier already routes it to fonts_apply.
+  fonts_apply currently sets style text font — harmless on VECTOR
+  (styles removed) and the binding is what DL text reads.
+- Cap: one manager font per node (existing binding table). Per-command
+  multiple fonts in one DL = v2 (needs a per-node font array; document).
+
+### 2.5 Transform state stack (append DL ops 42/43: SAVE / RESTORE)
+**IMPLEMENTED (D0), semantics revised during implementation:**
+- C compile: matrix stack (depth cap 15 + base), SAVE pushes current,
+  RESTORE pops; per-op resolved snapshots baked at compile so replay
+  stays allocation-free. Malformed stacks (underflow/overflow/unclosed)
+  reject the whole blob — previous list stays attached.
+- **Op 9 inside a scope CONCATENATES** (`lv_matrix_multiply`), it does
+  NOT set. The original SET sketch was wrong for nesting: an inner
+  translate would erase the outer one. Concat matches Canvas.concat /
+  Compose withTransform; `has_scope` latches at the first SAVE so
+  earlier TRANSFORMs in the same list also concat. Legacy (no SAVE)
+  keeps global last-writer-wins — wire v1 lists render identically.
+- **Replay uses ONE dsc per segment** — no mid-replay flush. LVGL 9.6
+  `add_path` deep-copies fill/stroke/matrix per subtask
+  (`_copy_draw_dsc`), so retargeting the live dsc is sufficient AND
+  safe; flushing + deleting mid-replay leaves the submitted task with
+  a freed ctx pointer (UAF — `lv_draw_vector` shallow-copies the dsc
+  incl. ctx pointer; `dsc_delete` frees ctx; task cleanup never does).
+  See design.md lesson 58.
+- Java builder sugar: `save()/restore()/translate()/rotate()/scale()`
+  (rotate/scale compose the affine in Java — no op 44 needed, as
+  originally rejected). Native ops stay absolute in v1; DrawScope
+  folds translation at encode time (§3).
+
+### 2.6 measureText — deferred, NOT a synchronous query
+A synchronous Java→C query breaks the one-way batch model (would need a
+5th JNI method or a return channel). Options ranked:
+1. **v1: don't.** Complex text → LABEL node (C measures, layout feeds
+   back via SIZE_CHANGED). Self-drawn text = short labels at known size.
+2. v2 if needed: MEASURE_REQUEST blob prop → C measures during apply →
+   MEASURE_RESULT event record (async, fits the ring, zero new JNI).
+Document option 1 as the v1 answer; option 2 sketch kept here.
+
+## 3. Java DrawScope (batch U1-Canvas, pure Java over D0)
+
+`io.lvjb.ui.draw.DrawScope` wraps DisplayList.Builder:
+- `size()` — Size(w,h) from last SIZE_CHANGED (or explicit fallback).
+- `save()/restore()` — emits SAVE/RESTORE **and** maintains a Java-side
+  affine matrix + clip stack for native-op coordinate folding.
+- `translate(dx,dy)`, `scale(sx,sy,pivot)`, `rotate(deg,pivot)`,
+  `concat(Matrix)` — compose into current matrix; vector ops get
+  SAVE/TRANSFORM pairs, native ops get folded coordinates (rotation of
+  native rect/text unsupported → throws with clear message, or falls
+  back to vector equivalents where one exists: rect→path fill).
+- Strong types: `Brush` (Solid/LinearGradient/RadialGradient/Image),
+  `Stroke(width, cap, join, dash)`, `PathBuilder` — semantic wrappers,
+  no raw gradDir/cap integers in user code.
+- `drawText(text, x, y, TextStyle)` — TextStyle carries font NAME +
+  size (FontRegistry), align, color; encodes 0x80-flagged font byte.
+- `drawWithCache` equivalent: `CanvasElement.staticLayer(fn)` +
+  `dynamicLayer(fn)` → two stacked VECTOR nodes (C compile-once cache
+  per node already gives cache-once semantics; static node's blob never
+  re-sent). This is the honest 动静分离 without new C machinery.
+
+## 4. What we deliberately do NOT copy
+- **vsync upcall / TimelineView(.animation):** zero-upcall invariant
+  wins. Frame-driven self-draw animation v1 = Java-side ticker
+  (RuntimePump already ticks) mutating State → draw-phase invalidation.
+  If pump cadence proves too coarse, revisit as its own batch with an
+  explicit invariant amendment — not smuggled in here.
+- **Hooks / remember:** U1a stays Elm-shaped (plain functions returning
+  elements); per-component memory is v2.
+- **Synchronous measureText:** see §2.6.
+
+## 5. U1 core (unchanged from prior sketch, now consuming D0)
+- `El(type, key)` immutable elements; keyed reconcile (React rules:
+  key match by key, positional otherwise; duplicate/mixed keys throw).
+- Reconcile = same-frame batch: all mutations in one frame land in one
+  StateStore diff, one flush. No scheduler/fiber needed — single Java
+  thread + frame boundary is the scheduler.
+- `State<T>` read-tracked subscription; synchronous invalidation
+  propagation, apply deferred to frame boundary; `derived` combinator.
+- **Draw-phase split:** States read only inside `draw()` dirty just that
+  canvas blob (one UPDATE), skipping reconcile — the Compose
+  draw-phase-only fast path, structurally free in our split.
+- Host keeps key→Node map; Node never enters element trees; escape
+  hatch `host.node(key)`. Keyed reorder → Node.reorder → H1's signed
+  i16 contract (already shipped).
+- Transition interplay: element removed mid-animation → delete path
+  runs forgetNode/on_registry_remove (H1) → C anim table zeroed. Must
+  have an assertion test; if animation retargeting proves hairy, narrow
+  the documented claim instead of over-promising.
+
+## 6. Batch order (each = one commit, all-green gate)
+1. **D0 — SHIPPED.** transform-persist fix + SAVE/RESTORE ops 42/43
+   (concat semantics, §2.5) + SIZE_CHANGED bit14 + PRESSING bit15 +
+   DL font 0x80 binding. Spike ran FIRST and passed (§2.1 contract
+   holds; R1 retired). Java: EventMask/EventRecord bits, DisplayList
+   save/restore/translate/rotate/scale + FONT_BOUND. Tests:
+   test_size_changed_spike, test_d0_scope_transform (pixel-level
+   nesting/persistence/malformed), test_d0_dl_ttf (glyph coverage,
+   binding identity, no-binding safety); Java 7 new byte-level tests.
+   Example: DeclarativeFoundationExample (scope stack + CJK self-draw
+   + SIZE_CHANGED-driven canvas redraw). CJK font: repo-local
+   assets/fonts/NotoSansSC-subset.ttf (SIL OFL, pyftsubset of Noto
+   Sans SC face 0).
+2. **U1a (Java):** El + positional reconcile + State/derived +
+   Counter/Todo examples.
+3. **U1b (Java):** keyed reconcile/reorder + host.node escape hatch +
+   ShuffleList example.
+4. **U1c (Java):** DrawScope + Brush/Stroke/TextStyle + static/dynamic
+   layers + CanvasDial example (rotate-by-state, layout-fed size,
+   drag via DragGesture) + Transition interplay asserts.
+5. **U1d:** docs close-out (design.md lessons, README, plan status).
+
+Sequencing note: D0 before U1 because U1c's DrawScope needs the wire
+surface, and D0's bug fix (#4) should not wait behind Java batches.
+A3a/A3b (theme/group) remain AFTER U1 per the agreed route; THEME/
+GROUP props are orthogonal and can be consumed by U1 DSL in examples.
+
+## 7. Risk register
+- **R1 — RETIRED (spike passed):** Java-set sizes echo inside the apply
+  window and are dropped; flex-computed sizes fire during
+  lv_obj_update_layout AFTER apply and land. No fallback needed.
+  (Two spike-test bugs found en route: 300 overflowed u8; theme default
+  pad makes grow width 270, not 300 — assert ranges, not literals.)
+- **R2 — RETIRED (asserted):** test_d0_dl_ttf pins binding pointer
+  identity across DL re-sends; only FONT prop changes recreate.
+- **R3:** native-op rotation folding — v1 throws for rotate+native-op;
+  document, offer vector fallback. Don't silently mis-render.
+- **R4:** PRESSING flood vs ring capacity — coalescible drop-newest
+  handles it; assert final RELEASED coordinate always delivered
+  (non-coalescible).
+
+## 8. Test plan (hard asserts, beyond per-batch suites)
+- State mutated 3× in one frame → exactly 1 apply (U1a).
+- Keyed shuffle → Node ids reused, reorder byte order correct (U1b).
+- Element deleted mid-animation → C anim count 0 (U1c, H1 hooks).
+- DL update preserves node TRANSFORM (D0, the #4 bug).
+- SIZE_CHANGED: flex child gets measured size; Java-set size echo
+  suppressed (D0 spike).
+- PRESSING drag: coalescible drops OK, RELEASED point exact (D0).
+- DL text renders registered TTF (visual, X11 zoom) incl. CJK (D0).

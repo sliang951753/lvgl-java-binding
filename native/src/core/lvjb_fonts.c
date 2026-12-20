@@ -233,6 +233,13 @@ uint32_t lvjb_fonts_used(void)
     return n;
 }
 
+const lv_font_t *lvjb_fonts_bound(uint32_t node_id)
+{
+    if (!g_mgr || !node_id) return NULL;
+    font_binding *b = bind_find(node_id, false);
+    return (b && b->node_id == node_id) ? b->font : NULL;
+}
+
 bool lvjb_fonts_apply(lv_obj_t *obj, uint32_t node_id,
                       const uint8_t *blob, uint32_t len)
 {
@@ -326,5 +333,6 @@ bool lvjb_fonts_apply(lv_obj_t *o, uint32_t id, const uint8_t *b, uint32_t l)
 { (void)o; (void)id; (void)b; (void)l; return false; }
 void lvjb_fonts_forget(uint32_t id) { (void)id; }
 uint32_t lvjb_fonts_used(void) { return 0; }
+const lv_font_t *lvjb_fonts_bound(uint32_t id) { (void)id; return NULL; }
 
 #endif /* LV_USE_FONT_MANAGER && LV_USE_FREETYPE */

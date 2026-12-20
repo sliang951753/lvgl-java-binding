@@ -268,6 +268,10 @@ enum lvjb_event_bit {
      * CANCEL = retargeted / policy removed / node deleted. */
     LVJB_EV_ANIM_READY    = 1u << 12,
     LVJB_EV_ANIM_CANCEL   = 1u << 13,
+    /* D0 (append-only): layout size feedback (REC_SIZE, coalescible) and
+     * continuous pointer stream (REC_INPUT, coalescible). */
+    LVJB_EV_SIZE_CHANGED  = 1u << 14,
+    LVJB_EV_PRESSING      = 1u << 15,
 };
 
 /** Root parent id (screen). */

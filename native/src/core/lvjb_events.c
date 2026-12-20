@@ -30,6 +30,9 @@ static const struct { uint32_t bit; lv_event_code_t code; } g_map[] = {
     { 1u << 9, LV_EVENT_UNCHECKED },
     { 1u << 10, LV_EVENT_READY },
     { 1u << 11, LV_EVENT_CANCEL },
+    /* D0 (append-only): layout feedback + continuous pointer */
+    { 1u << 14, LV_EVENT_SIZE_CHANGED },
+    { 1u << 15, LV_EVENT_PRESSING },
 };
 #define MAP_LEN (sizeof(g_map) / sizeof(g_map[0]))
 
@@ -89,6 +92,7 @@ static void trampoline(lv_event_t *e)
 
     switch (code) {
         case LV_EVENT_PRESSED:
+        case LV_EVENT_PRESSING:
         case LV_EVENT_RELEASED:
         case LV_EVENT_CLICKED: {
             rec.record_type = LVJB_REC_INPUT;
@@ -132,12 +136,26 @@ static void trampoline(lv_event_t *e)
             if (indev) rec.payload0 = (int32_t)lv_indev_get_key(indev);
             break;
         }
+        case LV_EVENT_SIZE_CHANGED:
+            /* D0: layout feedback for self-drawn canvases (Compose/SwiftUI
+             * Canvas size). payload = CURRENT width/height (the event param
+             * is the previous area; Java wants present truth). Java-set
+             * sizes fire inside the apply suppression window and are
+             * dropped as echoes; layout-computed sizes fire during
+             * lv_obj_update_layout / refresh AFTER apply and land here. */
+            rec.record_type = LVJB_REC_SIZE;
+            rec.payload0 = lv_obj_get_width(obj);
+            rec.payload1 = lv_obj_get_height(obj);
+            break;
         default:
             rec.record_type = LVJB_REC_INPUT;
             break;
     }
-    /* current subscribed set has no continuous events; all coalescible=false */
-    lvjb_bridge_emit_event(&rec, false);
+    /* D0: continuous streams (pointer moves, intermediate layout sizes)
+     * are coalescible — full ring drops the newest, final RELEASED /
+     * post-layout settle always lands (H1 drop-newest contract). */
+    bool coalescible = (code == LV_EVENT_PRESSING || code == LV_EVENT_SIZE_CHANGED);
+    lvjb_bridge_emit_event(&rec, coalescible);
 }
 
 void lvjb_events_sync(lv_obj_t *obj, uint32_t java_id, uint32_t mask)

@@ -30,6 +30,7 @@ enum lvjb_record_type {
     LVJB_REC_LIFECYCLE = 4,
     LVJB_REC_OVERFLOW  = 5,
     LVJB_REC_ANIM      = 6,   /* A1': animation lifecycle (append-only) */
+    LVJB_REC_SIZE      = 7,   /* D0: layout size feedback (payload = w,h) */
 };
 
 /* A1' synthetic anim event codes (binding-level, NOT lv_event_code_t;

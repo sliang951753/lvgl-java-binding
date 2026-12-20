@@ -138,6 +138,17 @@ v.setDisplayList(DisplayList.build(b -> {
 - Transform/animation: node-level `transform` property (matrix) applied
   via `lv_matrix_*` at replay time; Java animates by updating the matrix
   property (state change), not by re-encoding paths.
+- **D0 additions (shipped, see plan-declarative.md §2):**
+  - DL ops 42/43 SAVE/RESTORE — transform scope stack; op 9 inside a
+    scope CONCATENATES (Canvas.concat semantics), legacy no-scope lists
+    keep global last-writer-wins. Node PROP_TRANSFORM lives in the node
+    slot and survives DISPLAY_LIST recompiles.
+  - TEXT/TEXT_EXT font byte 0x80 = the node's FONT-prop TTF binding
+    (FontRegistry) — CJK/custom self-drawn text, zero new props.
+  - EventMask bit14 SIZE_CHANGED (TYPE_SIZE=7 records, payload = current
+    w/h; Java-set sizes echo-suppressed, layout truth delivered) and
+    bit15 PRESSING (coalescible pointer stream) — the feedback channels
+    a declarative Canvas/DragGesture layer needs.
 
 ### 2.4 Backend selection = port concern
 

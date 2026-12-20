@@ -42,6 +42,17 @@ public final class DisplayList {
     public static final int CMD_FILL = 7;
     public static final int CMD_STROKE = 8;
     public static final int CMD_TRANSFORM = 9;
+    /** D0 (append-only): transform state stack. save() pushes the current
+     *  scope matrix, restore() pops. Inside a scope, transform() CONCATENATES
+     *  (Canvas.concat / Compose withTransform); without any save(), legacy
+     *  global last-writer-wins semantics are kept (wire v1 compatible).
+     *  Scope affects the vector family only; native ops stay absolute. */
+    public static final int CMD_SAVE = 42, CMD_RESTORE = 43;
+    /** D0: text() font sentinel — use the node's FONT-prop TTF binding
+     *  (FontRegistry). Node must carry a FONT prop; text is skipped
+     *  (not an error) if no binding exists. Enables CJK/custom self-drawn
+     *  text without new props. */
+    public static final int FONT_BOUND = 0x80;
 
     private final byte[] bytes;
     private final int hash;
@@ -107,6 +118,35 @@ public final class DisplayList {
         }
         public Builder transform(float a, float b, float c, float d, float e, float f) {
             cmd(CMD_TRANSFORM); f32(a); f32(b); f32(c); f32(d); f32(e); f32(f); return this;
+        }
+
+        // ---- D0: transform scope stack (ops 42/43) -------------------------
+        private int scopeDepth;
+
+        /** Push the current scope matrix (max nesting 15). */
+        public Builder save() {
+            if (scopeDepth >= 15) throw new IllegalStateException("scope nesting > 15");
+            cmd(CMD_SAVE); scopeDepth++; return this;
+        }
+        /** Pop the innermost scope matrix. */
+        public Builder restore() {
+            if (scopeDepth == 0) throw new IllegalStateException("no open scope");
+            cmd(CMD_RESTORE); scopeDepth--; return this;
+        }
+        /** Translate the current scope (concat; requires save() semantics —
+         *  outside any scope this is the legacy global transform). */
+        public Builder translate(float tx, float ty) {
+            return transform(1, 0, 0, 1, tx, ty);
+        }
+        /** Rotate the current scope by degrees around the origin. */
+        public Builder rotate(float deg) {
+            double r = Math.toRadians(deg);
+            float c = (float) Math.cos(r), s = (float) Math.sin(r);
+            return transform(c, s, -s, c, 0, 0);
+        }
+        /** Scale the current scope. */
+        public Builder scale(float sx, float sy) {
+            return transform(sx, 0, 0, sy, 0, 0);
         }
 
         // ---- D1d: internal clip regions (ops 10/11) -------------------------
@@ -210,11 +250,13 @@ public final class DisplayList {
         }
 
         /** Text with a built-in montserrat font (size id 12/14/16/18/20/24/28).
-         * align: LvTextAlign value. UTF-8; heap-owned on the C side. */
+         * align: LvTextAlign value. UTF-8; heap-owned on the C side.
+         * D0: fontSizeId = FONT_BOUND (0x80) uses the node's TTF binding. */
         public Builder text(float x, float y, int fontSizeId, int align,
                             Color color, String text) {
             switch (fontSizeId) {
                 case 12: case 14: case 16: case 18: case 20: case 24: case 28: break;
+                case FONT_BOUND: break;   // node FONT-prop TTF binding (D0)
                 default: throw new IllegalArgumentException("font size " + fontSizeId);
             }
             if (text == null || text.isEmpty()) throw new IllegalArgumentException("text");
@@ -366,6 +408,7 @@ public final class DisplayList {
                                String text) {
             switch (fontSizeId) {
                 case 12: case 14: case 16: case 18: case 20: case 24: case 28: break;
+                case FONT_BOUND: break;   // node FONT-prop TTF binding (D0)
                 default: throw new IllegalArgumentException("font size " + fontSizeId);
             }
             if (text == null || text.isEmpty()) throw new IllegalArgumentException("text");
@@ -578,6 +621,7 @@ public final class DisplayList {
         public DisplayList build() {
             if (inPath) throw new IllegalStateException("path not closed");
             if (clipDepth != 0) throw new IllegalStateException("clip not closed");
+            if (scopeDepth != 0) throw new IllegalStateException("scope not restored");
             if (cmdCount > 0xFFFF) throw new IllegalStateException("too many commands");
             ByteBuffer hdr = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN);
             hdr.putShort((short) 1).putShort((short) cmdCount);

@@ -87,4 +87,41 @@ class EventPipelineTest {
         assertEquals(LvEventCode.VALUE_CHANGED, EventMask.toLvEventCode(EventMask.VALUE_CHANGED));
         assertEquals(-1, EventMask.toLvEventCode(0));
     }
+
+    // ---- D0: SIZE_CHANGED / PRESSING ---------------------------------------
+
+    @Test
+    void d0MaskBits() {
+        assertEquals(1 << 14, EventMask.SIZE_CHANGED);
+        assertEquals(1 << 15, EventMask.PRESSING);
+        assertEquals(LvEventCode.SIZE_CHANGED, EventMask.toLvEventCode(EventMask.SIZE_CHANGED));
+        assertEquals(LvEventCode.PRESSING, EventMask.toLvEventCode(EventMask.PRESSING));
+        assertEquals(7, EventRecord.TYPE_SIZE);
+    }
+
+    @Test
+    void sizeRecordDispatch() {
+        EventDispatcher d = new EventDispatcher();
+        int[] wh = new int[2];
+        d.on(42, EventMask.SIZE_CHANGED, e -> { wh[0] = e.payload0; wh[1] = e.payload1; });
+        ByteBuffer b = ByteBuffer.allocateDirect(32).order(ByteOrder.LITTLE_ENDIAN);
+        b.putShort((short) EventRecord.TYPE_SIZE).putShort((short) LvEventCode.SIZE_CHANGED)
+         .putInt(42).putInt(1).putInt(270).putInt(64).putLong(5L);
+        d.dispatch(EventRecord.decode(b, 1));
+        assertEquals(270, wh[0]);
+        assertEquals(64, wh[1]);
+    }
+
+    @Test
+    void pressingDispatchAndUnsubscribe() {
+        EventDispatcher d = new EventDispatcher();
+        int[] hits = new int[1];
+        EventDispatcher.Listener l = e -> hits[0]++;
+        d.on(9, EventMask.PRESSING, l);
+        d.dispatch(EventRecord.decode(oneRecord(EventRecord.TYPE_INPUT, LvEventCode.PRESSING, 9), 1));
+        assertEquals(1, hits[0]);
+        d.off(9, EventMask.PRESSING, l);
+        d.dispatch(EventRecord.decode(oneRecord(EventRecord.TYPE_INPUT, LvEventCode.PRESSING, 9), 1));
+        assertEquals(1, hits[0]);   // unsubscribed
+    }
 }

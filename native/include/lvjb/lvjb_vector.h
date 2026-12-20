@@ -85,6 +85,12 @@ enum {
     LVJB_DL_STROKE_TRANS = 39,
     LVJB_DL_BLEND_MODE   = 40,
     LVJB_DL_CLEAR_AREA   = 41,
+    /* D0 (append-only): transform state stack (Compose withTransform /
+     * SwiftUI GraphicsContext value-copy semantics). SAVE pushes the
+     * current user matrix, RESTORE pops. Scope = vector family; native
+     * ops stay absolute (Java DrawScope folds translation at encode). */
+    LVJB_DL_SAVE         = 42,
+    LVJB_DL_RESTORE      = 43,
 };
 
 /** Compile (or reuse by content hash) + attach to node; invalidates obj. */

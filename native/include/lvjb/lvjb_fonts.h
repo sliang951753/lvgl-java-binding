@@ -61,6 +61,11 @@ void lvjb_fonts_forget(uint32_t node_id);
 /** Test/diagnostics: currently held per-node font references. */
 uint32_t lvjb_fonts_used(void);
 
+/** D0: the node's bound manager font (FONT prop), or NULL. Display-list
+ * TEXT/TEXT_EXT with the 0x80 font flag resolves through this — one
+ * manager font per node, created/replaced only by the FONT prop. */
+const lv_font_t *lvjb_fonts_bound(uint32_t node_id);
+
 #ifdef __cplusplus
 }
 #endif

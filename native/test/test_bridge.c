@@ -3424,6 +3424,344 @@ static void test_anim_timeline_wallclock(void)
 #endif
 }
 
+/* --- D0 spike: SIZE_CHANGED echo suppression vs layout truth -----------------
+ * Contract under test (plan-declarative.md §2.1 / R1):
+ * - Java-set W/H fires SIZE_CHANGED synchronously INSIDE the apply
+ *   suppression window -> dropped (echo; Java already knows what it set).
+ * - flex/content-computed sizes fire during lv_obj_update_layout AFTER
+ *   apply, unsuppressed -> delivered as REC_SIZE with CURRENT w/h. */
+static void test_size_changed_spike(void)
+{
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {320, 240, "size-spike"};
+    CHECK(port->init(&cfg) == 0);
+
+    /* container id=230 (300x200, flex ROW) + child id=231 with
+     * SIZE_CHANGED subscription and flex_grow=1 */
+    uint8_t b[128] = {0};
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=2;
+    b[16]=LVJB_OP_CREATE; b[17]=230; b[25]=LVJB_WIDGET_OBJ;
+    b[31]=LVJB_OP_CREATE; b[32]=231; b[36]=230; b[40]=LVJB_WIDGET_OBJ;
+    uint32_t mask = LVJB_EV_SIZE_CHANGED;
+    memcpy(b+42, &mask, 4);
+    CHECK(lvjb_apply_batch(b, 46) == 0);
+
+    uint8_t u[256], ev[8 * LVJB_EVENT_SIZE];
+
+    /* container 300x200 via batch: echo sizes must NOT surface */
+    uint8_t sz[64] = {0};
+    sz[0]='L'; sz[1]='J'; sz[2]='B'; sz[3]='1'; sz[4]=1; sz[6]=1;
+    sz[16]=LVJB_OP_UPDATE; sz[17]=230; sz[21]=2;
+    sz[23]=LVJB_PROP_WIDTH; sz[25]=LVJB_VT_I32;
+    int32_t w300 = 300, h200 = 200;
+    memcpy(sz+26, &w300, 4);
+    sz[30]=LVJB_PROP_HEIGHT; sz[32]=LVJB_VT_I32;
+    memcpy(sz+33, &h200, 4);
+    CHECK(lvjb_apply_batch(sz, 37) == 0);
+
+    uint8_t flex[14] = {1, LV_FLEX_FLOW_ROW, LV_FLEX_ALIGN_START,
+                        LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, 0};
+    int32_t gap0 = 0; memcpy(flex+6,&gap0,4); memcpy(flex+10,&gap0,4);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 230, LVJB_PROP_FLEX, flex, 14)) == 0);
+    uint8_t item[4] = {1, 1, 0, 0};   /* grow=1 */
+    CHECK(lvjb_apply_batch(u, blob_update(u, 231, LVJB_PROP_FLEX_ITEM, item, 4)) == 0);
+
+    /* drain anything pending, then run the layout pass OUTSIDE apply */
+    lvjb_bridge_poll_events(ev, 8);
+    lv_obj_update_layout(lv_screen_active());
+
+    lv_obj_t *child = lvjb_registry_get(231);
+    int32_t w = lv_obj_get_width(child), h = lv_obj_get_height(child);
+    /* grow fills the row minus the theme's default pad (not hardcoded) */
+    CHECK(w > 200 && w <= 300);
+    CHECK(h > 0);
+
+    /* the flex-computed size must have been delivered */
+    uint32_t n = lvjb_bridge_poll_events(ev, 8);
+    int found = 0;
+    for (uint32_t k = 0; k < n; k++) {
+        const uint8_t *r = ev + k * LVJB_EVENT_SIZE;
+        if (r[0] != LVJB_REC_SIZE) continue;
+        uint32_t node = r[4] | r[5] << 8 | r[6] << 16 | (uint32_t)r[7] << 24;
+        if (node != 231) continue;
+        int32_t p0, p1; memcpy(&p0, r+12, 4); memcpy(&p1, r+16, 4);
+        if (p0 == w && p1 == h) found = 1;
+    }
+    CHECK(found);
+
+    /* Java-set explicit size on the SAME node: echo must be suppressed.
+     * lv_obj_set_style_width inside apply fires SIZE_CHANGED synchronously
+     * (layout dirty -> update inside the suppression window) or marks
+     * layout dirty; either way no record may carry the Java-set size
+     * before the next layout pass, and after it exactly the truth lands. */
+    CHECK(lvjb_apply_batch(u, i32_update(u, 231, LVJB_PROP_WIDTH, 123)) == 0);
+    n = lvjb_bridge_poll_events(ev, 8);
+    for (uint32_t k = 0; k < n; k++) {
+        const uint8_t *r = ev + k * LVJB_EVENT_SIZE;
+        if (r[0] != LVJB_REC_SIZE) continue;
+        uint32_t node = r[4] | r[5] << 8 | r[6] << 16 | (uint32_t)r[7] << 24;
+        int32_t p0; memcpy(&p0, r+12, 4);
+        /* echo of the set (123) inside the window would be a bug */
+        CHECK(!(node == 231 && p0 == 123));
+    }
+
+    lvjb_core_deinit();
+    port->deinit();
+}
+
+/* --- D0: transform scope stack + node-transform persistence + DL TTF -------- */
+
+#if LVJB_PORT_HEADLESS
+/* vector-family filled rect via APPEND_RECT (goes through the matrix) */
+static uint32_t dl_vrect(uint8_t *dl, uint32_t d, float x, float y, float w, float h,
+                         uint32_t argb)
+{
+    float f; uint32_t uv;
+    dl[d++]=1; dl[d++]=0;                       /* PATH_BEGIN q0 */
+    dl[d++]=31;                                 /* APPEND_RECT */
+    f=x; memcpy(dl+d,&f,4); d+=4;  f=y; memcpy(dl+d,&f,4); d+=4;
+    f=w; memcpy(dl+d,&f,4); d+=4;  f=h; memcpy(dl+d,&f,4); d+=4;
+    f=0; memcpy(dl+d,&f,4); d+=4;  f=0; memcpy(dl+d,&f,4); d+=4;
+    dl[d++]=6;                                  /* CLOSE (flushes path) */
+    dl[d++]=7;                                  /* FILL */
+    uv=argb; memcpy(dl+d,&uv,4); d+=4;
+    return d;
+}
+
+static uint32_t dl_affine(uint8_t *dl, uint32_t d, uint8_t op, const float m[6])
+{
+    dl[d++]=op;
+    memcpy(dl+d, m, 24); d+=24;
+    return d;
+}
+#endif
+
+static void test_d0_scope_transform(void)
+{
+#if LVJB_PORT_HEADLESS
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {320, 240, "d0"};
+    CHECK(port->init(&cfg) == 0);
+
+    /* VECTOR node 240 at (10,10), 200x120 */
+    uint8_t b[256] = {0};
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=2;
+    b[16]=LVJB_OP_CREATE; b[17]=240; b[25]=LVJB_WIDGET_VECTOR;
+    b[31]=LVJB_OP_UPDATE; b[32]=240; b[36]=4;
+    uint32_t o = 38;
+    b[o++]=LVJB_PROP_X; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=10; o+=3;
+    b[o++]=LVJB_PROP_Y; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=10; o+=3;
+    b[o++]=LVJB_PROP_WIDTH; b[o++]=0; b[o++]=LVJB_VT_I32;
+    int32_t w200=200; memcpy(b+o,&w200,4); o+=4;
+    b[o++]=LVJB_PROP_HEIGHT; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=120; o+=3;
+    CHECK(lvjb_apply_batch(b, o) == 0);
+    lv_obj_update_layout(lv_screen_active());
+
+    /* 1) scope stack: bg | SAVE T(+40,+20) rectA | RESTORE rectB.
+     * rectA local (0,0,30,30) -> screen (50,30)..(79,59)
+     * rectB local (0,0,30,30) -> screen (10,10)..(39,39) */
+    static uint8_t dl[512]; uint32_t d = 0;
+    d = dl_rect_cmd(dl, d, 0, 0, 200, 120, 0, 0xFF203040);
+    dl[d++] = 42;                               /* SAVE */
+    float t40[6] = {1,0,0,1,40,20};
+    d = dl_affine(dl, d, 9, t40);                 /* TRANSFORM */
+    d = dl_vrect(dl, d, 0, 0, 30, 30, 0xFF30B060);
+    dl[d++] = 43;                               /* RESTORE */
+    d = dl_vrect(dl, d, 0, 0, 30, 30, 0xFFD04030);
+    CHECK(dl_send(240, dl, d, 12) == 0);
+    lv_refr_now(NULL);
+    CHECK(px_is(60, 45, 0xFF30B060));   /* rectA under translate */
+    CHECK(px_is(20, 25, 0xFFD04030));   /* rectB after restore */
+    CHECK(px_is(60, 15, 0xFF203040));   /* above rectA: bg */
+    CHECK(px_is(100, 45, 0xFF203040));  /* right of rectA: bg */
+
+    /* 2) nested scopes: outer +40,+20, inner +10,+10 -> rect at (60,40);
+     * after inner RESTORE back to outer; after outer RESTORE identity */
+    d = 0;
+    d = dl_rect_cmd(dl, d, 0, 0, 200, 120, 0, 0xFF203040);
+    dl[d++] = 42;
+    d = dl_affine(dl, d, 9, t40);
+    dl[d++] = 42;
+    float t10[6] = {1,0,0,1,10,10};
+    d = dl_affine(dl, d, 9, t10);
+    d = dl_vrect(dl, d, 0, 0, 20, 20, 0xFF30B060);   /* screen (60,40) */
+    dl[d++] = 43;                                    /* inner restore */
+    d = dl_vrect(dl, d, 100, 0, 20, 20, 0xFFD04030); /* outer: (150,30) */
+    dl[d++] = 43;                                    /* outer restore */
+    d = dl_vrect(dl, d, 100, 80, 20, 20, 0xFFC0A030);/* identity: (110,90) */
+    CHECK(dl_send(240, dl, d, 19) == 0);
+    lv_refr_now(NULL);
+    CHECK(px_is(70, 50, 0xFF30B060));
+    CHECK(px_is(160, 40, 0xFFD04030));
+    CHECK(px_is(120, 100, 0xFFC0A030));
+
+    /* 3) node-level PROP_TRANSFORM survives DISPLAY_LIST recompiles
+     * (the D0 bug: recompile used to free the transform with the list) */
+    uint8_t u[512];
+    float t5[6] = {1,0,0,1,5,7};
+    memset(u, 0, 32);
+    u[0]='L'; u[1]='J'; u[2]='B'; u[3]='1'; u[4]=1; u[6]=1;
+    u[16]=LVJB_OP_UPDATE; u[17]=240; u[21]=1;
+    u[23]=LVJB_PROP_TRANSFORM; u[25]=LVJB_VT_BLOB; u[26]=24;
+    memcpy(u+30, t5, 24);
+    CHECK(lvjb_apply_batch(u, 54) == 0);
+    /* fresh list WITHOUT in-DL transform: rect (0,0,30,30) must land
+     * at node(10,10)+prop(5,7) = screen (15,17)..(44,46) */
+    d = 0;
+    d = dl_rect_cmd(dl, d, 0, 0, 200, 120, 0, 0xFF203040);
+    d = dl_vrect(dl, d, 0, 0, 30, 30, 0xFF30B060);
+    CHECK(dl_send(240, dl, d, 5) == 0);
+    lv_refr_now(NULL);
+    CHECK(px_is(25, 25, 0xFF30B060));   /* inside shifted rect */
+    CHECK(px_is(12, 12, 0xFF203040));   /* pre-shift corner: bg */
+    /* SECOND recompile (different content): transform must STILL hold */
+    d = 0;
+    d = dl_rect_cmd(dl, d, 0, 0, 200, 120, 0, 0xFF203040);
+    d = dl_vrect(dl, d, 0, 0, 40, 30, 0xFF30B060);   /* wider */
+    CHECK(dl_send(240, dl, d, 5) == 0);
+    lv_refr_now(NULL);
+    CHECK(px_is(50, 25, 0xFF30B060));   /* x=10+5+35 still inside */
+    CHECK(px_is(12, 12, 0xFF203040));
+
+    /* 4) malformed stacks rejected: RESTORE underflow, SAVE overflow,
+     * unclosed SAVE — old list must stay attached (bad blob policy).
+     * Re-send test 2's list (with node transform now +5,+7):
+     * inner rect local(0,0,20,20) -> screen(10+5+50, 10+7+30)=(65,47) */
+    d = 0;
+    d = dl_rect_cmd(dl, d, 0, 0, 200, 120, 0, 0xFF203040);
+    dl[d++] = 42;
+    d = dl_affine(dl, d, 9, t40);
+    dl[d++] = 42;
+    d = dl_affine(dl, d, 9, t10);
+    d = dl_vrect(dl, d, 0, 0, 20, 20, 0xFF30B060);
+    dl[d++] = 43;
+    d = dl_vrect(dl, d, 100, 0, 20, 20, 0xFFD04030);
+    dl[d++] = 43;
+    d = dl_vrect(dl, d, 100, 80, 20, 20, 0xFFC0A030);
+    CHECK(dl_send(240, dl, d, 19) == 0);
+    lv_refr_now(NULL);
+    CHECK(px_is(70, 50, 0xFF30B060));
+    d = 0;
+    d = dl_rect_cmd(dl, d, 0, 0, 200, 120, 0, 0xFF203040);
+    dl[d++] = 43;                               /* RESTORE without SAVE */
+    CHECK(dl_send(240, dl, d, 3) == 0);         /* batch ok, prop rejected */
+    lv_refr_now(NULL);
+    CHECK(px_is(70, 50, 0xFF30B060));           /* previous list intact */
+    d = 0;
+    d = dl_rect_cmd(dl, d, 0, 0, 200, 120, 0, 0xFF203040);
+    dl[d++] = 42;                               /* unclosed SAVE */
+    CHECK(dl_send(240, dl, d, 3) == 0);
+    lv_refr_now(NULL);
+    CHECK(px_is(70, 50, 0xFF30B060));
+
+    uint8_t del[32] = {0};
+    del[0]='L'; del[1]='J'; del[2]='B'; del[3]='1'; del[4]=1; del[6]=1;
+    del[16]=LVJB_OP_DELETE; del[17]=240;
+    CHECK(lvjb_apply_batch(del, 21) == 0);
+    lvjb_core_deinit();
+    port->deinit();
+#endif
+}
+
+/* --- D0: display-list TEXT with the node's TTF binding (0x80 font flag) ------ */
+static void test_d0_dl_ttf(void)
+{
+#if LVJB_PORT_HEADLESS
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {320, 240, "d0ttf"};
+    CHECK(port->init(&cfg) == 0);
+
+    uint8_t u[1024], blob[512];
+    uint32_t n = name_blob(blob, 0, "ubuntu", LVJB_TEST_TTF_PATH);
+    CHECK(lvjb_apply_batch(u, font_cfg_update(u, LVJB_PROP_FONT_SRC, blob, n)) == 0);
+
+    /* VECTOR node 241 at (0,0), 300x100 */
+    uint8_t b[256] = {0};
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=2;
+    b[16]=LVJB_OP_CREATE; b[17]=241; b[25]=LVJB_WIDGET_VECTOR;
+    b[31]=LVJB_OP_UPDATE; b[32]=241; b[36]=2;
+    uint32_t o = 38;
+    b[o++]=LVJB_PROP_WIDTH; b[o++]=0; b[o++]=LVJB_VT_I32;
+    int32_t w300=300; memcpy(b+o,&w300,4); o+=4;
+    b[o++]=LVJB_PROP_HEIGHT; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=100; o+=3;
+    CHECK(lvjb_apply_batch(b, o) == 0);
+
+    /* FONT prop on the VECTOR node: creates the manager binding */
+    const char *chain[] = { "ubuntu" };
+    n = font_blob(blob, 28, 0, chain, 1);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 241, LVJB_PROP_FONT, blob, n)) == 0);
+    CHECK(lvjb_fonts_used() == 1);
+    CHECK(lvjb_fonts_bound(241) != NULL);
+
+    /* DL: dark bg + TEXT with 0x80 font flag (TTF binding) + montserrat
+     * TEXT for contrast. White 28px TTF glyphs must light up pixels. */
+    static uint8_t dl[512]; uint32_t d = 0;
+    d = dl_rect_cmd(dl, d, 0, 0, 300, 100, 0, 0xFF101418);
+    dl[d++]=19;                                  /* TEXT */
+    float f; uint32_t uv;
+    f=10; memcpy(dl+d,&f,4); d+=4;  f=10; memcpy(dl+d,&f,4); d+=4;
+    dl[d++]=0x80; dl[d++]=0;                     /* font=TTF binding, align L */
+    uv=0xFFFFFFFF; memcpy(dl+d,&uv,4); d+=4;
+    dl[d++]=8; dl[d++]=0; memcpy(dl+d,"TTF draw",8); d+=8;
+    CHECK(dl_send(241, dl, d, 2) == 0);
+    lv_obj_update_layout(lv_screen_active());
+    lv_refr_now(NULL);
+    /* scan the text band for lit pixels (glyph coverage, not exact shape) */
+    int lit = 0;
+    for (int y = 12; y < 45; y++)
+        for (int x = 10; x < 160; x++) {
+            uint32_t px = 0;
+            if (lvjb_port_headless_get_pixel(x, y, &px) == 0 &&
+                (px & 0xFFFFFF) > 0x808080u) lit++;
+        }
+    CHECK(lit > 40);   /* real 28px glyphs, not a blank band */
+
+    /* re-send the DL with different text: binding must NOT be recreated */
+    const lv_font_t *before = lvjb_fonts_bound(241);
+    d = 0;
+    d = dl_rect_cmd(dl, d, 0, 0, 300, 100, 0, 0xFF101418);
+    dl[d++]=19;
+    f=10; memcpy(dl+d,&f,4); d+=4;  f=10; memcpy(dl+d,&f,4); d+=4;
+    dl[d++]=0x80; dl[d++]=0;
+    uv=0xFFFFFFFF; memcpy(dl+d,&uv,4); d+=4;
+    dl[d++]=6; dl[d++]=0; memcpy(dl+d,"again!",6); d+=6;
+    CHECK(dl_send(241, dl, d, 2) == 0);
+    lv_refr_now(NULL);
+    CHECK(lvjb_fonts_bound(241) == before);      /* R2: no recreation */
+    CHECK(lvjb_fonts_used() == 1);
+
+    /* 0x80 without a binding: text skipped, no crash, bg intact */
+    uint8_t b2[64] = {0};
+    b2[0]='L'; b2[1]='J'; b2[2]='B'; b2[3]='1'; b2[4]=1; b2[6]=1;
+    b2[16]=LVJB_OP_CREATE; b2[17]=242; b2[25]=LVJB_WIDGET_VECTOR;
+    CHECK(lvjb_apply_batch(b2, 31) == 0);
+    d = 0;
+    d = dl_rect_cmd(dl, d, 0, 0, 100, 50, 0, 0xFF101418);
+    dl[d++]=19;
+    f=0; memcpy(dl+d,&f,4); d+=4;  f=0; memcpy(dl+d,&f,4); d+=4;
+    dl[d++]=0x80; dl[d++]=0;
+    uv=0xFFFFFFFF; memcpy(dl+d,&uv,4); d+=4;
+    dl[d++]=2; dl[d++]=0; memcpy(dl+d,"no",2); d+=2;
+    CHECK(dl_send(242, dl, d, 2) == 0);
+    lv_refr_now(NULL);                           /* must not crash */
+
+    /* delete releases the binding */
+    uint8_t del[32] = {0};
+    del[0]='L'; del[1]='J'; del[2]='B'; del[3]='1'; del[4]=1; del[6]=1;
+    del[16]=LVJB_OP_DELETE; del[17]=241;
+    CHECK(lvjb_apply_batch(del, 21) == 0);
+    CHECK(lvjb_fonts_used() == 0);
+    n = name_blob(blob, 1, "ubuntu", "");
+    CHECK(lvjb_apply_batch(u, font_cfg_update(u, LVJB_PROP_FONT_SRC, blob, n)) == 0);
+
+    lvjb_core_deinit();
+    port->deinit();
+#endif
+}
+
 int main(int argc, char **argv)
 {
     printf("RUN ring tests\n");
@@ -3502,6 +3840,15 @@ int main(int argc, char **argv)
 
     printf("RUN anim timeline wall-clock completion (A1' regression)\n");
     test_anim_timeline_wallclock();
+
+    printf("RUN SIZE_CHANGED suppression spike (D0)\n");
+    test_size_changed_spike();
+
+    printf("RUN transform scope stack + persistence (D0)\n");
+    test_d0_scope_transform();
+
+    printf("RUN display-list TTF text (D0)\n");
+    test_d0_dl_ttf();
 
     if (argc > 1) {
         fprintf(stderr, "W4 step 18-pre: entering wire block\n"); fflush(stderr);

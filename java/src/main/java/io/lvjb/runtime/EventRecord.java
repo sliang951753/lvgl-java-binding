@@ -19,6 +19,9 @@ public final class EventRecord {
     /** A1': animation lifecycle. eventCode uses the ANIM_* codes below
      *  (binding-synthetic, NOT LvEventCode); payload0 = PropId (0=timeline). */
     public static final int TYPE_ANIM = 6;
+    /** D0: layout size feedback (EventMask.SIZE_CHANGED).
+     *  payload0 = current width, payload1 = current height. */
+    public static final int TYPE_SIZE = 7;
 
     /** TYPE_ANIM codes: reached declared target / timeline end. */
     public static final int ANIM_READY = 1;

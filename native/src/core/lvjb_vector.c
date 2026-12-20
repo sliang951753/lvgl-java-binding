@@ -14,6 +14,7 @@
 #include "lvjb/lvjb_style.h"
 #include "lvjb/lvjb_canvas.h"
 #include "lvjb/lvjb_clip.h"
+#include "lvjb/lvjb_fonts.h"
 /* PUBLIC-API ONLY policy (user directive) with ONE sanctioned exception:
  * lv_layer_t::_clip_area scoping for zero-copy clips (D4, user-approved).
  * All access is isolated in lvjb_clip.h; see its header for the 9.6 audit.
@@ -49,21 +50,39 @@ typedef struct {
     /* D3: stroke dash pattern (STROKE_EXT). Heap-owned, freed with dl. */
     float *dash;
     uint8_t dash_count;
+    /* D0: resolved scope matrix for vector flushes AFTER this op.
+     * Only meaningful when dl->has_scope (SAVE/RESTORE present). */
+    lv_matrix_t scope;
 } dl_cmd;
 
 typedef struct {
     uint32_t hash;        /* content hash of raw bytes (FNV-1a) */
     dl_cmd *cmds;
     uint16_t cmd_count;
-    bool has_transform;
+    bool has_transform;   /* GLOBAL transform (legacy op-9 semantics) */
     lv_matrix_t transform;
+    /* D0: SAVE/RESTORE stack (ops 42/43). has_scope = the list uses the
+     * stack; replay then drives the matrix from per-op snapshots instead
+     * of the single global. Node-level PROP_TRANSFORM becomes the initial
+     * scope matrix (bottom of stack). */
+    bool has_scope;
+    /* D0: transform seeded from the node's PROP_TRANSFORM slot (vs an
+     * in-DL op-9 write, which in scope mode belongs to the scope stack). */
+    bool transform_from_node;
 } compiled_dl;
 
 #define DL_CACHE_CAP 32
 static compiled_dl *g_cache[DL_CACHE_CAP];   /* keyed by java node id slot */
 
-/* per-node attachment: node id -> compiled dl (linear, tiny) */
-typedef struct { uint32_t node_id; compiled_dl *dl; } node_dl;
+/* per-node attachment: node id -> compiled dl (linear, tiny).
+ * node_transform is the PROP_TRANSFORM truth, kept OUTSIDE the compiled
+ * list so DISPLAY_LIST recompiles can never drop it (D0 bug fix). */
+typedef struct {
+    uint32_t node_id;
+    compiled_dl *dl;
+    bool has_node_transform;
+    lv_matrix_t node_transform;
+} node_dl;
 static node_dl g_nodes[DL_CACHE_CAP];
 
 /* --- LE cursor ------------------------------------------------------------- */
@@ -186,6 +205,15 @@ static void grad_from_cmd(lv_grad_dsc_t *g, const dl_cmd *cmd,
     }
 }
 
+/* D3: affine a b c d e f (cmd->f[0..5]) -> lv_matrix (same mapping as
+ * the TRANSFORM op: row-major, e/f are translation). */
+static void matrix_from_affine(lv_matrix_t *m, const float *f)
+{
+    lv_matrix_identity(m);
+    m->m[0][0] = f[0]; m->m[0][1] = f[2]; m->m[0][2] = f[4];
+    m->m[1][0] = f[1]; m->m[1][1] = f[3]; m->m[1][2] = f[5];
+}
+
 static compiled_dl *compile(const uint8_t *bytes, uint32_t len)
 {
     cur c = { bytes, bytes + len, false };
@@ -202,6 +230,16 @@ static compiled_dl *compile(const uint8_t *bytes, uint32_t len)
 
     lv_vector_path_t *path = NULL;
     int clip_depth = 0;
+    /* D0: transform scope stack. TRANSFORM (op 9) semantics depend on
+     * mode: legacy (no SAVE anywhere) = global last-writer-wins matrix
+     * (wire-compatible); scope mode (SAVE present) = SETS the current
+     * scope matrix, restored by RESTORE. Per-op resolved snapshots are
+     * baked at compile so replay stays allocation-free. */
+    lv_matrix_t scope_stack[16];
+    int scope_depth = 0;
+    lv_matrix_t cur_scope;
+    lv_matrix_identity(&cur_scope);
+    lv_matrix_identity(&scope_stack[0]);
     for (uint16_t i = 0; i < n; i++) {
         dl_cmd *cmd = &dl->cmds[dl->cmd_count];
         cmd->op = c_u8(&c);
@@ -256,9 +294,27 @@ static compiled_dl *compile(const uint8_t *bytes, uint32_t len)
             case LVJB_DL_TRANSFORM:
                 for (int k = 0; k < 6; k++) cmd->f[k] = c_f32(&c);
                 /* affine a b c d e f -> lv_matrix (row-major 3x3) */
-                dl->transform.m[0][0] = cmd->f[0]; dl->transform.m[0][1] = cmd->f[2]; dl->transform.m[0][2] = cmd->f[4];
-                dl->transform.m[1][0] = cmd->f[1]; dl->transform.m[1][1] = cmd->f[3]; dl->transform.m[1][2] = cmd->f[5];
+                matrix_from_affine(&dl->transform, cmd->f);
                 dl->has_transform = true;
+                /* scope mode: op 9 CONCATENATES onto the current scope
+                 * (Canvas.concat / Compose withTransform nesting); legacy
+                 * mode keeps last-writer-wins global semantics (wire v1) */
+                if (dl->has_scope)
+                    lv_matrix_multiply(&cur_scope, &dl->transform);
+                else
+                    cur_scope = dl->transform;
+                break;
+            /* --- D0: transform state stack (ops 42/43) --- */
+            case LVJB_DL_SAVE:
+                if (scope_depth >= 15) { c.bad = true; break; }
+                /* has_scope is set as soon as SAVE is SEEN so earlier
+                 * TRANSFORM ops in the same list get concat semantics */
+                dl->has_scope = true;
+                scope_stack[++scope_depth] = cur_scope;
+                break;
+            case LVJB_DL_RESTORE:
+                if (scope_depth == 0) { c.bad = true; break; }
+                cur_scope = scope_stack[scope_depth--];
                 break;
             /* --- D1d: internal clip regions (ops 10/11) --- */
             case LVJB_DL_CLIP_BEGIN:
@@ -501,9 +557,17 @@ static compiled_dl *compile(const uint8_t *bytes, uint32_t len)
                 break;
         }
         if (c.bad) { compiled_free(dl); return NULL; }
+        /* D0: bake the resolved scope snapshot for this op (replay reads
+         * it on vector flushes; native ops ignore it — absolute v1).
+         * Snapshot AFTER the op: SAVE/RESTORE/TRANSFORM change the matrix
+         * for the ops that FOLLOW them, not for themselves. */
+        cmd->scope = cur_scope;
         dl->cmd_count++;
     }
     if (clip_depth != 0) { compiled_free(dl); return NULL; }  /* unclosed clip */
+    if (scope_depth != 0) { compiled_free(dl); return NULL; } /* unclosed SAVE */
+    /* legacy mode: op-9 last-writer-wins GLOBAL matrix (wire v1 compat).
+     * scope mode: the global is unused; per-op snapshots drive replay. */
     return dl;
 }
 
@@ -528,6 +592,15 @@ void lvjb_vector_set_display_list(uint32_t node_id, const uint8_t *bytes, uint32
     if (slot->dl && slot->dl->hash == hash) return;   /* unchanged: skip */
     compiled_dl *dl = compile(bytes, len);
     if (!dl) { fprintf(stderr, "lvjb: node %u: bad display list\n", node_id); return; }
+    /* D0 bug fix: PROP_TRANSFORM lives in the slot, NOT the compiled list
+     * (the old code freed it on every recompile). Seed the fresh list from
+     * the slot; legacy (no-scope) in-DL TRANSFORM still overrides — last
+     * writer wins. Scope-mode op 9 writes only the scope stack. */
+    if (slot->has_node_transform && !dl->has_transform) {
+        dl->transform = slot->node_transform;
+        dl->has_transform = true;
+        dl->transform_from_node = true;
+    }
     compiled_free(slot->dl);
     slot->dl = dl;
     lv_obj_t *obj = lvjb_registry_get(node_id);
@@ -539,17 +612,18 @@ void lvjb_vector_set_transform(uint32_t node_id, const uint8_t *bytes, uint32_t 
     if (len != 24) return;
     node_dl *slot = node_slot(node_id, true);
     if (!slot) return;
+    cur c = { bytes, bytes + len, false };
+    float f[6];
+    for (int k = 0; k < 6; k++) f[k] = c_f32(&c);
+    matrix_from_affine(&slot->node_transform, f);
+    slot->has_node_transform = true;
     if (!slot->dl) {
         /* transform without geometry: create empty compiled holder */
         slot->dl = calloc(1, sizeof(compiled_dl));
         if (!slot->dl) return;
         lv_matrix_identity(&slot->dl->transform);
     }
-    cur c = { bytes, bytes + len, false };
-    float f[6];
-    for (int k = 0; k < 6; k++) f[k] = c_f32(&c);
-    slot->dl->transform.m[0][0] = f[0]; slot->dl->transform.m[0][1] = f[2]; slot->dl->transform.m[0][2] = f[4];
-    slot->dl->transform.m[1][0] = f[1]; slot->dl->transform.m[1][1] = f[3]; slot->dl->transform.m[1][2] = f[5];
+    slot->dl->transform = slot->node_transform;
     slot->dl->has_transform = true;
     lv_obj_t *obj = lvjb_registry_get(node_id);
     if (obj) lv_obj_invalidate(obj);
@@ -562,6 +636,7 @@ void lvjb_vector_forget(uint32_t node_id)
     compiled_free(slot->dl);
     slot->dl = NULL;
     slot->node_id = 0;
+    slot->has_node_transform = false;
 }
 
 bool lvjb_vector_has(uint32_t node_id)
@@ -624,15 +699,6 @@ static uint16_t clip_match(const compiled_dl *dl, uint16_t begin, uint16_t n)
         }
     }
     return n;   /* unterminated: clip to end of list (compile validated balance) */
-}
-
-/* D3: affine a b c d e f (cmd->f[0..5]) -> lv_matrix (same mapping as
- * the TRANSFORM op: row-major, e/f are translation). */
-static void matrix_from_affine(lv_matrix_t *m, const float *f)
-{
-    lv_matrix_identity(m);
-    m->m[0][0] = f[0]; m->m[0][1] = f[2]; m->m[0][2] = f[4];
-    m->m[1][0] = f[1]; m->m[1][1] = f[3]; m->m[1][2] = f[5];
 }
 
 static void clip_region(const compiled_dl *dl, uint16_t begin, uint16_t after,
@@ -709,19 +775,30 @@ static void replay_cmds(const compiled_dl *dl, uint16_t start, uint16_t end,
     lv_matrix_t base;
     lv_matrix_identity(&base);
     lv_matrix_translate(&base, (float)ox, (float)oy);
-    if (dl->has_transform) {
-        lv_matrix_t combined = base;
-        /* combine: base * dl (translate then user affine) */
-        combined.m[0][2] += base.m[0][0] * dl->transform.m[0][2] + base.m[0][1] * dl->transform.m[1][2];
-        combined.m[1][2] += base.m[1][0] * dl->transform.m[0][2] + base.m[1][1] * dl->transform.m[1][2];
-        combined.m[0][0] = base.m[0][0] * dl->transform.m[0][0] + base.m[0][1] * dl->transform.m[1][0];
-        combined.m[0][1] = base.m[0][0] * dl->transform.m[0][1] + base.m[0][1] * dl->transform.m[1][1];
-        combined.m[1][0] = base.m[1][0] * dl->transform.m[0][0] + base.m[1][1] * dl->transform.m[1][0];
-        combined.m[1][1] = base.m[1][0] * dl->transform.m[0][1] + base.m[1][1] * dl->transform.m[1][1];
-        lv_draw_vector_dsc_set_transform(dsc, &combined);
+    /* D0 scope mode: ONE dsc per replay segment. The matrix is ctx state
+     * snapshotted by add_path (LVGL 9.6 _copy_draw_dsc deep-copies fill/
+     * stroke/matrix per subtask), so SAVE/RESTORE just retarget the live
+     * dsc — no flush/recreate needed. Flushing mid-replay is actively
+     * harmful: lv_draw_vector shallow-copies dsc->ctx POINTER into the
+     * task, and dsc_delete frees it — LVGL never frees the task copy's
+     * ctx, so an early flush+delete leaves the task dangling (UAF). */
+    lv_matrix_t node_pre;                    /* scope-mode node transform */
+    lv_matrix_identity(&node_pre);
+    /* PROP_TRANSFORM truth is seeded by set_display_list. In-DL op 9 in
+     * scope mode writes the SCOPE stack only — it must not double as
+     * the node transform here (would apply the translate twice). */
+    if (dl->has_scope && dl->transform_from_node) node_pre = dl->transform;
+    lv_matrix_t applied;                     /* matrix of the live dsc */
+    if (dl->has_scope) {
+        applied = base;
+        lv_matrix_multiply(&applied, &node_pre);
+    } else if (dl->has_transform) {
+        applied = base;
+        lv_matrix_multiply(&applied, &dl->transform);
     } else {
-        lv_draw_vector_dsc_set_transform(dsc, &base);
+        applied = base;
     }
+    lv_draw_vector_dsc_set_transform(dsc, &applied);
 
     lv_vector_path_t *path = NULL;
     bool have_fill = false, have_stroke = false;
@@ -734,6 +811,19 @@ static void replay_cmds(const compiled_dl *dl, uint16_t start, uint16_t end,
     lv_matrix_identity(&fill_trans);
     for (uint16_t i = start; i < end; i++) {
         const dl_cmd *cmd = &dl->cmds[i];
+        /* D0 scope mode: retarget the live dsc when the resolved matrix
+         * changes. add_path snapshots the matrix per subtask, so earlier
+         * paths keep their own transform (see note above the loop). */
+        if (dl->has_scope) {
+            lv_matrix_t u_ = node_pre;
+            lv_matrix_multiply(&u_, &cmd->scope);
+            lv_matrix_t c_ = base;
+            lv_matrix_multiply(&c_, &u_);
+            if (memcmp(&c_, &applied, sizeof c_) != 0) {
+                lv_draw_vector_dsc_set_transform(dsc, &c_);
+                applied = c_;
+            }
+        }
         switch (cmd->op) {
             case LVJB_DL_PATH_BEGIN:
                 path = cmd->path;
@@ -949,6 +1039,16 @@ static void replay_cmds(const compiled_dl *dl, uint16_t start, uint16_t end,
  * meaningful default is text/image/arc opa=COVER (style opa 0 would make
  * the helper early-return — we always overwrite opa afterwards anyway).
  */
+/* D0: TEXT/TEXT_EXT font byte. Low values = built-in montserrat size ids
+ * (wire v1 unchanged); 0x80 flag = the node's FONT-prop manager binding
+ * (TTF via FontRegistry — CJK/custom fonts in self-drawn lists). */
+static const lv_font_t *dl_font(uint8_t font_byte, lv_obj_t *obj)
+{
+    if (font_byte & 0x80)
+        return lvjb_fonts_bound(lvjb_registry_id_of(obj));
+    return lvjb_style_font(font_byte);
+}
+
 static void native_draw(const dl_cmd *cmd, lv_layer_t *layer, lv_obj_t *obj,
                         int32_t ox, int32_t oy)
 {
@@ -1033,7 +1133,7 @@ static void native_draw(const dl_cmd *cmd, lv_layer_t *layer, lv_obj_t *obj,
             break;
         }
         case LVJB_DL_TEXT: {
-            const lv_font_t *font = lvjb_style_font(cmd->b0);
+            const lv_font_t *font = dl_font(cmd->b0, obj);
             if (!font || !cmd->text || !cmd->text[0]) break;
             lv_draw_label_dsc_t dsc;
             lv_draw_label_dsc_init(&dsc);
@@ -1207,7 +1307,7 @@ static void native_draw(const dl_cmd *cmd, lv_layer_t *layer, lv_obj_t *obj,
             break;
         }
         case LVJB_DL_TEXT_EXT: {
-            const lv_font_t *font = lvjb_style_font(cmd->b0);
+            const lv_font_t *font = dl_font(cmd->b0, obj);
             if (!font || !cmd->text || !cmd->text[0]) break;
             lv_draw_label_dsc_t dsc;
             lv_draw_label_dsc_init(&dsc);

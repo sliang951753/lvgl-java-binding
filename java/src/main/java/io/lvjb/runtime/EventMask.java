@@ -29,6 +29,16 @@ public final class EventMask {
     // ANIM_CANCEL = retargeted / policy removed / node deleted.
     public static final int ANIM_READY    = 1 << 12; // Transition lifecycle
     public static final int ANIM_CANCEL   = 1 << 13;
+    // --- D0 (append-only): declarative foundations ---
+    /** Layout size feedback for self-drawn canvases (TYPE_SIZE records;
+     *  payload0 = current width, payload1 = current height). Java-set
+     *  sizes are suppressed as echoes inside the apply window; only
+     *  layout-computed sizes arrive. Coalescible (drop-newest). */
+    public static final int SIZE_CHANGED  = 1 << 14; // LvEventCode.SIZE_CHANGED
+    /** Continuous pointer stream while pressed (TYPE_INPUT, payload =
+     *  point). Coalescible (drop-newest): intermediate moves may be
+     *  dropped under ring pressure; PRESSED/RELEASED always land. */
+    public static final int PRESSING      = 1 << 15; // LvEventCode.PRESSING
 
     /** LVGL event code for a single-bit mask; -1 if not exactly one bit.
      *  A1' ANIM_* bits map to BINDING-synthetic TYPE_ANIM codes (1/2),
@@ -50,6 +60,8 @@ public final class EventMask {
             case CANCEL:        return LvEventCode.CANCEL;
             case ANIM_READY:    return EventRecord.ANIM_READY;
             case ANIM_CANCEL:   return EventRecord.ANIM_CANCEL;
+            case SIZE_CHANGED:  return LvEventCode.SIZE_CHANGED;
+            case PRESSING:      return LvEventCode.PRESSING;
             default:            return -1;
         }
     }

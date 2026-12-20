@@ -510,4 +510,90 @@ class DisplayListTest {
         assertNotEquals(a, b);
         assertNotEquals(a.contentHash(), b.contentHash());
     }
+
+    // ---- D0: scope stack + FONT_BOUND --------------------------------------
+
+    @Test
+    void scopeStackByteExact() {
+        DisplayList d = DisplayList.builder()
+                .save().translate(40, 20)
+                .beginPath(0).appendRect(0, 0, 30, 30, 0, 0).close()
+                .fill(Color.rgb(0x30, 0xB0, 0x60))
+                .restore()
+                .build();
+        ByteBuffer b = ByteBuffer.wrap(d.bytes()).order(ByteOrder.LITTLE_ENDIAN);
+        b.getShort();                          // version
+        assertEquals(7, b.getShort());         // save,transform,begin,append,close,fill,restore
+        assertEquals(42, b.get());             // SAVE
+        assertEquals(9, b.get());              // TRANSFORM (translate)
+        assertEquals(1f, b.getFloat()); assertEquals(0f, b.getFloat());
+        assertEquals(0f, b.getFloat()); assertEquals(1f, b.getFloat());
+        assertEquals(40f, b.getFloat()); assertEquals(20f, b.getFloat());
+        assertEquals(1, b.get()); assertEquals(0, b.get());   // PATH_BEGIN q0
+        assertEquals(31, b.get());             // APPEND_RECT
+        for (int i = 0; i < 6; i++) b.getFloat();
+        assertEquals(6, b.get());              // CLOSE
+        assertEquals(7, b.get()); assertEquals(0xFF30B060, b.getInt());
+        assertEquals(43, b.get());             // RESTORE
+        assertFalse(b.hasRemaining());
+    }
+
+    @Test
+    void scopeValidation() {
+        // restore without save
+        assertThrows(IllegalStateException.class, () -> DisplayList.builder().restore());
+        // unclosed save rejected at build
+        assertThrows(IllegalStateException.class, () -> DisplayList.builder().save().build());
+        // nesting cap 15
+        DisplayList.Builder b = DisplayList.builder();
+        for (int i = 0; i < 15; i++) b.save();
+        assertThrows(IllegalStateException.class, b::save);
+        for (int i = 0; i < 15; i++) b.restore();
+        assertNotNull(b.build());              // balanced again (0 cmds? no: 30 cmds)
+    }
+
+    @Test
+    void rotateScaleHelpers() {
+        DisplayList d = DisplayList.builder()
+                .save().rotate(90).scale(2, 3).restore().build();
+        ByteBuffer b = ByteBuffer.wrap(d.bytes()).order(ByteOrder.LITTLE_ENDIAN);
+        b.getShort(); assertEquals(4, b.getShort());
+        assertEquals(42, b.get());
+        assertEquals(9, b.get());
+        assertEquals(0f, b.getFloat(), 1e-6);  // cos90
+        assertEquals(1f, b.getFloat(), 1e-6);  // sin90
+        assertEquals(-1f, b.getFloat(), 1e-6);
+        assertEquals(0f, b.getFloat(), 1e-6);
+        assertEquals(0f, b.getFloat()); assertEquals(0f, b.getFloat());
+        assertEquals(9, b.get());              // scale
+        assertEquals(2f, b.getFloat()); assertEquals(0f, b.getFloat());
+        assertEquals(0f, b.getFloat()); assertEquals(3f, b.getFloat());
+        assertEquals(0f, b.getFloat()); assertEquals(0f, b.getFloat());
+        assertEquals(43, b.get());
+        assertFalse(b.hasRemaining());
+    }
+
+    @Test
+    void fontBoundTextEncoding() {
+        DisplayList d = DisplayList.builder()
+                .text(10, 10, DisplayList.FONT_BOUND, 0, Color.rgb(255, 255, 255), "你好")
+                .build();
+        ByteBuffer b = ByteBuffer.wrap(d.bytes()).order(ByteOrder.LITTLE_ENDIAN);
+        b.getShort(); assertEquals(1, b.getShort());
+        assertEquals(19, b.get());             // TEXT
+        assertEquals(10f, b.getFloat()); assertEquals(10f, b.getFloat());
+        assertEquals((byte) 0x80, b.get());    // FONT_BOUND flag
+        assertEquals(0, b.get());              // align
+        assertEquals(0xFFFFFFFF, b.getInt());
+        byte[] utf8 = "你好".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        assertEquals(utf8.length, b.getShort() & 0xFFFF);
+        byte[] got = new byte[utf8.length];
+        b.get(got);
+        assertArrayEquals(utf8, got);
+        assertFalse(b.hasRemaining());
+        // textExt accepts FONT_BOUND too
+        assertNotNull(DisplayList.builder()
+                .textExt(0, 0, 100, 40, DisplayList.FONT_BOUND, 0, Color.rgb(0, 0, 0),
+                         0, 0, 0, 0, "x").build());
+    }
 }
