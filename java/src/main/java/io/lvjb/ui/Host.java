@@ -506,6 +506,7 @@ public final class Host {
                 EventDispatcher.Listener proxy = ev -> {
                     Object cur = e.handlers.get(fbit);  // always CURRENT lambda
                     if (cur instanceof El.IntHandler) ((El.IntHandler) cur).onValue(ev.payload0);
+                    else if (cur instanceof El.PointHandler) ((El.PointHandler) cur).onPoint(ev.payload0, ev.payload1);
                     else if (cur instanceof El.Handler) ((El.Handler) cur).onEvent();
                 };
                 e.proxies.put(bit, proxy);

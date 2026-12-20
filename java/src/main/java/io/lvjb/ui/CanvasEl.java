@@ -79,6 +79,7 @@ public final class CanvasEl {
     public CanvasEl prop(int id, Object v) { return wrap(base.prop(id, v)); }
     public CanvasEl prop(int id, int v) { return wrap(base.prop(id, v)); }
     public CanvasEl on(int singleBitMask, El.Handler h) { return wrap(base.on(singleBitMask, h)); }
+    public CanvasEl onValue(int singleBitMask, El.PointHandler h) { return wrap(base.onValue(singleBitMask, h)); }
     public CanvasEl onPressed(El.Handler h) { return wrap(base.onPressed(h)); }
     public CanvasEl onReleased(El.Handler h) { return wrap(base.onReleased(h)); }
     public CanvasEl onClicked(El.Handler h) { return wrap(base.onClicked(h)); }

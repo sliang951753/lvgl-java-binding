@@ -28,6 +28,10 @@ public final class El {
     /** Functional handler for value-bearing events (VALUE_CHANGED). */
     @FunctionalInterface
     public interface IntHandler { void onValue(int value); }
+    /** Functional handler for two-payload events (PRESSING pointer x/y,
+     *  SIZE_CHANGED w/h — payload0/payload1 of the wire record). */
+    @FunctionalInterface
+    public interface PointHandler { void onPoint(int x, int y); }
 
     public final int type;                 // WidgetType.wire
     public final String key;               // null = positional
@@ -158,6 +162,14 @@ public final class El {
     public El onUnchecked(Handler h)      { return withHandler(1 << 9, h); }
     /** Generic single-bit subscription (SIZE_CHANGED, PRESSING, …). */
     public El on(int singleBitMask, Handler h) {
+        if (Integer.bitCount(singleBitMask) != 1)
+            throw new IllegalArgumentException("not a single-bit mask");
+        return withHandler(singleBitMask, h);
+    }
+
+    /** Value-bearing single-bit subscription: the proxy forwards
+     *  payload0/payload1 (PRESSING pointer coords, SIZE_CHANGED w/h, …). */
+    public El onValue(int singleBitMask, PointHandler h) {
         if (Integer.bitCount(singleBitMask) != 1)
             throw new IllegalArgumentException("not a single-bit mask");
         return withHandler(singleBitMask, h);

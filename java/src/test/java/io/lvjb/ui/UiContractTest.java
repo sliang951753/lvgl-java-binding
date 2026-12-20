@@ -355,6 +355,37 @@ class UiContractTest {
                 El.box().children(El.label().key("a"), El.label()));
     }
 
+    // --- onValue: two-payload subscription (PRESSING pointer, SIZE w/h) --------
+
+    @Test
+    void onValueForwardsBothPayloadsThroughStableProxy() {
+        StateStore store = new StateStore();
+        int[] got = new int[2];
+        int[] hits = new int[1];
+        Host host = new Host(store, new EventDispatcher(), () ->
+                El.box().onValue(EventMask.PRESSING, (x, y) -> {
+                    got[0] = x; got[1] = y; hits[0]++;
+                }));
+        host.frame();
+        int id = host.rootNode().id();
+        // handler lambda is re-created every render; the proxy must stay stable
+        host.frame(new EventRecord[]{ pointRecord(id, 11, 22) });
+        host.frame(new EventRecord[]{ pointRecord(id, 33, 44) });
+        assertEquals(2, hits[0]);
+        assertEquals(33, got[0]);
+        assertEquals(44, got[1]);
+        // multi-bit masks rejected
+        assertThrows(IllegalArgumentException.class, () ->
+                El.box().onValue(EventMask.PRESSING | EventMask.CLICKED, (x, y) -> {}));
+    }
+
+    private static EventRecord pointRecord(int nodeId, int x, int y) {
+        ByteBuffer b = ByteBuffer.allocateDirect(32).order(ByteOrder.LITTLE_ENDIAN);
+        b.putShort((short) EventRecord.TYPE_INPUT).putShort((short) LvEventCode.PRESSING)
+         .putInt(nodeId).putInt(1).putInt(x).putInt(y).putLong(1L);
+        return EventRecord.decode(b, 1)[0];
+    }
+
     // --- wire compatibility: Host output parses as a valid v1 batch ------------
 
     @Test
