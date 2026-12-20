@@ -60,6 +60,31 @@ enum {
     LVJB_DL_TEXT_EXT   = 27,
     LVJB_DL_LINE_EXT   = 28,
     LVJB_DL_FILL_GRAD  = 29,
+    /* D3: complete the vector family (append-only, wire v1).
+     * 30 ARC_TO        lv_vector_path_arc_to       (SVG-style elliptical arc)
+     * 31 APPEND_RECT   lv_vector_path_append_rectangle (closed subpath)
+     * 32 APPEND_CIRCLE lv_vector_path_append_circle    (closed subpath)
+     * 33 APPEND_ARC    lv_vector_path_append_arc       (pie optional)
+     * 34 FILL_RULE     set_fill_rule / set_fill_units (persistent fill state)
+     * 35 FILL_IMAGE    set_fill_image  (picture-filled path; A:/J:/C: src)
+     * 36 FILL_TRANS    set_fill_transform (gradient/pattern matrix)
+     * 37 STROKE_EXT    dash pattern + miter limit (persistent stroke state)
+     * 38 STROKE_GRAD   stroke linear/radial gradient (+spread/stops)
+     * 39 STROKE_TRANS  set_stroke_transform
+     * 40 BLEND_MODE    set_blend_mode (SW: 0/4/5/6/7; others fall back)
+     * 41 CLEAR_AREA    vector_dsc_clear_area (solid rect in current fill) */
+    LVJB_DL_ARC_TO       = 30,
+    LVJB_DL_APPEND_RECT  = 31,
+    LVJB_DL_APPEND_CIRCLE= 32,
+    LVJB_DL_APPEND_ARC   = 33,
+    LVJB_DL_FILL_RULE    = 34,
+    LVJB_DL_FILL_IMAGE   = 35,
+    LVJB_DL_FILL_TRANS   = 36,
+    LVJB_DL_STROKE_EXT   = 37,
+    LVJB_DL_STROKE_GRAD  = 38,
+    LVJB_DL_STROKE_TRANS = 39,
+    LVJB_DL_BLEND_MODE   = 40,
+    LVJB_DL_CLEAR_AREA   = 41,
 };
 
 /** Compile (or reuse by content hash) + attach to node; invalidates obj. */

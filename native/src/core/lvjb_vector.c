@@ -43,6 +43,9 @@ typedef struct {
      * Heap-owned, freed with the compiled list. */
     lv_grad_stop_t *stops;
     uint8_t stop_count;
+    /* D3: stroke dash pattern (STROKE_EXT). Heap-owned, freed with dl. */
+    float *dash;
+    uint8_t dash_count;
 } dl_cmd;
 
 typedef struct {
@@ -100,6 +103,7 @@ static void compiled_free(compiled_dl *dl)
         if (dl->cmds[i].path) lv_vector_path_delete(dl->cmds[i].path);
         free(dl->cmds[i].text);
         free(dl->cmds[i].stops);
+        free(dl->cmds[i].dash);
     }
     free(dl->cmds);
     free(dl);
@@ -396,6 +400,99 @@ static compiled_dl *compile(const uint8_t *bytes, uint32_t len)
                 cmd->stops = c_stops(&c, &cmd->stop_count);
                 if (cmd->b0 != 3 && cmd->b0 != 4) c.bad = true;
                 break;
+            /* --- D3: vector family completion (ops 30+) --- */
+            case LVJB_DL_ARC_TO:
+                /* rx ry rot f32 | large u8 | clockwise u8 | x y f32 */
+                if (!path) { c.bad = true; break; }
+                for (int k = 0; k < 3; k++) cmd->f[k] = c_f32(&c);
+                cmd->b0 = c_u8(&c); cmd->b1 = c_u8(&c);
+                cmd->f[3] = c_f32(&c); cmd->f[4] = c_f32(&c);
+                {
+                    lv_fpoint_t p = { cmd->f[3], cmd->f[4] };
+                    lv_vector_path_arc_to(path, cmd->f[0], cmd->f[1], cmd->f[2],
+                                          cmd->b0 != 0, cmd->b1 != 0, &p);
+                }
+                break;
+            case LVJB_DL_APPEND_RECT:
+                /* x y w h rx ry f32 (closed subpath appended) */
+                if (!path) { c.bad = true; break; }
+                for (int k = 0; k < 6; k++) cmd->f[k] = c_f32(&c);
+                lv_vector_path_append_rectangle(path, cmd->f[0], cmd->f[1],
+                                                cmd->f[2], cmd->f[3],
+                                                cmd->f[4], cmd->f[5]);
+                break;
+            case LVJB_DL_APPEND_CIRCLE:
+                /* cx cy rx ry f32 */
+                if (!path) { c.bad = true; break; }
+                for (int k = 0; k < 4; k++) cmd->f[k] = c_f32(&c);
+                {
+                    lv_fpoint_t ctr = { cmd->f[0], cmd->f[1] };
+                    lv_vector_path_append_circle(path, &ctr, cmd->f[2], cmd->f[3]);
+                }
+                break;
+            case LVJB_DL_APPEND_ARC:
+                /* cx cy radius start sweep f32 | pie u8 */
+                if (!path) { c.bad = true; break; }
+                for (int k = 0; k < 5; k++) cmd->f[k] = c_f32(&c);
+                cmd->b0 = c_u8(&c);
+                {
+                    lv_fpoint_t ctr = { cmd->f[0], cmd->f[1] };
+                    lv_vector_path_append_arc(path, &ctr, cmd->f[2],
+                                              cmd->f[3], cmd->f[4], cmd->b0 != 0);
+                }
+                break;
+            case LVJB_DL_FILL_RULE:
+                /* rule u8 (0 NONZERO,1 EVENODD) | units u8 (0 bbox,1 user) */
+                cmd->b0 = c_u8(&c); cmd->b1 = c_u8(&c);
+                if (cmd->b0 > 1 || cmd->b1 > 1) c.bad = true;
+                break;
+            case LVJB_DL_FILL_IMAGE:
+                /* opa u8 | units u8 (0 bbox,1 user) | src str: "A:"/"J:"/"C:" */
+                cmd->b0 = c_u8(&c);
+                cmd->b1 = c_u8(&c);
+                if (cmd->b1 > 1) c.bad = true;
+                cmd->text = c_str(&c);
+                if (!cmd->text || !cmd->text[0]) c.bad = true;
+                break;
+            case LVJB_DL_FILL_TRANS:
+            case LVJB_DL_STROKE_TRANS:
+                /* affine a b c d e f (paint-local matrix) */
+                for (int k = 0; k < 6; k++) cmd->f[k] = c_f32(&c);
+                break;
+            case LVJB_DL_STROKE_EXT:
+                /* miter_limit u16 | u8 n | n x f32 dash pattern (n<=16, 0=clear) */
+                cmd->i[0] = c_u16(&c);
+                {
+                    uint8_t n = c_u8(&c);
+                    if (n > 16) { c.bad = true; break; }
+                    if (n) {
+                        cmd->dash = calloc(n, sizeof(float));
+                        if (!cmd->dash) { c.bad = true; break; }
+                        for (uint8_t k = 0; k < n; k++) {
+                            cmd->dash[k] = c_f32(&c);
+                            if (cmd->dash[k] < 0) c.bad = true;
+                        }
+                        cmd->dash_count = n;
+                    }
+                }
+                break;
+            case LVJB_DL_STROKE_GRAD:
+                /* dir u8 (3 linear,4 radial) | spread u8 | p1x p1y p2x p2y f32
+                 * | stops(u8 n | n x (argb u32, frac u8)) */
+                cmd->b0 = c_u8(&c); cmd->b1 = c_u8(&c);
+                for (int k = 0; k < 4; k++) cmd->f[k] = c_f32(&c);
+                cmd->stops = c_stops(&c, &cmd->stop_count);
+                if (cmd->b0 != 3 && cmd->b0 != 4) c.bad = true;
+                break;
+            case LVJB_DL_BLEND_MODE:
+                /* mode u8 (lv_vector_blend_t 0..8) */
+                cmd->b0 = c_u8(&c);
+                if (cmd->b0 > 8) c.bad = true;
+                break;
+            case LVJB_DL_CLEAR_AREA:
+                /* x y w h f32 (solid rect in the CURRENT fill color/opa) */
+                for (int k = 0; k < 4; k++) cmd->f[k] = c_f32(&c);
+                break;
             default:
                 c.bad = true;
                 break;
@@ -514,6 +611,15 @@ static uint16_t clip_match(const compiled_dl *dl, uint16_t begin, uint16_t n)
     return n;   /* unterminated: clip to end of list (compile validated balance) */
 }
 
+/* D3: affine a b c d e f (cmd->f[0..5]) -> lv_matrix (same mapping as
+ * the TRANSFORM op: row-major, e/f are translation). */
+static void matrix_from_affine(lv_matrix_t *m, const float *f)
+{
+    lv_matrix_identity(m);
+    m->m[0][0] = f[0]; m->m[0][1] = f[2]; m->m[0][2] = f[4];
+    m->m[1][0] = f[1]; m->m[1][1] = f[3]; m->m[1][2] = f[5];
+}
+
 static void clip_region(const compiled_dl *dl, uint16_t begin, uint16_t after,
                         lv_obj_t *obj, lv_layer_t *layer,
                         int32_t ox, int32_t oy, int depth)
@@ -577,6 +683,13 @@ static void replay_cmds(const compiled_dl *dl, uint16_t start, uint16_t end,
 
     lv_vector_path_t *path = NULL;
     bool have_fill = false, have_stroke = false;
+    /* D3: pending paint matrices (FILL_TRANS/STROKE_TRANS). LVGL snapshots
+     * dsc state per add_path, and FILL_IMAGE re-seeds the fill matrix, so
+     * we track the user's paint transform here and fold it into every
+     * flush that needs it. */
+    bool have_fill_trans = false;
+    lv_matrix_t fill_trans;
+    lv_matrix_identity(&fill_trans);
     for (uint16_t i = start; i < end; i++) {
         const dl_cmd *cmd = &dl->cmds[i];
         switch (cmd->op) {
@@ -607,15 +720,16 @@ static void replay_cmds(const compiled_dl *dl, uint16_t start, uint16_t end,
                 }
                 break;
             case LVJB_DL_CLOSE:
-                /* flush if styles were set BEFORE close (raw streams);
-                 * keep the path pointer: the Java builder emits
-                 * close-then-fill/stroke, flushed by those ops above */
+                /* flush any pending styles BEFORE the close op (raw streams);
+                 * the Java builder emits stroke/fill-then-close and those ops
+                 * already flushed. Keep the path pointer (FILL after CLOSE
+                 * re-adds with fill style). */
                 if (path && (have_fill || have_stroke)) {
                     if (!have_fill) lv_draw_vector_dsc_set_fill_opa(dsc, LV_OPA_TRANSP);
                     if (!have_stroke) lv_draw_vector_dsc_set_stroke_opa(dsc, LV_OPA_TRANSP);
                     lv_draw_vector_dsc_add_path(dsc, path);
-                    have_fill = have_stroke = false;
                 }
+                have_fill = have_stroke = false;
                 break;
             case LVJB_DL_RECT:
             case LVJB_DL_ARC:
@@ -657,6 +771,106 @@ static void replay_cmds(const compiled_dl *dl, uint16_t start, uint16_t end,
                     lv_draw_vector_dsc_add_path(dsc, path);
                 }
                 break;
+            /* --- D3: vector family completion (ops 30+) --- */
+            case LVJB_DL_FILL_RULE:
+                /* persistent dsc state: affects every later add_path */
+                lv_draw_vector_dsc_set_fill_rule(dsc, (lv_vector_fill_t)cmd->b0);
+                lv_draw_vector_dsc_set_fill_units(dsc, (lv_vector_fill_units_t)cmd->b1);
+                break;
+            case LVJB_DL_FILL_IMAGE:
+                /* picture fill for the CURRENT open path. SW opens the
+                 * decoder per replay; src: fs ("A:"/"J:") or exported
+                 * canvas ("C:", D2). b1 selects fill units: 0 = bbox
+                 * (picture origin at the path's top-left; SW adds the
+                 * bounds translate itself), 1 = user space.
+                 * 9.6 SW quirk: the bounds translate is applied in SCREEN
+                 * space but the user matrix in PICTURE space, so the bbox
+                 * origin offset must be pre-divided by the matrix linear
+                 * part or it lands scale-times too far away. */
+                if (path && cmd->text) {
+                    lv_draw_vector_dsc_set_fill_units(dsc, cmd->b1
+                        ? LV_VECTOR_FILL_UNITS_USER_SPACE_ON_USE
+                        : LV_VECTOR_FILL_UNITS_OBJECT_BOUNDING_BOX);
+                    lv_matrix_t im;
+                    lv_matrix_identity(&im);
+                    if (have_fill_trans) lv_matrix_multiply(&im, &fill_trans);
+                    if (!cmd->b1) {
+                        float sx = im.m[0][0], sy = im.m[1][1];
+                        if (sx == 0) sx = 1;
+                        if (sy == 0) sy = 1;
+                        im.m[0][2] -= (float)ox / sx;
+                        im.m[1][2] -= (float)oy / sy;
+                    }
+                    lv_draw_vector_dsc_set_fill_transform(dsc, &im);
+                    lv_draw_image_dsc_t img;
+                    lv_draw_image_dsc_init(&img);
+                    const void *cdsc = lvjb_canvas_image(cmd->text, (uint32_t)strlen(cmd->text));
+                    img.src = cdsc ? cdsc : cmd->text;
+                    img.opa = cmd->b0 ? cmd->b0 : LV_OPA_COVER;
+                    lv_draw_vector_dsc_set_fill_image(dsc, &img);
+                    lv_draw_vector_dsc_set_fill_opa(dsc, LV_OPA_COVER);
+                    have_fill = true;
+                    lv_draw_vector_dsc_add_path(dsc, path);
+                }
+                break;
+            case LVJB_DL_FILL_TRANS: {
+                matrix_from_affine(&fill_trans, cmd->f);
+                have_fill_trans = true;
+                lv_draw_vector_dsc_set_fill_transform(dsc, &fill_trans);
+                break;
+            }
+            case LVJB_DL_STROKE_EXT:
+                /* persistent stroke state: dash + miter for later strokes.
+                 * n=0 clears the dash (public NULL pattern). */
+                lv_draw_vector_dsc_set_stroke_dash(dsc, cmd->dash, cmd->dash_count);
+                if (cmd->i[0] > 0)
+                    lv_draw_vector_dsc_set_stroke_miter_limit(dsc, (uint16_t)cmd->i[0]);
+                break;
+            case LVJB_DL_STROKE_GRAD:
+                /* gradient stroke for the CURRENT open path (mirror of
+                 * FILL_GRAD). Width/cap/join come from the last STROKE or
+                 * the dsc defaults (1px butt miter). */
+                if (path && cmd->stops) {
+                    if (cmd->b0 == 3)
+                        lv_draw_vector_dsc_set_stroke_linear_gradient(dsc,
+                            cmd->f[0], cmd->f[1], cmd->f[2], cmd->f[3]);
+                    else {
+                        float dx = cmd->f[2] - cmd->f[0], dy = cmd->f[3] - cmd->f[1];
+                        float r = sqrtf(dx * dx + dy * dy);
+                        lv_draw_vector_dsc_set_stroke_radial_gradient(dsc,
+                            cmd->f[0], cmd->f[1], r > 0 ? r : 1);
+                    }
+                    lv_draw_vector_dsc_set_stroke_gradient_spread(dsc,
+                        (lv_vector_gradient_spread_t)cmd->b1);
+                    lv_draw_vector_dsc_set_stroke_gradient_color_stops(dsc,
+                        cmd->stops, cmd->stop_count);
+                    lv_draw_vector_dsc_set_stroke_opa(dsc, LV_OPA_COVER);
+                    have_stroke = true;
+                    if (!have_fill) lv_draw_vector_dsc_set_fill_opa(dsc, LV_OPA_TRANSP);
+                    lv_draw_vector_dsc_add_path(dsc, path);
+                }
+                break;
+            case LVJB_DL_STROKE_TRANS: {
+                lv_matrix_t m;
+                matrix_from_affine(&m, cmd->f);
+                lv_draw_vector_dsc_set_stroke_transform(dsc, &m);
+                break;
+            }
+            case LVJB_DL_BLEND_MODE:
+                /* persistent: applies to paths added after this op.
+                 * SW/ThorVG implements 0 SRC_OVER, 4 SCREEN, 5 MULTIPLY,
+                 * 6 NONE, 7 ADDITIVE; others fall back to NORMAL. */
+                lv_draw_vector_dsc_set_blend_mode(dsc, (lv_vector_blend_t)cmd->b0);
+                break;
+            case LVJB_DL_CLEAR_AREA: {
+                /* solid rect in the CURRENT fill color/opa (vector-family
+                 * task; distinct from native MASK_RECT which clears alpha) */
+                lv_area_t a = { ox + (int32_t)cmd->f[0], oy + (int32_t)cmd->f[1],
+                                ox + (int32_t)(cmd->f[0] + cmd->f[2]) - 1,
+                                oy + (int32_t)(cmd->f[1] + cmd->f[3]) - 1 };
+                lv_draw_vector_dsc_clear_area(dsc, &a);
+                break;
+            }
             case LVJB_DL_CLIP_BEGIN: {
                 /* submit pending vector work first (ordering), then render
                  * the region into its own sub-layer */

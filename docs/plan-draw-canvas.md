@@ -204,6 +204,56 @@ export "C:thumb", IMAGE at 120% zoom (visible-box math: LVGL zooms around
 the src CENTER, obj pos = desired visible top-left + (scaled-src)/2),
 re-render 35%->80% + re-export, CANVAS_CLEAR card.
 
+## D3: vector family completion (ops 30..41) — DONE
+
+Status: implemented + verified (ctest 2/2 with test_vector_ext 11 groups,
+Java 125/125, VectorExtExample headless + X11 screenshot-checked at 1.9x).
+
+```
+Ops (append from 30; wire v1 unchanged; all LE):
+  ARC_TO        = 30  f32 rx ry rotDeg | u8 large | u8 cw | f32 x y
+                      lv_vector_path_arc_to (SVG elliptical arc; needs open path)
+  APPEND_RECT   = 31  6 x f32 x y w h rx ry   (closed subpath)
+  APPEND_CIRCLE = 32  4 x f32 cx cy rx ry     (closed subpath)
+  APPEND_ARC    = 33  5 x f32 cx cy r start sweep | u8 pie
+  FILL_RULE     = 34  u8 rule (0 NONZERO,1 EVENODD) | u8 units (0 bbox,1 user)
+                      persistent dsc state for later add_path
+  FILL_IMAGE    = 35  u8 opa | u8 units | str src ("A:"/"J:"/"C:")
+                      picture fill, flushes CURRENT path (emit before close)
+  FILL_TRANS    = 36  6 x f32 affine — paint matrix for later fills
+  STROKE_EXT    = 37  u16 miter | u8 n | n x f32 dash (n<=16, 0 clears)
+  STROKE_GRAD   = 38  mirror of 29: u8 dir(3|4) | u8 spread | 4 f32 | stops
+                      gradient stroke, flushes CURRENT path
+  STROKE_TRANS  = 39  6 x f32 affine — transforms the stroke PAINT
+                      (gradient ramp), NOT the path geometry
+  BLEND_MODE    = 40  u8 mode (lv_vector_blend_t 0..8; SW implements
+                      0/4/5/6/7, others fall back to NORMAL)
+  CLEAR_AREA    = 41  4 x f32 x y w h — solid rect in CURRENT fill color
+```
+
+Builder discipline: path ops (30..33) need an open path; paint flushes
+(35/38) emit BEFORE close() like fill()/stroke(); persistent state ops
+(34/36/37/39/40) affect later paths. C CLOSE keeps the path pointer so
+close-then-fill also works (raw streams).
+
+9.6 SW quirks found + handled (lessons 42-44):
+- FILL_TRANS is snapshotted per add_path; C folds the pending matrix into
+  the FILL_IMAGE seed BEFORE the flush (have_fill_trans tracking).
+- bbox units: SW adds the bounds translate in SCREEN space but applies
+  the user matrix in PICTURE space — the origin compensation must be
+  pre-divided by the matrix scale (ox/sx, oy/sy) or the picture lands
+  scale-times too far away.
+- stroke dash [10,10] renders SOLID (even-count internal duplication);
+  odd-count patterns like [10,6] dash visibly. STROKE_TRANS moves the
+  gradient ramp, not the stroke geometry.
+
+Java: 12 Builder methods + CMD_ constants 30..41 + 6 DisplayListTest
+tests (encoding, validation, hash). C: test_vector_ext 11 groups
+(arc/append/evenodd/pie/dash/stroke-grad/picture-fill bbox+user/blend
+additive/clear/fill-trans shift/C: canvas fill/malformed rejection).
+Example: `VectorExtExample` — 4 rows in op order, light plates behind
+picture fills (dark logo on dark card is invisible otherwise).
+
 ## Out of scope (explicitly deferred)
 
 - Zero-copy fast path for radius=0 solid RECT/LINE clips (geometric

@@ -24,6 +24,13 @@ import io.lvjb.generated.LvVectorPathOp;
  *   FILL:       u8=7 | u32 argb
  *   STROKE:     u8=8 | f32 width | u32 argb | u8 cap | u8 join
  *   TRANSFORM:  u8=9 | 6 x f32 (affine a b c d e f)
+ *   ... D1d clips 10/11, D1 native 16-20, D1e 21-29 (see Builder sections)
+ *   D3 (ops 30..41): ARC_TO 30 (3f32|u8 large|u8 cw|2f32),
+ *   APPEND_RECT 31 (6f32), APPEND_CIRCLE 32 (4f32),
+ *   APPEND_ARC 33 (5f32|u8 pie), FILL_RULE 34 (u8 rule|u8 units),
+ *   FILL_IMAGE 35 (u8 opa|u8 units|str src), FILL_TRANS 36 (6f32),
+ *   STROKE_EXT 37 (u16 miter|u8 n|n f32 dash), STROKE_GRAD 38 (mirror 29),
+ *   STROKE_TRANS 39 (6f32), BLEND_MODE 40 (u8), CLEAR_AREA 41 (4f32)
  */
 public final class DisplayList {
     public static final int CMD_PATH_BEGIN = 1;
@@ -402,6 +409,169 @@ public final class DisplayList {
             out.write(dir); out.write(spread);
             f32(p1x); f32(p1y); f32(p2x); f32(p2y);
             stops(stops);
+            return this;
+        }
+
+        // ---- D3: vector family completion (ops 30..41) ---------------------
+        // Path ops (30..33) require an open path. Paint flushes (35
+        // fillImage, 38 strokeGrad) flush the CURRENT open path — emit them
+        // BEFORE close(), like fill()/stroke(); the C replay keeps the path
+        // pointer across CLOSE so both orders work, but this is the canonical
+        // builder order. Persistent state ops (34 fillRule, 36 fillTrans,
+        // 37 strokeExt, 39 strokeTrans, 40 blendMode) affect later paths.
+
+        public static final int CMD_ARC_TO = 30, CMD_APPEND_RECT = 31,
+                CMD_APPEND_CIRCLE = 32, CMD_APPEND_ARC = 33, CMD_FILL_RULE = 34,
+                CMD_FILL_IMAGE = 35, CMD_FILL_TRANS = 36, CMD_STROKE_EXT = 37,
+                CMD_STROKE_GRAD = 38, CMD_STROKE_TRANS = 39, CMD_BLEND_MODE = 40,
+                CMD_CLEAR_AREA = 41;
+
+        private void u16(int v) {
+            tmp.clear(); tmp.putShort((short) v);
+            out.write(tmp.array(), 0, 2);
+        }
+
+        /** SVG-style elliptical arc to (x,y): radii rx/ry, x-axis rotation
+         * degrees, large-arc and clockwise (sweep) flags. */
+        public Builder arcTo(float rx, float ry, float rotDeg,
+                             boolean largeArc, boolean clockwise, float x, float y) {
+            needPath();
+            if (rx < 0 || ry < 0) throw new IllegalArgumentException("radii >= 0");
+            cmd(CMD_ARC_TO);
+            f32(rx); f32(ry); f32(rotDeg);
+            out.write(largeArc ? 1 : 0); out.write(clockwise ? 1 : 0);
+            f32(x); f32(y);
+            return this;
+        }
+
+        /** Append a closed rounded-rect subpath (rx/ry corner radii, 0 sharp).
+         * Combine with appendCircle + fillRule(EVENODD) for holes/rings. */
+        public Builder appendRect(float x, float y, float w, float h, float rx, float ry) {
+            needPath();
+            if (w <= 0 || h <= 0) throw new IllegalArgumentException("w/h > 0");
+            if (rx < 0 || ry < 0) throw new IllegalArgumentException("radii >= 0");
+            cmd(CMD_APPEND_RECT);
+            f32(x); f32(y); f32(w); f32(h); f32(rx); f32(ry);
+            return this;
+        }
+
+        /** Append a closed ellipse subpath (rx == ry = circle). */
+        public Builder appendCircle(float cx, float cy, float rx, float ry) {
+            needPath();
+            if (rx <= 0 || ry <= 0) throw new IllegalArgumentException("radii > 0");
+            cmd(CMD_APPEND_CIRCLE);
+            f32(cx); f32(cy); f32(rx); f32(ry);
+            return this;
+        }
+
+        /** Append an arc subpath: center, radius, start angle + sweep degrees.
+         * pie=true connects the arc ends to the center (filled pie slice). */
+        public Builder appendArc(float cx, float cy, float radius,
+                                 float startDeg, float sweepDeg, boolean pie) {
+            needPath();
+            if (radius <= 0) throw new IllegalArgumentException("radius > 0");
+            cmd(CMD_APPEND_ARC);
+            f32(cx); f32(cy); f32(radius); f32(startDeg); f32(sweepDeg);
+            out.write(pie ? 1 : 0);
+            return this;
+        }
+
+        /** Persistent fill state: rule LvVectorFill.NONZERO|EVENODD;
+         * units 0 = object bbox, 1 = user space. Affects later add_path. */
+        public Builder fillRule(int rule, int units) {
+            if (rule < 0 || rule > 1) throw new IllegalArgumentException("rule 0|1");
+            if (units < 0 || units > 1) throw new IllegalArgumentException("units 0|1");
+            cmd(CMD_FILL_RULE);
+            out.write(rule); out.write(units);
+            return this;
+        }
+
+        /** Picture fill for the CURRENT path (op 35). src: "A:" file,
+         * "J:" jar asset or "C:" exported canvas (D2). Emit before close().
+         * units: 0 bbox (picture origin at path top-left), 1 user space.
+         * opa 0..255 (0 = cover). */
+        public Builder fillImage(int opa, int units, String src) {
+            needPath();
+            if (opa < 0 || opa > 255) throw new IllegalArgumentException("opa 0..255");
+            if (units < 0 || units > 1) throw new IllegalArgumentException("units 0|1");
+            if (src == null || src.isEmpty()) throw new IllegalArgumentException("src");
+            cmd(CMD_FILL_IMAGE);
+            out.write(opa); out.write(units);
+            str(src);
+            return this;
+        }
+
+        /** Paint-local affine for later fills (pattern/gradient transform).
+         * NOTE: LVGL snapshots dsc state per add_path — a fillTrans AFTER
+         * fillImage does not retro-shift it; C folds the pending matrix in. */
+        public Builder fillTrans(float a, float b, float c, float d, float e, float f) {
+            cmd(CMD_FILL_TRANS);
+            f32(a); f32(b); f32(c); f32(d); f32(e); f32(f);
+            return this;
+        }
+
+        /** Persistent stroke state: miter limit (0 = keep default) + dash
+         * pattern (null/empty clears). Up to 16 floats. NOTE: LVGL 9.6 SW
+         * may render even-count patterns solid (internal duplication quirk);
+         * use odd-count patterns like [10,6,2,6] for visible dashes. */
+        public Builder strokeExt(int miterLimit, float... dash) {
+            if (miterLimit < 0 || miterLimit > 0xFFFF)
+                throw new IllegalArgumentException("miter 0..65535");
+            if (dash != null && dash.length > 16)
+                throw new IllegalArgumentException("dash <= 16");
+            cmd(CMD_STROKE_EXT);
+            u16(miterLimit);
+            if (dash == null) { out.write(0); return this; }
+            out.write(dash.length);
+            for (float v : dash) {
+                if (v <= 0) throw new IllegalArgumentException("dash > 0");
+                f32(v);
+            }
+            return this;
+        }
+
+        /** Gradient stroke for the CURRENT path (mirror of fillGrad).
+         * Width/cap/join come from the last stroke() (or dsc defaults).
+         * dir: 3 LINEAR (p1->p2), 4 RADIAL (p1 center, p2 end circle).
+         * spread: LvVectorGradientSpread. Emit before close(). */
+        public Builder strokeGrad(int dir, int spread,
+                                  float p1x, float p1y, float p2x, float p2y,
+                                  Stop[] stops) {
+            needPath();
+            if (dir != 3 && dir != 4) throw new IllegalArgumentException("dir 3|4");
+            if (spread < 0 || spread > 2) throw new IllegalArgumentException("spread");
+            cmd(CMD_STROKE_GRAD);
+            out.write(dir); out.write(spread);
+            f32(p1x); f32(p1y); f32(p2x); f32(p2y);
+            stops(stops);
+            return this;
+        }
+
+        /** Paint-local affine for later strokes. NOTE: this transforms the
+         * stroke PAINT (gradient ramp / pattern), NOT the path geometry —
+         * the stroke stays on the path; its colors sample the shifted ramp.
+         * Solid-color strokes are unaffected. */
+        public Builder strokeTrans(float a, float b, float c, float d, float e, float f) {
+            cmd(CMD_STROKE_TRANS);
+            f32(a); f32(b); f32(c); f32(d); f32(e); f32(f);
+            return this;
+        }
+
+        /** Persistent blend mode (LvVectorBlend 0..8). SW/ThorVG implements
+         * SRC_OVER/SCREEN/MULTIPLY/NONE/ADDITIVE; others fall back to normal. */
+        public Builder blendMode(int mode) {
+            if (mode < 0 || mode > 8) throw new IllegalArgumentException("mode 0..8");
+            cmd(CMD_BLEND_MODE);
+            out.write(mode);
+            return this;
+        }
+
+        /** Solid rect in the CURRENT fill color/opa (vector task; distinct
+         * from maskRect which clears alpha). Emit a fill() first to set color. */
+        public Builder clearArea(float x, float y, float w, float h) {
+            if (w <= 0 || h <= 0) throw new IllegalArgumentException("w/h > 0");
+            cmd(CMD_CLEAR_AREA);
+            f32(x); f32(y); f32(w); f32(h);
             return this;
         }
 

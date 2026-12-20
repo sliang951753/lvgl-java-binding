@@ -331,4 +331,183 @@ class DisplayListTest {
         // Stop frac range
         assertThrows(IllegalArgumentException.class, () -> new DisplayList.Stop(c, 256));
     }
+
+    // ---- D3: vector family completion (ops 30..41) ------------------------
+
+    @Test
+    void arcToAndAppendEncoding() {
+        byte[] raw = DisplayList.builder()
+                .beginPath(0)
+                .moveTo(20, 60)
+                .arcTo(40, 40, 0, false, true, 100, 60)
+                .appendRect(20, 100, 80, 80, 0, 0)
+                .appendCircle(60, 140, 20, 20)
+                .appendArc(200, 60, 40, 0, 90, true)
+                .close()
+                .fill(Color.rgb(0x30, 0x80, 0xD0))
+                .build().bytes();
+        ByteBuffer b = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
+        assertEquals(1, b.getShort()); assertEquals(8, b.getShort());
+        assertEquals(1, b.get()); assertEquals(0, b.get());          // PATH_BEGIN
+        assertEquals(2, b.get()); assertEquals(20f, b.getFloat()); assertEquals(60f, b.getFloat());
+        assertEquals(30, b.get());                                    // ARC_TO
+        assertEquals(40f, b.getFloat()); assertEquals(40f, b.getFloat()); assertEquals(0f, b.getFloat());
+        assertEquals(0, b.get()); assertEquals(1, b.get());           // large=0 cw=1
+        assertEquals(100f, b.getFloat()); assertEquals(60f, b.getFloat());
+        assertEquals(31, b.get());                                    // APPEND_RECT
+        assertEquals(20f, b.getFloat()); assertEquals(100f, b.getFloat());
+        assertEquals(80f, b.getFloat()); assertEquals(80f, b.getFloat());
+        assertEquals(0f, b.getFloat()); assertEquals(0f, b.getFloat());
+        assertEquals(32, b.get());                                    // APPEND_CIRCLE
+        assertEquals(60f, b.getFloat()); assertEquals(140f, b.getFloat());
+        assertEquals(20f, b.getFloat()); assertEquals(20f, b.getFloat());
+        assertEquals(33, b.get());                                    // APPEND_ARC
+        assertEquals(200f, b.getFloat()); assertEquals(60f, b.getFloat()); assertEquals(40f, b.getFloat());
+        assertEquals(0f, b.getFloat()); assertEquals(90f, b.getFloat());
+        assertEquals(1, b.get());                                     // pie
+        assertEquals(6, b.get());                                     // CLOSE
+        assertEquals(7, b.get()); assertEquals(0xFF3080D0, b.getInt());
+        assertFalse(b.hasRemaining());
+    }
+
+    @Test
+    void fillRuleAndImageEncoding() {
+        byte[] raw = DisplayList.builder()
+                .beginPath(0)
+                .appendRect(0, 0, 60, 60, 0, 0)
+                .fillRule(1, 1)                       // EVENODD, user units
+                .fillImage(200, 0, "J:vx")            // flush BEFORE close
+                .close()
+                .build().bytes();
+        ByteBuffer b = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
+        b.getShort(); assertEquals(5, b.getShort());
+        assertEquals(1, b.get()); b.get();
+        assertEquals(31, b.get()); b.position(b.position() + 24);
+        assertEquals(34, b.get()); assertEquals(1, b.get()); assertEquals(1, b.get());
+        assertEquals(35, b.get()); assertEquals(200, b.get() & 0xFF); assertEquals(0, b.get());
+        assertEquals(4, b.getShort());
+        byte[] s = new byte[4]; b.get(s);
+        assertEquals("J:vx", new String(s, java.nio.charset.StandardCharsets.UTF_8));
+        assertEquals(6, b.get());
+        assertFalse(b.hasRemaining());
+    }
+
+    @Test
+    void strokeExtGradTransEncoding() {
+        DisplayList.Stop[] stops = {
+                new DisplayList.Stop(Color.rgb(255, 0, 0), 0),
+                new DisplayList.Stop(Color.rgb(0, 0, 255), 255),
+        };
+        byte[] raw = DisplayList.builder()
+                .beginPath(0)
+                .moveTo(20, 20).lineTo(300, 20)
+                .strokeExt(4, 10f, 6f, 2f, 6f)        // miter 4 + 4-float dash
+                .stroke(6f, Color.rgb(255, 255, 255), 0, 0)
+                .strokeGrad(3, 0, 20, 20, 300, 20, stops)
+                .close()
+                .strokeTrans(1, 0, 0, 1, 5, 0)
+                .build().bytes();
+        ByteBuffer b = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
+        b.getShort(); assertEquals(8, b.getShort());
+        b.position(b.position() + 2 + 9 + 9);          // begin,move,line
+        assertEquals(37, b.get());                     // STROKE_EXT
+        assertEquals(4, b.getShort() & 0xFFFF);        // miter u16
+        assertEquals(4, b.get());                      // dash count
+        assertEquals(10f, b.getFloat()); assertEquals(6f, b.getFloat());
+        assertEquals(2f, b.getFloat()); assertEquals(6f, b.getFloat());
+        assertEquals(8, b.get()); b.position(b.position() + 4 + 4 + 2);  // STROKE
+        assertEquals(38, b.get());                     // STROKE_GRAD
+        assertEquals(3, b.get()); assertEquals(0, b.get());
+        assertEquals(20f, b.getFloat()); assertEquals(20f, b.getFloat());
+        assertEquals(300f, b.getFloat()); assertEquals(20f, b.getFloat());
+        assertEquals(2, b.get());
+        assertEquals(0xFFFF0000, b.getInt()); assertEquals(0, b.get());
+        assertEquals(0xFF0000FF, b.getInt()); assertEquals(255, b.get() & 0xFF);
+        assertEquals(6, b.get());                      // CLOSE
+        assertEquals(39, b.get());                     // STROKE_TRANS
+        assertEquals(1f, b.getFloat()); assertEquals(0f, b.getFloat()); assertEquals(0f, b.getFloat());
+        assertEquals(1f, b.getFloat()); assertEquals(5f, b.getFloat()); assertEquals(0f, b.getFloat());
+        assertFalse(b.hasRemaining());
+    }
+
+    @Test
+    void blendClearFillTransEncoding() {
+        byte[] raw = DisplayList.builder()
+                .fill(Color.rgb(0xFF, 0xC1, 0x07))    // sets fill color, no path
+                .blendMode(7)                          // ADDITIVE
+                .clearArea(150, 180, 80, 30)
+                .fillTrans(1, 0, 0, 1, 40, 0)
+                .build().bytes();
+        ByteBuffer b = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
+        b.getShort(); assertEquals(4, b.getShort());
+        assertEquals(7, b.get()); assertEquals(0xFFFFC107, b.getInt());
+        assertEquals(40, b.get()); assertEquals(7, b.get());
+        assertEquals(41, b.get());
+        assertEquals(150f, b.getFloat()); assertEquals(180f, b.getFloat());
+        assertEquals(80f, b.getFloat()); assertEquals(30f, b.getFloat());
+        assertEquals(36, b.get());
+        assertEquals(1f, b.getFloat()); assertEquals(0f, b.getFloat()); assertEquals(0f, b.getFloat());
+        assertEquals(1f, b.getFloat()); assertEquals(40f, b.getFloat()); assertEquals(0f, b.getFloat());
+        assertFalse(b.hasRemaining());
+    }
+
+    @Test
+    void vectorExtValidation() {
+        Color c = Color.rgb(1, 2, 3);
+        DisplayList.Stop[] two = { new DisplayList.Stop(c, 0), new DisplayList.Stop(c, 255) };
+        // path ops need an open path
+        assertThrows(IllegalStateException.class,
+                () -> DisplayList.builder().arcTo(10, 10, 0, false, true, 20, 20));
+        assertThrows(IllegalStateException.class,
+                () -> DisplayList.builder().appendRect(0, 0, 10, 10, 0, 0));
+        assertThrows(IllegalStateException.class,
+                () -> DisplayList.builder().appendCircle(0, 0, 5, 5));
+        assertThrows(IllegalStateException.class,
+                () -> DisplayList.builder().appendArc(0, 0, 5, 0, 90, true));
+        assertThrows(IllegalStateException.class,
+                () -> DisplayList.builder().fillImage(255, 0, "J:x"));
+        assertThrows(IllegalStateException.class,
+                () -> DisplayList.builder().strokeGrad(3, 0, 0, 0, 10, 10, two));
+        // geometry / enum ranges
+        assertThrows(IllegalArgumentException.class,
+                () -> DisplayList.builder().beginPath(0).appendRect(0, 0, 0, 10, 0, 0));
+        assertThrows(IllegalArgumentException.class,
+                () -> DisplayList.builder().beginPath(0).appendCircle(0, 0, 0, 5));
+        assertThrows(IllegalArgumentException.class,
+                () -> DisplayList.builder().beginPath(0).appendArc(0, 0, 0, 0, 90, true));
+        assertThrows(IllegalArgumentException.class,
+                () -> DisplayList.builder().fillRule(2, 0));
+        assertThrows(IllegalArgumentException.class,
+                () -> DisplayList.builder().fillRule(0, 2));
+        assertThrows(IllegalArgumentException.class,
+                () -> DisplayList.builder().beginPath(0).fillImage(256, 0, "J:x"));
+        assertThrows(IllegalArgumentException.class,
+                () -> DisplayList.builder().beginPath(0).fillImage(255, 0, ""));
+        assertThrows(IllegalArgumentException.class,
+                () -> DisplayList.builder().strokeExt(-1));
+        assertThrows(IllegalArgumentException.class,
+                () -> DisplayList.builder().strokeExt(4, 0f));
+        assertThrows(IllegalArgumentException.class,
+                () -> DisplayList.builder().strokeExt(4, new float[17]));
+        assertThrows(IllegalArgumentException.class,
+                () -> DisplayList.builder().beginPath(0).strokeGrad(2, 0, 0, 0, 10, 10, two));
+        assertThrows(IllegalArgumentException.class, () -> DisplayList.builder().blendMode(9));
+        assertThrows(IllegalArgumentException.class, () -> DisplayList.builder().clearArea(0, 0, 0, 10));
+        // strokeExt with no dash args = clear pattern (n=0), 4 bytes total
+        byte[] raw = DisplayList.builder().strokeExt(4).build().bytes();
+        ByteBuffer b = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
+        b.getShort(); assertEquals(1, b.getShort());
+        assertEquals(37, b.get()); assertEquals(4, b.getShort() & 0xFFFF); assertEquals(0, b.get());
+        assertFalse(b.hasRemaining());
+    }
+
+    @Test
+    void vectorExtContentHashDiffers() {
+        DisplayList a = DisplayList.builder().beginPath(0)
+                .appendCircle(30, 30, 20, 20).close().fill(Color.rgb(1, 2, 3)).build();
+        DisplayList b = DisplayList.builder().beginPath(0)
+                .appendCircle(30, 30, 21, 20).close().fill(Color.rgb(1, 2, 3)).build();
+        assertNotEquals(a, b);
+        assertNotEquals(a.contentHash(), b.contentHash());
+    }
 }

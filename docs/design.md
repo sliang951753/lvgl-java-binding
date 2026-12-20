@@ -451,3 +451,26 @@ wire IDs; per-type C vtable; facades stay state-only).
     visible box at (X,Y): obj pos = (X,Y) + (scaled - src)/2. The
     CanvasExample 150% card overlapped its neighbor until this math was
     applied (120% = 307/256 of 140x90 -> 167x107, offset (-13,-8)).
+42. **Vector paint flush order + per-add_path state snapshots (D3)**:
+    FILL/STROKE/FILL_IMAGE/STROKE_GRAD flush the CURRENT path via
+    add_path, which COPIES the path and SNAPSHOTS all dsc state. A
+    FILL_TRANS set after the flush does not retro-apply; the binding
+    tracks the pending matrix (have_fill_trans) and folds it into the
+    FILL_IMAGE seed before flushing. CLOSE keeps the path pointer so
+    close-then-fill re-adds with the new style (raw-stream compat).
+43. **FILL_IMAGE bbox units: screen-space translate vs picture-space
+    matrix (D3)**: SW's _set_paint_fill adds the path-bounds translate
+    in SCREEN coordinates, then multiplies the user matrix which acts
+    in PICTURE coordinates. With a scale s in the user matrix, the
+    origin compensation must be -(ox/sx, oy/sy), not -(ox, oy) —
+    otherwise the picture lands s-times too far from the path. Found
+    via pixel-cluster analysis: colored blocks appeared at the wrong
+    node's position until the pre-division was added.
+44. **Stroke dash + stroke transform semantics (D3)**: even-count dash
+    patterns ([10,10]) render SOLID in 9.6 SW/ThorVG (internal pattern
+    duplication quirk); use odd counts ([10,6]) for visible dashes.
+    STROKE_TRANS transforms the stroke PAINT (gradient ramp/pattern),
+    NOT the path geometry — the stroke stays on the path and samples
+    the shifted ramp; solid-color strokes are unaffected. Picture
+    fills do NOT auto-fit: the source renders at 100% unless the paint
+    matrix scales it, and dark logos need a light plate behind them.
