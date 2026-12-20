@@ -652,3 +652,17 @@ wire IDs; per-type C vtable; facades stay state-only).
     in docs/lvgl-bugs.md. Also: default-theme scrollbars/borders leak
     into styled containers — Props 125 SCROLL_MODE / 126 SCROLLBAR_MODE
     (defaults 15/3 mirroring the theme) make them resettable (C2).
+68. **Exit animations are deferred DELETEs, not delete hooks (U1d)**:
+    the state-driven way to animate an element out is to keep the node
+    alive after reconcile removes it, declare exit TARGETS as plain
+    props (OPA=0, HEIGHT=0 — the installed TRANSITION policy converges
+    them in C), and let the EXISTING ANIM_READY/ANIM_CANCEL ring records
+    release the hard DELETE at the next frame boundary. No new wire op,
+    no upcall. Traps: (a) ANIM_CANCEL must also release, or a retarget/
+    policy-clear pins the node forever; (b) the exiting entry must leave
+    the El tree immediately (host.node(key) returns null) so a re-add
+    mounts a FRESH node — the old READY then deletes only the old id;
+    (c) zero-duration policies must NOT defer (nothing to converge —
+    C reports READY synchronously inside applyBatch, before Java can
+    subscribe); (d) sweep AFTER record dispatch but BEFORE render so
+    the DELETE rides the same frame's diff.

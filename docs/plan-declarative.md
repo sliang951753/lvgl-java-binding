@@ -345,7 +345,23 @@ before SIZE_CHANGED, 1 after.
    Deferred to next batch: DragGesture sugar (PRESSING state machine —
    raw bits already work, example uses them), element-delete-mid-
    animation assert (needs A1' Transition prop plumbed through El).
-5. **U1d:** docs close-out (design.md lessons, README, plan status).
+5. **U1d (SHIPPED): exit-animation deferral + docs close-out.**
+   Removing an element whose TRANSITION policy has a non-zero duration
+   no longer emits DELETE immediately: Host.unmount → beginExit marks
+   the entry `exiting`, detaches it from the El tree (host.node(key)
+   stops finding it), declares exit TARGETS as plain state (OPA=0,
+   HEIGHT=0 — C converges per A1' policy), subscribes ANIM_READY /
+   ANIM_CANCEL (existing ring, mask-gated, zero upcalls). The lifecycle
+   record marks the entry done; sweepExiting() at the NEXT frame
+   boundary hard-deletes (children-first, canvas layers included), so
+   the DELETE rides that frame's diff. ANIM_CANCEL also releases (no
+   pinned nodes on retarget/policy removal). Zero-duration or absent
+   policy keeps U1a immediate-delete semantics. Re-adding the key while
+   the old node exits mounts a FRESH node; the old READY deletes only
+   the old id. Tests: ExitTransitionTest (5 pure-Java contracts incl.
+   wire-level DELETE-absence + target bytes), ExitTransitionExample
+   (real JNI: defer → mid-flight alive → READY release → fresh re-add).
+   Docs close-out: lesson 67/68, README rows, this status list.
 6. **Op 44 STROKE_OPEN + Demo polish (SHIPPED)**: open arcs/lines had a
    chord because compile baked `lv_vector_path_close` into the path
    before the stroke flush (ThorVG joins end caps of closed subpaths).
