@@ -3246,6 +3246,64 @@ static void test_anim_timeline(void)
 #endif
 }
 
+/* A1' regression: timeline completion under a REAL wall-clock render thread
+ * (not the deterministic anim_pump). The old poller required the quantised
+ * progress to sample exactly 0xFFFF; anim_timer deletes the driver on the
+ * first overshooting tick, so under wall-clock scheduling the exact-end
+ * sample is routinely missed and end_time==playtime tracks never fired
+ * READY (seen live as "x=1 y=0 tl=0"). Completion must key on the driver
+ * anim being gone, not on a progress equality. */
+static void test_anim_timeline_wallclock(void)
+{
+#if LVJB_PORT_HEADLESS
+    CHECK(lvjb_bridge_start(320, 240, "tl-wall") == 0);
+
+    uint8_t b[64], u[128], ev[16 * LVJB_EVENT_SIZE];
+    memset(b, 0, sizeof b);
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=1;
+    b[16]=LVJB_OP_CREATE; b[17]=220; b[25]=LVJB_WIDGET_OBJ;
+    uint32_t mask = LVJB_EV_ANIM_READY | LVJB_EV_ANIM_CANCEL;
+    memcpy(b+27, &mask, 4);
+    CHECK(lvjb_bridge_submit_batch(b, 31) == 0);
+
+    /* scene-1 shape: X ends BEFORE playtime, Y ends AT playtime */
+    uint8_t tl[52];
+    memset(tl, 0, sizeof tl);
+    tl[0]=1; tl[1]=0;
+    uint32_t start300 = 300, dur600 = 600, dur500 = 500, zero32 = 0;
+    int32_t from10 = 10, to240 = 240, from50 = 50, to120 = 120;
+    uint16_t cnt = 2, px = LVJB_PROP_X, py = LVJB_PROP_Y;
+    memcpy(tl+8, &cnt, 2);
+    memcpy(tl+12, &zero32, 4); memcpy(tl+16, &px, 2);
+    memcpy(tl+20, &from10, 4); memcpy(tl+24, &to240, 4); memcpy(tl+28, &dur600, 4);
+    memcpy(tl+32, &start300, 4); memcpy(tl+36, &py, 2);
+    memcpy(tl+40, &from50, 4); memcpy(tl+44, &to120, 4); memcpy(tl+48, &dur500, 4);
+    CHECK(lvjb_bridge_submit_batch(u, blob_update(u, 220, LVJB_PROP_ANIM_TIMELINE, tl, 52)) == 0);
+    CHECK(lvjb_bridge_submit_batch(u, i32_update(u, 220, LVJB_PROP_ANIM_PLAY, 1)) == 0);
+
+    /* poll like the Java pump: 16ms cadence, 3s budget for an 800ms tl */
+    int ready_x = 0, ready_y = 0, ready_tl = 0;
+    for (int i = 0; i < 190 && !(ready_x && ready_y && ready_tl); i++) {
+        sleep_ms(16);
+        uint32_t n = lvjb_bridge_poll_events(ev, 16);
+        for (uint32_t k = 0; k < n; k++) {
+            const uint8_t *r = ev + k * LVJB_EVENT_SIZE;
+            if (r[0] != LVJB_REC_ANIM) continue;
+            uint16_t code = (uint16_t)(r[2] | r[3] << 8);
+            uint32_t node = r[4] | r[5] << 8 | r[6] << 16 | (uint32_t)r[7] << 24;
+            int32_t p0; memcpy(&p0, r + 12, 4);
+            if (code != LVJB_ANIM_EV_READY || node != 220) continue;
+            if (p0 == LVJB_PROP_X) ready_x = 1;
+            else if (p0 == LVJB_PROP_Y) ready_y = 1;
+            else if (p0 == 0) ready_tl = 1;
+        }
+    }
+    CHECK(ready_x); CHECK(ready_y); CHECK(ready_tl);
+
+    lvjb_bridge_stop();
+#endif
+}
+
 int main(int argc, char **argv)
 {
     printf("RUN ring tests\n");
@@ -3315,6 +3373,9 @@ int main(int argc, char **argv)
 
     printf("RUN anim timeline playback state (A1')\n");
     test_anim_timeline();
+
+    printf("RUN anim timeline wall-clock completion (A1' regression)\n");
+    test_anim_timeline_wallclock();
 
     if (argc > 1) {
         fprintf(stderr, "W4 step 18-pre: entering wire block\n"); fflush(stderr);

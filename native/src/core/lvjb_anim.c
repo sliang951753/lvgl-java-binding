@@ -558,6 +558,31 @@ static void tl_poll_cb(lv_timer_t *t)
         if (!n->node_id || !n->tl || n->play_state != 1) continue;
         any = true;
         if (n->playtime == 0 || n->playtime == LV_ANIM_PLAYTIME_INFINITE) continue;
+        /* Authoritative completion: the driver anim is GONE (lv_anim_get
+         * with var = tl). Do NOT require progress == 0xFFFF: get_progress
+         * is integer-quantised (lv_map) and anim_timer deletes the driver
+         * on the FIRST tick act_time overshoots playtime, so the exact-end
+         * sample is routinely missed under wall-clock scheduling. When the
+         * driver is gone the pose is already at end (anim_timer clamps +
+         * execs the final value before completing), so settle ALL
+         * remaining tracks here — including end_time == playtime tracks
+         * that the quantised mid-flight check below can never reach. */
+        if (!lv_anim_get(n->tl, NULL)) {
+            for (uint8_t k = 0; k < n->track_count; k++) {
+                if (!n->track[k].fired) {
+                    n->track[k].fired = true;
+                    emit_anim(n->node_id, n->track[k].prop, LVJB_ANIM_EV_READY);
+                }
+            }
+            if (!n->tl_ready_fired) {
+                n->tl_ready_fired = true;
+                n->play_state = 0;           /* settled: stopped-at-end */
+                emit_anim(n->node_id, 0, LVJB_ANIM_EV_READY);
+            }
+            continue;
+        }
+        /* mid-flight per-track READY: approximate elapsed from progress is
+         * fine for end_time < playtime; the end boundary is settled above. */
         uint16_t prog = lv_anim_timeline_get_progress(n->tl);
         uint32_t elapsed = (uint32_t)(((uint64_t)prog * n->playtime) / 0xFFFF);
         for (uint8_t k = 0; k < n->track_count; k++) {
@@ -565,13 +590,6 @@ static void tl_poll_cb(lv_timer_t *t)
                 n->track[k].fired = true;
                 emit_anim(n->node_id, n->track[k].prop, LVJB_ANIM_EV_READY);
             }
-        }
-        /* whole-timeline READY: pose at end AND driver anim gone.
-         * lv_anim_get(tl, NULL): the driver's var IS the timeline. */
-        if (prog == 0xFFFF && !lv_anim_get(n->tl, NULL) && !n->tl_ready_fired) {
-            n->tl_ready_fired = true;
-            n->play_state = 0;               /* settled: stopped-at-end */
-            emit_anim(n->node_id, 0, LVJB_ANIM_EV_READY);
         }
     }
     if (!any && g_tl_timer) {

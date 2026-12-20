@@ -118,6 +118,14 @@ BRIGHTNESS. BLOB/STR props are never animatable.
   buffer position). Callers fabricating multi-record buffers must
   `position(i*32)` per record — records are 32B (28B data + 4B pad);
   relative puts only advance 28B and drift by 4B per record.
+- **Quantised-progress completion trap (lesson 52)**: the poller must
+  NOT require `get_progress() == 0xFFFF` to settle — lv_map integer
+  division + anim_timer deleting the driver on the first overshooting
+  tick means the exact-end sample is routinely missed under wall-clock
+  scheduling (deterministic anim_pump grids hid it). Completion keys on
+  `lv_anim_get(tl, NULL) == NULL` and settles ALL unfired tracks there;
+  approximate-progress per-track READY is only valid mid-flight
+  (end_time < playtime).
 
 ## 5. Timers: deliberately NOT exposed
 
@@ -132,7 +140,9 @@ with event-ring feedback; none exist today.
 - C: `test_anim` (7 groups: policy pre-pass, mid-flight retarget,
   dedup, color alpha, slider VALUE, malformed-blob isolation, explicit
   clear) + `test_anim_timeline` (play/pause/seek/stop/settled-idempotent,
-  rebuild-cancel, delete-mid-play) + ring empty-sticky regression.
+  rebuild-cancel, delete-mid-play) + `test_anim_timeline_wallclock`
+  (completion under the REAL bridge thread — regression for lesson 52)
+  + ring empty-sticky regression.
 - Java: `TransitionTest` (12): blob byte layouts, validation, dedup
   semantics, play/seek I32 encoding, TYPE_ANIM routing isolation.
 - Examples: `TransitionExample` (4 curves, retarget, color incl. alpha,

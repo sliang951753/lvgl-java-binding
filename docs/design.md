@@ -519,3 +519,16 @@ wire IDs; per-type C vtable; facades stay state-only).
     branch; the branch's take = n > max-1 ? max-1 : n must never see
     unclamped n. Regression: sticky OVERFLOW on an EMPTY ring with
     max=1 must return only the prefix and leave head==tail.
+52. **Never key completion on a quantised progress equality (A1')**:
+    the timeline poller required get_progress() == 0xFFFF to settle.
+    get_progress is lv_map integer division, and anim_timer deletes the
+    driver on the FIRST tick act_time overshoots playtime — under
+    wall-clock scheduling the exact-end sample is routinely missed, so
+    tracks with end_time == playtime never fired READY (live symptom:
+    "x=1 y=0 tl=0"; deterministic 16ms anim_pump tests hid it because
+    their step grid can land exactly on the boundary). Completion must
+    key on lv_anim_get(tl, NULL) == NULL (driver gone; anim_timer has
+    already clamped+exec'd the end pose) and settle ALL unfired tracks
+    there. Mid-flight per-track READY from approximate progress is fine
+    only for end_time < playtime. Regression test must run against the
+    REAL bridge thread (wall clock), not anim_pump.
