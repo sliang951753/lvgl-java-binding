@@ -95,6 +95,7 @@ Every feature ships a runnable example in `io.lvjb.examples`:
 | Declarative transitions: convergence policies (prop 121), 7 curves, mid-flight retarget, color incl. alpha, slider VALUE — no "play" commands (A1') | `TransitionExample` | yes |
 | Keyframe timelines: content blob + playback STATE (play/pause/seek/stop), staggered entrance, infinite loop pulse, delete-mid-play safety (A1') | `AnimTimelineExample` | yes |
 | Declarative foundations: SAVE/RESTORE concat scopes (ops 42/43), CJK self-drawn text via FONT_BOUND 0x80, SIZE_CHANGED-driven canvas redraw (D0) | `DeclarativeFoundationExample` | yes |
+| Declarative core: El + State/derived + Host positional reconcile; controlled slider (sync-before-dispatch, zero drag echo), stable event proxies, prop-removal defaults (U1a) | `DeclarativeCounterExample` | yes |
 | SDL port smoke + real input (M4) | `SdlSmokeExample` | yes (`build/cm-sdl`) |
 
 Run all: `tools/run-examples.sh` (requires `tools/run-java-tests.sh` first;

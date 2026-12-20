@@ -203,6 +203,87 @@ Document option 1 as the v1 answer; option 2 sketch kept here.
   have an assertion test; if animation retargeting proves hairy, narrow
   the documented claim instead of over-promising.
 
+### 5.1 U1a semantic contracts (third external review — pinned BEFORE code)
+
+Six declarative-framework deep-water traps, verified against source and
+pinned as binding contracts. Each gets a hard assert in the U1a suite.
+
+**C1 — Controlled-input sync-before-dispatch (anti-jitter).**
+Verified: events never write back into `Node.props` (dispatcher has no
+store reference), so a controlled `Slider` would echo a stale-value
+UPDATE mid-drag and yank the knob back. Contract: before the Host
+invokes user callbacks for a value-bearing record (TYPE_VALUE →
+PropId.VALUE payload0; CHECKED → 1; UNCHECKED → 0), it silently syncs
+the reported value into `Node.props` WITHOUT dirty marking
+(`Node.syncFromNative`, package-private). Then:
+- callback accepts (state.set(75)) → reconcile diff 75==75 → zero wire
+  traffic, zero jitter;
+- callback clamps/rejects (set(50)) → 75!=50 → UPDATE(50) corrects C.
+Standard React/Compose controlled-component semantics. Assert: accept
+path emits NO batch; clamp path emits exactly UPDATE(VALUE=50).
+
+**C2 — Prop removal ("from present to absent").**
+Verified: no `unset` op exists on the wire. Two-tier policy:
+- Props with a well-defined zero value get a Host-side DEFAULTS table;
+  when a prop disappears from the new El, reconcile writes the default:
+  HIDDEN=0, DISABLED=0, CHECKED=0, BORDER_WIDTH=0, RADIUS=0, PAD_ALL=0,
+  OPA=255, EVENT_MASK=0, TRANSITION=count-0 blob (clears policies),
+  OVERFLOW_VISIBLE=0, CLIP_CORNER=0, EXT_DRAW_SIZE=0.
+- Theme-inherited styles (BG_COLOR, TEXT_COLOR, FONT, FLEX, …) have NO
+  safe default in U1a: conditional styles MUST be written as explicit
+  ternaries (`el.bgColor(err ? RED : NORMAL)`). A true reset-to-theme
+  needs a wire VT_NULL/reset op — deferred, documented, not smuggled.
+Assert: toggling a conditional DISABLED/BORDER_WIDTH off emits the
+default-value UPDATEs; a removed BG_COLOR emits nothing (documented).
+
+**C3 — Stable event forwarding proxies (anti stale-closure).**
+Verified: Elm-style render rebuilds lambdas every frame; mount-only
+registration goes stale, off/on per reconcile churns the dispatcher.
+Contract: each mounted Host entry registers ONE stable proxy listener
+per event bit at mount; the proxy reads `entry.handlers.get(bit)` at
+dispatch time. Reconcile swaps handler references in place; only a
+change in the SET of subscribed bits calls `node.setEvents(newMask)`.
+Unmount → forgetNode (H1). Zero dispatcher churn, zero stale closures.
+Assert: re-render with a new lambda capturing new state → old proxy
+fires the NEW lambda; dispatcher registration count unchanged.
+
+**C4 — derived: push-dirty, pull-on-read (anti-glitch).**
+Diamond deps (b=derived(a), c=derived(a), d=derived(b+c)): `set()`
+only marks dependents dirty (synchronous propagation); values recompute
+lazily on `get()`. No eager recompute → no intermediate-state glitch,
+no duplicate evaluation. ~50 lines, Preact-Signals shape.
+Assert: diamond evaluates d exactly once per frame; d never sees
+mixed-generation b/c.
+
+**C4b — draw() closure-capture boundary.**
+A draw lambda may capture render-phase locals (`Color c = isHot.get()
+? RED : BLUE` outside, used inside). Both invalidation paths must
+redraw: state read INSIDE draw → draw-only fast path (re-run current
+lambda, re-collect its reads); state read in RENDER → tree reconcile,
+and the Host MUST re-execute the (possibly new) draw lambda afterwards
+and re-collect its internal State reads. Assert: changing isHot updates
+the captured color without any direct draw-phase subscription to isHot.
+
+**C5 — Canvas first-frame size gate.**
+Flex-sized canvases don't know their size at CREATE. Contract: when no
+explicit fixed size is set and no SIZE_CHANGED has arrived
+(`size.w <= 0 || size.h <= 0`), the Host SKIPS the first draw() call;
+first draw happens on the SIZE_CHANGED record. No zero-size geometry,
+no division-by-zero NaN coordinates. Assert: draw call count is 0
+before SIZE_CHANGED, 1 after.
+
+**C6 — engineering notes.**
+- Verified: `Node.reorder` does not exist; StateStore only emits
+  REPARENT (BatchWriter.reorder + C op_reorder exist but are unused).
+  U1b adds `Node.reorder(int)` emitting OP_REORDER (or routes through
+  reparent — pick one, wire both already exist).
+- DrawScope (U1c) leads with scoped lambdas: `withTransform(t -> …,
+  () -> …)` and `withClip(x,y,w,h,r, () -> …)` internally try/finally
+  restore — an early `return` or throw inside user code can never
+  unbalance the SAVE/RESTORE stack (Java 11 has no receiver syntax;
+  this is the Compose-shaped equivalent). Raw save()/restore() stay
+  available but are the exception, not the idiom.
+
 ## 6. Batch order (each = one commit, all-green gate)
 1. **D0 — SHIPPED.** transform-persist fix + SAVE/RESTORE ops 42/43
    (concat semantics, §2.5) + SIZE_CHANGED bit14 + PRESSING bit15 +
@@ -217,7 +298,18 @@ Document option 1 as the v1 answer; option 2 sketch kept here.
    assets/fonts/NotoSansSC-subset.ttf (SIL OFL, pyftsubset of Noto
    Sans SC face 0).
 2. **U1a (Java):** El + positional reconcile + State/derived +
-   Counter/Todo examples.
+   Counter/Todo examples. **SHIPPED** (contracts C1–C4 + key validation
+   landed; C4b/C5 are U1c canvas contracts, C6 U1b/U1c):
+   `io.lvjb.ui.El` (immutable copy-on-write, applyIf, key validation),
+   `State<T>` (push-dirty to derived / frame-boundary notify to scopes,
+   pull-on-read derived with per-eval dep re-collection + cycle guard),
+   `Host` (positional reconcile, C1 sync-before-dispatch via
+   `NodeSync`→`Node.syncFromNative`, C2 DEFAULTS table, C3 stable
+   proxies). 16 contract tests (UiContractTest) incl. accept-zero-echo,
+   clamp-correcting-UPDATE, defaults reset, stale-closure, diamond
+   single-eval, 3-sets-1-batch. Example: DeclarativeCounterExample
+   (controlled slider + derived title + counter, real JNI loop).
+   Todo example deferred to U1b (needs keyed lists to be honest).
 3. **U1b (Java):** keyed reconcile/reorder + host.node escape hatch +
    ShuffleList example.
 4. **U1c (Java):** DrawScope + Brush/Stroke/TextStyle + static/dynamic

@@ -608,3 +608,16 @@ wire IDs; per-type C vtable; facades stay state-only).
     encoder buffer changes the ownership contract: callers must submit
     or snapshot before the next collectDiff() — tests/examples that
     hold two batches simultaneously must copy the first.
+63. **Controlled inputs need sync-before-dispatch (U1a C1)**: native
+    VALUE_CHANGED must be adopted into Node.props WITHOUT dirty marking
+    BEFORE the user callback runs. Accept → equal diff → zero echo (no
+    drag jitter); clamp → normal set() → correcting UPDATE. The seam is
+    NodeSync (runtime package) → Node.syncFromNative, package-private;
+    app code never calls it. Also: scope notification is deferred to the
+    frame boundary while DERIVED dirt pushes synchronously — a plain
+    cell's set() must invalidate derived dependents immediately (they
+    re-pull lazily) but must not force a render when the value converges
+    back to the synced truth.
+64. **Java: a class cannot implement its own nested interface**
+    (`class State implements State.Dependent` = cyclic inheritance).
+    Extract the interface to a top-level package-private file.

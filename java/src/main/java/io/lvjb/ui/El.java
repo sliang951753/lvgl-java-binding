@@ -1,0 +1,160 @@
+package io.lvjb.ui;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+
+/**
+ * Immutable element description — the Elm/React "what the UI should look
+ * like" value. Elements never hold native handles or Nodes; the Host
+ * reconciles them into the runtime StateStore tree (docs/plan-declarative.md
+ * §5, contracts §5.1).
+ *
+ * U1a scope: positional reconcile only. `key` is carried and validated
+ * (duplicate/mixed keys within one sibling list throw) but key-based
+ * matching lands in U1b.
+ *
+ * Builder methods return NEW instances (copy-on-write): an El handed to
+ * a parent is never mutated afterwards, so render functions stay pure.
+ */
+public final class El {
+    /** Functional handler for value-less events (CLICKED, PRESSED, …). */
+    @FunctionalInterface
+    public interface Handler { void onEvent(); }
+    /** Functional handler for value-bearing events (VALUE_CHANGED). */
+    @FunctionalInterface
+    public interface IntHandler { void onValue(int value); }
+
+    public final int type;                 // WidgetType.wire
+    public final String key;               // null = positional
+    final Map<Integer, Object> props;      // PropId -> value (immutable copy)
+    final Map<Integer, Object> handlers;   // EventMask bit -> Handler|IntHandler
+    final List<El> children;
+
+    private El(int type, String key, Map<Integer, Object> props,
+               Map<Integer, Object> handlers, List<El> children) {
+        this.type = type;
+        this.key = key;
+        this.props = props;
+        this.handlers = handlers;
+        this.children = children;
+    }
+
+    private El(int type) {
+        this(type, null, Collections.emptyMap(), Collections.emptyMap(),
+             Collections.emptyList());
+    }
+
+    // --- factories (the common widgets; extend freely, wire ids are stable) ---
+    public static El box()      { return new El(0); }
+    public static El label()    { return new El(1); }
+    public static El button()   { return new El(2); }
+    public static El slider()   { return new El(3); }
+    public static El bar()      { return new El(5); }
+    public static El checkbox() { return new El(6); }
+    public static El vector()   { return new El(10); }
+    /** Escape hatch for widget kinds without sugar yet. */
+    public static El of(int widgetTypeWire) { return new El(widgetTypeWire); }
+
+    // --- copy-on-write builders ---
+    private El withProp(int propId, Object value) {
+        Objects.requireNonNull(value, "value");
+        Map<Integer, Object> p = new LinkedHashMap<>(props);
+        p.put(propId, value);
+        return new El(type, key, p, handlers, children);
+    }
+
+    private El withHandler(int bit, Object handler) {
+        Map<Integer, Object> h = new LinkedHashMap<>(handlers);
+        h.put(bit, handler);
+        return new El(type, key, props, h, children);
+    }
+
+    public El key(String k) {
+        Objects.requireNonNull(k, "key");
+        return new El(type, k, props, handlers, children);
+    }
+
+    public El children(El... kids) {
+        List<El> list = Collections.unmodifiableList(new ArrayList<>(Arrays.asList(kids)));
+        validateKeys(list);
+        return new El(type, key, props, handlers, list);
+    }
+
+    /** U1b precondition, enforced NOW: within one sibling list either all
+     *  children are keyed or none are; duplicate keys throw. */
+    static void validateKeys(List<El> kids) {
+        boolean anyKeyed = false, anyUnkeyed = false;
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (El e : kids) {
+            if (e.key != null) {
+                anyKeyed = true;
+                if (!seen.add(e.key))
+                    throw new IllegalArgumentException("duplicate key: " + e.key);
+            } else {
+                anyUnkeyed = true;
+            }
+        }
+        if (anyKeyed && anyUnkeyed)
+            throw new IllegalArgumentException("mixed keyed/unkeyed siblings");
+    }
+
+    // --- generic prop access (any PropId; typed sugar below) ---
+    public El prop(int propId, Object value) { return withProp(propId, value); }
+    public El prop(int propId, int value)    { return withProp(propId, value); }
+    public El prop(int propId, float value)  { return withProp(propId, value); }
+
+    // --- geometry / common props ---
+    public El x(int v)          { return withProp(1, v); }
+    public El y(int v)          { return withProp(2, v); }
+    public El width(int v)      { return withProp(3, v); }
+    public El height(int v)     { return withProp(4, v); }
+    public El text(String s)    { return withProp(6, s); }
+    public El value(int v)      { return withProp(7, v); }
+    public El minValue(int v)   { return withProp(9, v); }
+    public El maxValue(int v)   { return withProp(10, v); }
+    public El bgColor(int argb) { return withProp(11, io.lvjb.runtime.Color.of(argb)); }
+    public El textColor(int argb) { return withProp(12, io.lvjb.runtime.Color.of(argb)); }
+    public El radius(int v)     { return withProp(13, v); }
+    public El borderWidth(int v){ return withProp(14, v); }
+    public El padAll(int v)     { return withProp(16, v); }
+    public El opa(int v)        { return withProp(17, v); }
+    public El hidden(boolean b) { return withProp(18, b ? 1 : 0); }
+    public El disabled(boolean b) { return withProp(19, b ? 1 : 0); }
+    public El checked(boolean b){ return withProp(20, b ? 1 : 0); }
+    public El transition(byte[] policyBlob) { return withProp(121, policyBlob); }
+
+    /** Conditional props, Compose Modifier.then-style: apply only when
+     *  cond holds. Removal semantics on cond flip follow contract C2
+     *  (defaults table for zero-valued props; theme styles need explicit
+     *  ternaries). */
+    public El applyIf(boolean cond, java.util.function.UnaryOperator<El> fn) {
+        return cond ? Objects.requireNonNull(fn.apply(this), "applyIf result") : this;
+    }
+
+    // --- events (stable-proxy registration happens in the Host, C3) ---
+    public El onClicked(Handler h)        { return withHandler(1 << 0, h); }
+    public El onPressed(Handler h)        { return withHandler(1 << 1, h); }
+    public El onReleased(Handler h)       { return withHandler(1 << 2, h); }
+    public El onValueChanged(IntHandler h){ return withHandler(1 << 3, h); }
+    public El onLongPressed(Handler h)    { return withHandler(1 << 4, h); }
+    public El onFocused(Handler h)        { return withHandler(1 << 6, h); }
+    public El onDefocused(Handler h)      { return withHandler(1 << 7, h); }
+    public El onChecked(Handler h)        { return withHandler(1 << 8, h); }
+    public El onUnchecked(Handler h)      { return withHandler(1 << 9, h); }
+    /** Generic single-bit subscription (SIZE_CHANGED, PRESSING, …). */
+    public El on(int singleBitMask, Handler h) {
+        if (Integer.bitCount(singleBitMask) != 1)
+            throw new IllegalArgumentException("not a single-bit mask");
+        return withHandler(singleBitMask, h);
+    }
+
+    @Override public String toString() {
+        return "El(type=" + type + (key != null ? ", key=" + key : "")
+                + ", props=" + props.size() + ", children=" + children.size() + ")";
+    }
+}

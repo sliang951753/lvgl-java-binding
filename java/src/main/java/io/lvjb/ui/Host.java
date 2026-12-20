@@ -1,0 +1,267 @@
+package io.lvjb.ui;
+
+import io.lvjb.runtime.EventDispatcher;
+import io.lvjb.runtime.EventMask;
+import io.lvjb.runtime.EventRecord;
+import io.lvjb.runtime.Node;
+import io.lvjb.runtime.NodeSync;
+import io.lvjb.runtime.PropId;
+import io.lvjb.runtime.StateStore;
+import io.lvjb.runtime.Transition;
+import io.lvjb.runtime.WidgetType;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Supplier;
+
+/**
+ * The declarative Host: reconciles an immutable El tree into the runtime
+ * StateStore (docs/plan-declarative.md §5 + contracts §5.1 C1–C5).
+ *
+ * U1a scope: POSITIONAL reconcile (type match at each index; type change
+ * replaces the subtree). Keys are validated by El but consumed in U1b.
+ *
+ * Frame model: mutations mark the Host dirty; {@link #frame()} runs at
+ * most ONE render + ONE collectDiff + ONE submit per call — the frame
+ * boundary IS the scheduler (single state thread, no fibers).
+ *
+ * Contracts implemented here:
+ * - C1: value-bearing native records sync into Node.props BEFORE user
+ *   callbacks (accept → zero echo; clamp → correcting UPDATE).
+ * - C2: props that vanish from an El are reset via the DEFAULTS table;
+ *   theme-inherited styles are NOT reset (explicit ternaries required).
+ * - C3: one stable forwarding proxy per (node, event bit); reconcile
+ *   swaps handler references in place, never off/on churn.
+ */
+public final class Host {
+
+    /** C2: props with a well-defined zero value. Theme-inherited styles
+     *  (BG_COLOR, TEXT_COLOR, FONT, FLEX, …) are deliberately absent —
+     *  conditional styles must be explicit ternaries until a wire-level
+     *  reset op exists. */
+    private static final Map<Integer, Object> DEFAULTS = new HashMap<>();
+    static {
+        DEFAULTS.put(PropId.HIDDEN, 0);
+        DEFAULTS.put(PropId.DISABLED, 0);
+        DEFAULTS.put(PropId.CHECKED, 0);
+        DEFAULTS.put(PropId.BORDER_WIDTH, 0);
+        DEFAULTS.put(PropId.RADIUS, 0);
+        DEFAULTS.put(PropId.PAD_ALL, 0);
+        DEFAULTS.put(PropId.OPA, 255);
+        DEFAULTS.put(PropId.EVENT_MASK, 0);
+        DEFAULTS.put(PropId.OVERFLOW_VISIBLE, 0);
+        DEFAULTS.put(PropId.CLIP_CORNER, 0);
+        DEFAULTS.put(PropId.EXT_DRAW_SIZE, 0);
+        DEFAULTS.put(PropId.TRANSITION, Transition.none());
+    }
+
+    /** One mounted element: runtime node + current handlers + last El. */
+    private static final class Entry {
+        final Node node;
+        El el;
+        final Map<Integer, Object> handlers = new LinkedHashMap<>();
+        final List<Entry> children = new ArrayList<>();
+        /** C3: registered proxy per bit, stable for the entry's lifetime. */
+        final Map<Integer, EventDispatcher.Listener> proxies = new LinkedHashMap<>();
+        Entry(Node node, El el) { this.node = node; this.el = el; }
+    }
+
+    private final StateStore store;
+    private final EventDispatcher dispatcher;
+    private final Supplier<El> renderFn;
+
+    private Entry root;
+    private boolean renderDirty = true;
+    /** render-phase State subscriptions (re-collected every render). */
+    private final List<State<?>> renderSubs = new ArrayList<>();
+    private final Dependent renderInvalidator = () -> renderDirty = true;
+
+    /** Diagnostics: renders executed / batches submitted (test asserts). */
+    private int renderCount, submitCount;
+
+    public Host(StateStore store, EventDispatcher dispatcher, Supplier<El> renderFn) {
+        this.store = store;
+        this.dispatcher = dispatcher;
+        this.renderFn = renderFn;
+    }
+
+    public StateStore store() { return store; }
+    public int renderCount() { return renderCount; }
+    public int submitCount() { return submitCount; }
+
+    /** Escape hatch (§5): runtime node of the current root element. */
+    public Node rootNode() { return root == null ? null : root.node; }
+
+    /**
+     * One frame: dispatch native records (C1 sync + user callbacks),
+     * render if dirty, collect ONE diff. Returns the wire batch (caller
+     * submits — keeps the Host testable without the native library), or
+     * null when nothing changed. The buffer is the store's reused one:
+     * submit or snapshot before the next frame() call.
+     */
+    public java.nio.ByteBuffer frame(EventRecord[] records) {
+        if (records != null) dispatchRecords(records);
+        // deliver deferred plain-cell notifications at the frame boundary
+        for (State<?> s : renderSubs) s.flushPending();
+        if (renderDirty) render();
+        java.nio.ByteBuffer batch = store.collectDiff();
+        if (batch != null) submitCount++;
+        return batch;
+    }
+
+    /** Convenience: frame with no incoming events. */
+    public java.nio.ByteBuffer frame() { return frame(null); }
+
+    // --- event dispatch (C1 + C3) ---------------------------------------
+
+    private Entry findEntry(int nodeId) { return root == null ? null : find(root, nodeId); }
+
+    private static Entry find(Entry e, int nodeId) {
+        if (e.node.id() == nodeId) return e;
+        for (Entry c : e.children) {
+            Entry r = find(c, nodeId);
+            if (r != null) return r;
+        }
+        return null;
+    }
+
+    private void dispatchRecords(EventRecord[] records) {
+        for (EventRecord r : records) {
+            Entry e = findEntry(r.nodeId);
+            // C1: adopt native truth BEFORE the callback runs.
+            if (e != null && r.recordType == EventRecord.TYPE_VALUE) {
+                syncNative(e.node, PropId.VALUE, r.payload0);
+            } else if (e != null && r.recordType == EventRecord.TYPE_INPUT) {
+                if (r.eventCode == io.lvjb.generated.LvEventCode.CHECKED)
+                    syncNative(e.node, PropId.CHECKED, 1);
+                else if (r.eventCode == io.lvjb.generated.LvEventCode.UNCHECKED)
+                    syncNative(e.node, PropId.CHECKED, 0);
+            }
+            // Route through the dispatcher: the entry's STABLE proxy (C3)
+            // reads the current handler; app-registered listeners also fire.
+            dispatcher.dispatch(new EventRecord[]{ r });
+        }
+    }
+
+    /** C1 seam: package-private bridge into Node's silent-sync (Node is
+     *  in io.lvjb.runtime; the accessor lives there, see NodeSync). */
+    private static void syncNative(Node n, int propId, Object value) {
+        NodeSync.sync(n, propId, value);
+    }
+
+    // --- render + reconcile ----------------------------------------------
+
+    private void render() {
+        // re-collect render-phase subscriptions
+        for (State<?> s : renderSubs) s.removeDependent(renderInvalidator);
+        renderSubs.clear();
+        El newRoot = State.track(s -> {
+            renderSubs.add(s);
+            s.addDependent(renderInvalidator);
+        }, renderFn);
+        renderCount++;
+        renderDirty = false;
+        if (root == null) {
+            root = mount(newRoot, null);
+        } else if (root.el.type != newRoot.type) {
+            unmount(root);
+            root = mount(newRoot, null);
+        } else {
+            update(root, newRoot);
+        }
+    }
+
+    private Entry mount(El el, Node parent) {
+        Node n = store.create(widgetType(el.type), parent);
+        Entry e = new Entry(n, el);
+        applyProps(e, el, true);
+        installHandlers(e, el);
+        for (El kid : el.children) e.children.add(mount(kid, n));
+        return e;
+    }
+
+    private void update(Entry e, El el) {
+        applyProps(e, el, false);
+        installHandlers(e, el);
+        e.el = el;
+        // positional reconcile: min-length pairwise, extras mount/unmount
+        int common = Math.min(e.children.size(), el.children.size());
+        for (int i = 0; i < common; i++) {
+            Entry c = e.children.get(i);
+            El k = el.children.get(i);
+            if (c.el.type == k.type) {
+                update(c, k);
+            } else {
+                unmount(c);
+                Entry fresh = mount(k, e.node);
+                e.children.set(i, fresh);
+            }
+        }
+        while (e.children.size() > common) {
+            unmount(e.children.remove(e.children.size() - 1));
+        }
+        for (int i = common; i < el.children.size(); i++) {
+            e.children.add(mount(el.children.get(i), e.node));
+        }
+    }
+
+    private void unmount(Entry e) {
+        for (Entry c : e.children) unmount(c);
+        // proxies die with the node: StateStore.delete → forgetNode (H1)
+        store.delete(e.node);
+    }
+
+    private void applyProps(Entry e, El el, boolean mounting) {
+        for (Map.Entry<Integer, Object> p : el.props.entrySet()) {
+            e.node.set(p.getKey(), p.getValue());
+        }
+        if (!mounting) {
+            // C2: vanished props reset to their default (when one exists)
+            for (Integer old : e.el.props.keySet()) {
+                if (!el.props.containsKey(old)) {
+                    Object def = DEFAULTS.get(old);
+                    if (def != null) e.node.set(old, def);
+                    // else: theme-inherited — documented no-reset (C2)
+                }
+            }
+        }
+    }
+
+    /** C3: stable proxies. Register once per bit; swap handler refs in
+     *  place; touch node.setEvents only when the subscribed SET changes. */
+    private void installHandlers(Entry e, El el) {
+        int newMask = 0;
+        for (Map.Entry<Integer, Object> h : el.handlers.entrySet()) {
+            int bit = h.getKey();
+            newMask |= bit;
+            e.handlers.put(bit, h.getValue());          // in-place swap
+            if (!e.proxies.containsKey(bit)) {
+                final int fbit = bit;
+                EventDispatcher.Listener proxy = ev -> {
+                    Object cur = e.handlers.get(fbit);  // always CURRENT lambda
+                    if (cur instanceof El.IntHandler) ((El.IntHandler) cur).onValue(ev.payload0);
+                    else if (cur instanceof El.Handler) ((El.Handler) cur).onEvent();
+                };
+                e.proxies.put(bit, proxy);
+                dispatcher.on(e.node.id(), bit, proxy);
+            }
+        }
+        // bits that disappeared: drop handler + proxy
+        for (Integer bit : new ArrayList<>(e.handlers.keySet())) {
+            if (!el.handlers.containsKey(bit)) {
+                e.handlers.remove(bit);
+                EventDispatcher.Listener p = e.proxies.remove(bit);
+                if (p != null) dispatcher.off(e.node.id(), bit, p);
+            }
+        }
+        e.node.setEvents(newMask);
+    }
+
+    private static WidgetType widgetType(int wire) {
+        for (WidgetType t : WidgetType.values()) if (t.wire == wire) return t;
+        throw new IllegalArgumentException("unknown widget wire type: " + wire);
+    }
+}

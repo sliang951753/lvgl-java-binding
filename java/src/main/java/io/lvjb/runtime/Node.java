@@ -67,6 +67,18 @@ public final class Node {
     @SuppressWarnings("unchecked")
     public <T> T get(int propId) { return (T) props.get(propId); }
 
+    /** U1a C1 (controlled inputs): silently adopt a value reported by C
+     *  BEFORE user callbacks run. No dirty marking — if the callback
+     *  accepts the value, reconcile diffs equal and emits nothing (no
+     *  drag jitter); if it clamps/rejects, the normal set() path emits a
+     *  correcting UPDATE. Package-private: only the declarative Host may
+     *  call this, never app code. */
+    void syncFromNative(int propId, Object value) {
+        if (deleted) return;
+        props.put(propId, value);
+        dirtyProps.remove(propId);   // reported truth supersedes a stale pending write
+    }
+
     public int getInt(int propId, int def) {
         Object v = props.get(propId);
         return v instanceof Integer ? (Integer) v : def;

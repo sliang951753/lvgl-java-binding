@@ -1,0 +1,159 @@
+package io.lvjb.ui;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
+import java.util.function.Supplier;
+
+/**
+ * Observable state cell — the declarative layer's single mutation point
+ * (docs/plan-declarative.md §5, contract C4).
+ *
+ * Semantics (Preact-Signals shape, pinned by the U1a review):
+ * - get() inside a tracking scope (Host render / draw) subscribes that
+ *   scope to this cell. Outside any scope it is a plain read.
+ * - set() with an equal value is a no-op. Otherwise: derived dependents
+ *   are push-dirtied SYNCHRONOUSLY (they must know to re-pull); scope
+ *   dependents (render/draw) are notified at the frame boundary — so a
+ *   controlled input's accept path (native sync + equal set) never even
+ *   triggers a render.
+ * - derived(fn): lazy pull-on-read recomputation. The dependency set is
+ *   re-collected on every evaluation, so conditional deps stay correct.
+ *   Diamond-safe: dirt pushes, values pull — no intermediate glitches.
+ *
+ * Single-threaded by design (state thread only), like the runtime core.
+ */
+public final class State<T> implements Dependent {
+
+    /** A scope that reads states (Host render pass, draw pass, derived). */
+    interface Reader {
+        void onRead(State<?> s);
+    }
+
+    /** Active tracking scope; null = untracked plain reads. */
+    private static Reader currentReader;
+
+    /** Run fn with reads tracked into `reader`; returns fn's result. */
+    static <R> R track(Reader reader, Supplier<R> fn) {
+        Reader prev = currentReader;
+        currentReader = reader;
+        try {
+            return fn.get();
+        } finally {
+            currentReader = prev;
+        }
+    }
+
+    private T value;
+    private final List<Dependent> dependents = new ArrayList<>();
+    private boolean pendingNotify;         // scope dirt awaiting frame boundary
+
+    // derived machinery (null for plain cells)
+    private final Supplier<T> compute;
+    private boolean dirty;                 // derived: needs recompute
+    private final List<State<?>> sources = new ArrayList<>();
+    private boolean computing;             // cycle guard
+
+    private State(T initial, Supplier<T> compute) {
+        this.value = initial;
+        this.compute = compute;
+        this.dirty = compute != null;
+    }
+
+    public static <T> State<T> of(T initial) {
+        return new State<>(initial, null);
+    }
+
+    /** Lazy derived cell: recomputes on read after any source changes. */
+    public static <T> State<T> derived(Supplier<T> fn) {
+        Objects.requireNonNull(fn, "fn");
+        return new State<>(null, fn);
+    }
+
+    public T get() {
+        if (compute != null && dirty) recompute();
+        if (currentReader != null) currentReader.onRead(this);
+        return value;
+    }
+
+    /** Untracked peek (diagnostics/tests). */
+    public T peek() {
+        if (compute != null && dirty) recompute();
+        return value;
+    }
+
+    public void set(T newValue) {
+        if (compute != null)
+            throw new IllegalStateException("derived state is read-only");
+        if (Objects.equals(value, newValue)) return;
+        value = newValue;
+        notifyDependents();
+    }
+
+    /** Derived dirt pushes synchronously; scope dirt waits for the frame
+     *  boundary (flushPending) — keeps the C1 accept path render-free. */
+    private void notifyDependents() {
+        for (Dependent d : new ArrayList<>(dependents)) {
+            if (d instanceof State<?>) d.invalidate();
+            else pendingNotify = true;
+        }
+    }
+
+    /** Host frame boundary: deliver deferred scope notifications. */
+    void flushPending() {
+        if (pendingNotify) {
+            pendingNotify = false;
+            for (Dependent d : new ArrayList<>(dependents)) {
+                if (!(d instanceof State<?>)) d.invalidate();
+            }
+        }
+    }
+
+    private void recompute() {
+        if (computing) throw new IllegalStateException("derived cycle");
+        computing = true;
+        try {
+            // re-collect sources: conditional deps must not pin stale cells
+            for (State<?> s : sources) s.dependents.remove(this);
+            sources.clear();
+            T nv = track(this::onRead, compute);
+            dirty = false;
+            if (!Objects.equals(value, nv)) {
+                value = nv;
+                notifyDependents();
+            }
+        } finally {
+            computing = false;
+        }
+    }
+
+    private void onRead(State<?> s) {
+        if (s != this && !sources.contains(s)) {
+            sources.add(s);
+            s.dependents.add(this);
+        }
+    }
+
+    // --- subscription (Host render/draw scopes register here) ---
+    void addDependent(Dependent d) {
+        if (!dependents.contains(d)) dependents.add(d);
+    }
+
+    void removeDependent(Dependent d) {
+        dependents.remove(d);
+    }
+
+    @Override public void invalidate() {   // derived cells: push dirt onward
+        if (compute != null && !dirty) {
+            dirty = true;
+            for (Dependent d : new ArrayList<>(dependents)) {
+                if (d instanceof State<?>) d.invalidate();
+                else pendingNotify = true;
+            }
+        }
+    }
+
+    @Override public String toString() {
+        return "State(" + (compute != null ? "derived" : String.valueOf(value)) + ")";
+    }
+}
