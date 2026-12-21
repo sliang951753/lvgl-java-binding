@@ -30,7 +30,8 @@ native/            C implementation (renderer + port layer + JNI bridge)
 java/              Java side: state model, widget tree, generated types
 tools/codegen/     LVGL header parser -> Java source generator
 CMakeLists.txt     Root build (FetchContent for LVGL, JNI wiring)
-docs/              Design documents
+docs/              Design documents (design.md = architecture + lessons;
+                 usage-manual.md = submit timing / frame contract rules)
 java/src/examples/ Sample applications (io.lvjb.examples) — OUTSIDE the
                  library tree; compiled to build/example-classes so
                  build/classes (the packaging unit) stays library-only

@@ -676,7 +676,8 @@ wire IDs; per-type C vtable; facades stay state-only).
     assertions stayed green (they inject records, not real batches).
     Rule: every `frame()` result goes to `submit()` in the same breath;
     real-machine assertions must exercise the write-back path, not just
-    the injected-record path.
+    the injected-record path. Normative app-facing rules:
+    `docs/usage-manual.md`.
 70. **scroll_dir is NOT scrollable (W5d)**: LVGL has two independent
     scroll knobs — `LV_OBJ_FLAG_SCROLLABLE` (may indev scroll this obj
     at all) and `scroll_dir` (which directions). Sending dir NONE to
