@@ -29,4 +29,12 @@ else
     echo "SKIP JNI examples (build/cm/liblvjb_native.so missing; cmake --build build/cm)" >&2
 fi
 
+# Full-app demo gate (bounded frames; DEMO_SELFTEST exercises the contracts)
+if [ -f build/cm/liblvjb_native.so ] && [ -d build/demo-classes ]; then
+    echo "== WidgetsDemo =="
+    DEMO_SELFTEST=1 java -Dlvjb.demo.frames=3 -Djava.library.path=build/cm \
+        -cp "build/classes:build/demo-classes" io.lvjb.demo.WidgetsDemo \
+        | tee /dev/stderr | grep -q "EXAMPLE OK"
+fi
+
 echo "ALL EXAMPLES OK"

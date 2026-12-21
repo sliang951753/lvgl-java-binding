@@ -57,6 +57,8 @@ public final class WidgetsDemo {
 
     public static void main(String[] args) throws Exception {
         boolean interactive = System.getenv("DEMO_INTERACTIVE") != null;
+        boolean selftest = System.getenv("DEMO_SELFTEST") != null;
+        int frames = Integer.getInteger("lvjb.demo.frames", 0);   // 0 = run forever
         NativeBridge.loadLibrary();
         int vw = Integer.getInteger("lvjb.demo.width", 480);
         int vh = Integer.getInteger("lvjb.demo.height", 640);
@@ -132,18 +134,75 @@ public final class WidgetsDemo {
 
         ByteBuffer eventBuf = ByteBuffer.allocateDirect(64 * EventRecord.SIZE)
                 .order(ByteOrder.LITTLE_ENDIAN);
+        // One declarative frame mounts the whole UI, then the main loop
+        // below owns ALL cadence (pump ~100ms ticks). No pumping between
+        // declaration steps — settle happens in the loop.
         submit(host.frame(null));
-        pumpFor(host, eventBuf, 25);
 
-        // W5d: original gauge animations, now driven by C (TRANSITION v2
-        // oscillate = forward+playback+infinite). Installed AFTER the start
-        // pose mounted so the reverse leg returns to 20 / 10, not 0.
+        // W5d: original gauge animations, driven by C (TRANSITION v2
+        // oscillate = forward+playback+infinite). The mount diff above is
+        // submitted BEFORE this policy diff is collected, so C sees the
+        // start pose first and the reverse leg returns to 20 / 10, not 0.
+        // No pump in between — submission order is what matters.
         installOsc(host, "g1-a1", PropId.VALUE, 100, 4100, 2700);
         installOsc(host, "g1-a2", PropId.VALUE, 100, 2600, 3200);
         installOsc(host, "g1-a3", PropId.VALUE, 100, 2800, 1800);
         installOsc(host, "g3-scale", PropId.SCALE_NEEDLE_VALUE, 60, 4100, 800);
         submit(host.store().collectDiff());
-        pumpFor(host, eventBuf, 4);
+
+        if (selftest) {
+            runSelfTest(host, eventBuf, activeTab, experience, birthday, calOpen,
+                    primaryIdx, desktop, tablet, mobile, mbps, revenue, sales, costs);
+        }
+
+        // Main loop: periodic data update + pump. Also the headless gate
+        // path (lvjb.demo.frames bounds it; EXAMPLE OK on clean exit).
+        System.out.println("DEMO RUNNING" + (interactive ? " (interactive)" : ""));
+        long t0 = System.currentTimeMillis();
+        boolean d1 = false, d2 = false, d3 = false;
+        int dv = 2100, tv = 1800, mv = 3200;
+        int frame = 0;
+        // W5d: ring values + needle are C-driven (oscillate policies).
+        // Java only mirrors the ORIGINAL 100ms session timer + reads the
+        // animated values back for the legend labels (poll, no upcall).
+        while (frames <= 0 || frame < frames) {
+            frame++;
+            dv += d1 ? -137 : 116; if (dv > 4500) d1 = true; if (dv < 1400) d1 = false;
+            tv += d2 ? -3 : 9;     if (tv > 4500) d2 = true; if (tv < 1400) d2 = false;
+            mv += d3 ? -57 : 76;   if (mv > 4500) d3 = true; if (mv < 1400) d3 = false;
+            long ms = System.currentTimeMillis() - t0;
+            desktop.set(dv); tablet.set(tv); mobile.set(mv);
+            // legend text mirrors the C anim phases (no upcalls; the
+            // original reads the anim value in its exec cb — here the
+            // same waveforms are recomputed for the labels only).
+            revenue.set(20 + (int) (40 + 40 * Math.sin(ms / 4100.0 * Math.PI)));
+            sales.set(20 + (int) (40 + 40 * Math.sin(ms / 2600.0 * Math.PI + 1)));
+            costs.set(20 + (int) (40 + 40 * Math.sin(ms / 2800.0 * Math.PI + 2)));
+            mbps.set(10 + (int) (25 + 25 * Math.sin(ms / 4100.0 * Math.PI)));
+            visitors.set((int) (ms / 3000));
+            pumpFor(host, eventBuf, 10);
+        }
+
+        NativeBridge.stop();
+        System.out.println("EXAMPLE OK: WidgetsDemo (3 tabs, mount + main-loop pump"
+                + (selftest ? ", selftest: C1 slider/tab, calendar pick, theme state, live gauges" : "")
+                + ")");
+    }
+
+    /**
+     * Opt-in contract assertions (DEMO_SELFTEST=1). This is the ONLY place
+     * besides the main loop that pumps: each assertion needs the C round
+     * trip to settle, so it advances a few ticks before checking — the
+     * same advanceTime() pattern the feature examples use. The app path
+     * (no env var) never calls this.
+     */
+    private static void runSelfTest(Host host, ByteBuffer eventBuf,
+            State<Integer> activeTab, State<Integer> experience,
+            State<String> birthday, State<Boolean> calOpen,
+            State<Integer> primaryIdx, State<Integer> desktop, State<Integer> tablet,
+            State<Integer> mobile, State<Integer> mbps, State<Integer> revenue,
+            State<Integer> sales, State<Integer> costs) throws InterruptedException {
+        pumpFor(host, eventBuf, 25);   // let the mount + osc policies settle
 
         Node tabsNode = host.node("tabs");
         if (tabsNode == null) throw new AssertionError("tabview must mount");
@@ -199,41 +258,6 @@ public final class WidgetsDemo {
         submit(host.frame(null));
         pumpFor(host, eventBuf, 10);
         if (host.submitCount() <= before) throw new AssertionError("gauge batch");
-
-        if (interactive) {
-            System.out.println("DEMO RUNNING (interactive)");
-            long t0 = System.currentTimeMillis();
-            boolean d1 = false, d2 = false, d3 = false;
-            int dv = 2100, tv = 1800, mv = 3200;
-            // W5d: ring values + needle are C-driven (oscillate policies).
-            // Java only mirrors the ORIGINAL 100ms session timer + reads the
-            // animated values back for the legend labels (poll, no upcall).
-            while (true) {
-                try {
-                    dv += d1 ? -137 : 116; if (dv > 4500) d1 = true; if (dv < 1400) d1 = false;
-                    tv += d2 ? -3 : 9;     if (tv > 4500) d2 = true; if (tv < 1400) d2 = false;
-                    mv += d3 ? -57 : 76;   if (mv > 4500) d3 = true; if (mv < 1400) d3 = false;
-                    long ms = System.currentTimeMillis() - t0;
-                    desktop.set(dv); tablet.set(tv); mobile.set(mv);
-                    // legend text mirrors the C anim phases (no upcalls; the
-                    // original reads the anim value in its exec cb — here the
-                    // same waveforms are recomputed for the labels only).
-                    revenue.set(20 + (int) (40 + 40 * Math.sin(ms / 4100.0 * Math.PI)));
-                    sales.set(20 + (int) (40 + 40 * Math.sin(ms / 2600.0 * Math.PI + 1)));
-                    costs.set(20 + (int) (40 + 40 * Math.sin(ms / 2800.0 * Math.PI + 2)));
-                    mbps.set(10 + (int) (25 + 25 * Math.sin(ms / 4100.0 * Math.PI)));
-                    visitors.set((int) (ms / 3000));
-                    pumpFor(host, eventBuf, 10);
-                } catch (Throwable t) {
-                    System.err.println("DEMO LOOP ERROR: " + t);
-                    t.printStackTrace();
-                    Thread.sleep(500);
-                }
-            }
-        }
-
-        NativeBridge.stop();
-        System.out.println("EXAMPLE OK: WidgetsDemo (3 tabs, C1 slider/tab, calendar pick, theme state, live gauges)");
     }
 
     private static El page(String name, El content) {

@@ -695,9 +695,12 @@ wire IDs; per-type C vtable; facades stay state-only).
     appends rev_ms + repeat per entry (v1 blobs unchanged);
     `Transition.oscillate(prop, fwd, rev, curve)` installs the loop and
     ONE target declaration starts it — zero further batches. The start
-    pose must mount in an EARLIER batch than policy+target, else the
-    reverse leg returns to the widget default instead of the declared
-    start. The anim whitelist grew a sparse tail (ARC_ANGLE_START/END,
+    pose must reach C BEFORE the policy+target records: mounting and
+    policy installation may share one pump window, but the mount diff
+    must be SUBMITTED before the policy diff is collected (the writer
+    buffer is reused — an unsubmitted diff is silently overwritten).
+    Otherwise the reverse leg returns to the widget default instead of
+    the declared start. The anim whitelist grew a sparse tail (ARC_ANGLE_START/END,
     SCALE_NEEDLE_VALUE); needle readback uses the last driven value
     (LVGL has no getter). SCALE_SECTIONS re-send now REPLACES (park
     surplus sections at an empty range — no remove API); GRID v2
