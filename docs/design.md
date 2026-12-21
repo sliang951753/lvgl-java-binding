@@ -881,6 +881,30 @@ wire IDs; per-type C vtable; facades stay state-only).
     STYLE_CLEAR call site against it, not just the one you're debugging.
     Note the arc's part-scoped clear (selector(2,0), KNOB part) does NOT
     touch MAIN-part width/height and is safe as-is.
+88. **Occluded-window screenshots lie in BOTH directions**: on Xvfb (no
+    backing store) `import -window <id>` of a covered window returns stale
+    or black content. This produced two false conclusions: ref_demo
+    "renders orange #F39621" (actually a stale capture — it was the Java
+    window's old pixels; R/B-swap theory was wrong) and identical diffs
+    for all three tabs (all captured Profile). Rule: `windowmove X Y` to
+    put the target on top — `windowraise` does NOT change pointer routing
+    on this WM (getmouselocation still lands on the other window), and
+    `windowactivate` errors out (no _NET_ACTIVE_WINDOW). Then capture
+    `-window root` and CROP the window's known geometry. Chain xdotool
+    actions race SDL's event queue: split click into move/down/up with
+    sleeps. Assert the tab underline x-position before trusting any diff.
+89. **PCT(100) height collapses to 0 inside a CONTENT-height track**:
+    Shop's cards declare height PCT(100) + max-height 300 in C (renders
+    ~294px); the binding's PCT(100) there resolves to 0 and the cards
+    vanish entirely. Kept fixed 300 (6px delta vs ref, documented at the
+    call site). Real binding limitation, not a demo bug — file under
+    pct-in-content-track when layout work resumes. Also: Analytics diff
+    (20.1%) is entirely the known DRAW_TASK_ADDED debt (gradient area
+    fill / bar gradients, analytics.c:600-680); Shop chart diff is
+    lv_rand() data vs our fixed data — not comparable, not a regression.
+    Profile is diff=0 after S3. The earlier 1396px switch delta was
+    state pollution from stray test clicks — restart the demo before
+    any parity run.
 
 
 

@@ -996,6 +996,12 @@ public final class WidgetsDemo {
                                             LvGridAlign.ALIGN_END, LvGridAlign.ALIGN_END)));
             items.add(item);
         }
+        // NOTE: source uses height PCT(100) + max-height 300 (shop.c:150).
+        // Fixed 300 renders 6px taller than ref (~294): inside wrap()'s
+        // CONTENT-height track LVGL resolves the pct against the flex
+        // track, but the binding's PCT(100) collapses to 0 there (cards
+        // vanish — measured). Keep 300 until pct-in-content-track is
+        // understood; the 6px is the only Shop layout delta.
         El products = card(vw).key("shop-products").width(Layout.pct(100))
                 .height(300)
                 .prop(PropId.STYLE_EXT, StyleDescriptor.ext()

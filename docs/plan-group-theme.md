@@ -36,7 +36,7 @@ Naive "theme commands / focus RPC" designs REJECTED below.
      extra lifetime management.
   Also unguarded upstream: `lv_obj_add_style` silently returns past
   `style_cnt == 63` (6-bit field). The sheet must check and report.
-- **S3 demo migration — CODE DONE, PIXELS UNVERIFIED.** `WidgetsDemo` now
+- **S3 demo migration — DONE, PIXELS VERIFIED.** `WidgetsDemo` now
   calls `setTheme(primary, RED, false, fontNormal)` and declares 4 shared
   slots (card / page / muted / primary-text). Measured palette switch:
   **4 ops for the whole tree** (1 THEME_SET + 1 STYLE_DEF + 2 chart SERIES
@@ -44,12 +44,8 @@ Naive "theme commands / focus RPC" designs REJECTED below.
   The FAB's `bgColor(primary)` was duplicate theme work and was deleted.
   Gates green: ctest 2/2, Java 226/226, examples ALL OK, base-only OK,
   selftest at 1280x720 + 480x640.
-  **NOT DONE: pixel parity.** The X11 surface went away mid-session (root
-  screenshot returns a single colour, no window maps) so Analytics / Shop
-  could not be diffed against `ref_demo`. Profile was diff 0 BEFORE this
-  migration; the migration changes how styles are delivered, so ALL THREE
-  tabs must be re-diffed once a display is available. Do not assume the
-  earlier Profile result still holds.
+  Pixel parity re-diffed post-migration via `tools/parity-diff.sh` on a
+  dedicated Xvfb (see lessons 88-89): **Profile diff = 0**.
 - **Shop list fix (follow-up).** Display came back (restart termux-x11;
   lesson 86 colour-count check). Shop "Top products" rows overlapped
   name/price: the row declared width/height BEFORE STYLE_CLEAR, which
@@ -58,8 +54,18 @@ Naive "theme commands / focus RPC" designs REJECTED below.
   Verified by yellow-row bbox probe: 130px -> 569px wide, prices
   right-aligned, 4 rows visible, no overlap (lesson 87). Card heights
   stay 300px + max-height 300 (PCT(100) experiment reverted — not the
-  cause). GRID_CAP probe bump reverted to 32. Pixel DIFF against
-  ref_demo still pending for all three tabs.
+  cause). GRID_CAP probe bump reverted to 32.
+- **3-tab parity audit — DONE.** `tools/parity-diff.sh` (Xvfb :2,
+  windowmove-to-front + root-crop capture, tab-underline assertion).
+  Profile 0 px. Shop delta = lv_rand() chart data (not comparable) +
+  6px card height: C uses PCT(100)+max-height 300 (~294px), but the
+  binding's PCT height inside a CONTENT track collapses to 0 (cards
+  vanish) — real limitation, fixed 300 kept, comment at call site
+  (lesson 89). Analytics 20.1% = known DRAW_TASK_ADDED debt (gradient
+  area/bar fills, analytics.c:600-680) + horizontal scrollbar. No new
+  regressions. Screenshot traps that produced false results are lesson
+  88 (stale occluded-window captures faked an "orange ref" and identical
+  per-tab diffs).
 
 ## 1. Current-state audit (what exists, what it implies)
 
