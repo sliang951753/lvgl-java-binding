@@ -50,6 +50,16 @@ Naive "theme commands / focus RPC" designs REJECTED below.
   migration; the migration changes how styles are delivered, so ALL THREE
   tabs must be re-diffed once a display is available. Do not assume the
   earlier Profile result still holds.
+- **Shop list fix (follow-up).** Display came back (restart termux-x11;
+  lesson 86 colour-count check). Shop "Top products" rows overlapped
+  name/price: the row declared width/height BEFORE STYLE_CLEAR, which
+  erased them (they ARE style props) and collapsed the row to ~130px
+  content width. Reordered clear-first (C demo order, shop.c:221-222).
+  Verified by yellow-row bbox probe: 130px -> 569px wide, prices
+  right-aligned, 4 rows visible, no overlap (lesson 87). Card heights
+  stay 300px + max-height 300 (PCT(100) experiment reverted — not the
+  cause). GRID_CAP probe bump reverted to 32. Pixel DIFF against
+  ref_demo still pending for all three tabs.
 
 ## 1. Current-state audit (what exists, what it implies)
 

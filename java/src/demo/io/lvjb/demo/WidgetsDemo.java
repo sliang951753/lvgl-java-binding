@@ -970,9 +970,13 @@ public final class WidgetsDemo {
         items.add(title("Top products", fontLarge));
         String[] prices = {"$722", "$411", "$917", "$64", "$805"};
         for (int i = 0; i < prices.length; i++) {
-            items.add(El.box().key("prod-" + i)
-                    .width(Layout.pct(100)).height(Layout.contentSize())
+            // STYLE_CLEAR FIRST: width/height ARE style props in LVGL —
+            // declaring them before the clear erases them and the row
+            // collapses to content size (the C demo does remove_style_all
+            // BEFORE set_size, shop.c:221-222). Same rule as wrap().
+            El item = El.box().key("prod-" + i)
                     .prop(PropId.STYLE_CLEAR, PropId.SELECTOR_ALL)
+                    .width(Layout.pct(100)).height(Layout.contentSize())
                     .prop(PropId.GRID, Layout.gridContainer(
                             new int[]{Layout.GRID_CONTENT, 5, Layout.gridFr(1), Layout.gridFr(1)},
                             new int[]{Layout.gridFr(1), Layout.gridFr(1)}))
@@ -989,7 +993,8 @@ public final class WidgetsDemo {
                                             LvGridAlign.ALIGN_START, LvGridAlign.ALIGN_START)),
                             El.label().key("prod-price-" + i).text(prices[i])
                                     .prop(PropId.GRID_CELL, Layout.gridCell(3, 1, 0, 1,
-                                            LvGridAlign.ALIGN_END, LvGridAlign.ALIGN_END))));
+                                            LvGridAlign.ALIGN_END, LvGridAlign.ALIGN_END)));
+            items.add(item);
         }
         El products = card(vw).key("shop-products").width(Layout.pct(100))
                 .height(300)

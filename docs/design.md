@@ -867,6 +867,20 @@ wire IDs; per-type C vtable; facades stay state-only).
     is listed. Also: two stale `ref_demo` processes were running at once,
     which made an unrelated `applyBatch failed: -1` look like an S3
     regression. Always `pgrep` for leftovers first.
+87. **width/height ARE style props — STYLE_CLEAR erases them**: the Shop
+    product rows declared `.width(PCT(100)).height(CONTENT)` BEFORE
+    `.prop(STYLE_CLEAR, SELECTOR_ALL)`, so the clear wiped the size and the
+    row collapsed to content width (~130px), crushing the 3-column grid
+    into name/price overlap. The C demo orders it correctly
+    (`remove_style_all` THEN `set_size`, shop.c:221-222). Diagnosis that
+    worked: paint one row yellow and measure the bbox — 130px wide proved
+    size loss; a `PAD_ALL=0` probe changed NOTHING (13007 px identical),
+    ruling padding out. After the reorder: bbox 569px wide, prices
+    right-aligned, overlap gone. The wrap() comment already knew this rule
+    ("STYLE_CLEAR must be declared BEFORE any local prop") — audit every
+    STYLE_CLEAR call site against it, not just the one you're debugging.
+    Note the arc's part-scoped clear (selector(2,0), KNOB part) does NOT
+    touch MAIN-part width/height and is safe as-is.
 
 
 
