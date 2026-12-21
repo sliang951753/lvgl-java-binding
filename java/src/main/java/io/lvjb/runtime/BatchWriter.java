@@ -22,6 +22,8 @@ public final class BatchWriter {
     public static final int OP_REPARENT = 4;
     public static final int OP_REORDER = 5;
     public static final int OP_THEME_SET = 6;
+    public static final int OP_STYLE_DEF = 7;
+    public static final int OP_STYLE_DEL = 8;
 
     public static final int VT_I32 = 1;
     public static final int VT_U32 = 2;
@@ -74,6 +76,24 @@ public final class BatchWriter {
         ensure(12);
         buf.put((byte) OP_THEME_SET).putInt(primaryArgb).putInt(secondaryArgb)
            .put((byte) (dark ? 1 : 0)).put((byte) fontSize).putShort((short) 0);
+        opCount++;
+    }
+
+    /**
+     * S1: define/replace a shared style. {@code payload} is Style.encode():
+     * ver u8 | pad u8 | prop_count u16 | entries(prop u8|vt u8|pad u16|val u32).
+     * Not node-scoped; C refreshes every attached node in one call.
+     */
+    public void styleDef(int styleId, byte[] payload) {
+        ensure(5 + payload.length);
+        buf.put((byte) OP_STYLE_DEF).putInt(styleId).put(payload);
+        opCount++;
+    }
+
+    /** S1: free a shared style (C unbinds it from all users first). */
+    public void styleDel(int styleId) {
+        ensure(5);
+        buf.put((byte) OP_STYLE_DEL).putInt(styleId);
         opCount++;
     }
 

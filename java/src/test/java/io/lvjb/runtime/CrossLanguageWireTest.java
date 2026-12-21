@@ -21,6 +21,12 @@ class CrossLanguageWireTest {
 
     public static final Path FIXTURE =
             Path.of(System.getProperty("user.dir"), "build", "wire-fixture.bin");
+    public static final Path SHARED_FIXTURE =
+            Path.of(System.getProperty("user.dir"), "build", "wire-shared.bin");
+    public static final Path RESKIN_FIXTURE =
+            Path.of(System.getProperty("user.dir"), "build", "wire-reskin.bin");
+    public static final Path DEL_FIXTURE =
+            Path.of(System.getProperty("user.dir"), "build", "wire-styledel.bin");
 
     @Test
     void writeFixtureForCTest() throws Exception {
@@ -38,6 +44,31 @@ class CrossLanguageWireTest {
         ByteBuffer batch = s.collectDiff();
         assertNotNull(batch);
         byte[] wire = RuntimePump.wireBytes(batch);
+
+        // S1 shared-style fixture: a SECOND batch, written by the same Java
+        // encoder, proving STYLE_DEF / PROP_STYLES / STYLE_DEL agree with C.
+        // (Hand-written LE bytes caused two false bug reports before; the
+        // fixture is always Java-generated now.)
+        StateStore s2 = new StateStore();
+        StyleSlot card = StyleSlot.of("fixture-card");
+        s2.setStyle(card, Style.builder()
+                .bgColor(0xFF204060).radius(7).padAll(9).build());
+        Node a = s2.create(WidgetType.OBJ, null);            // id 1
+        Node bb = s2.create(WidgetType.OBJ, null);           // id 2
+        a.set(PropId.STYLES, StyleBinding.builder().add(card).build());
+        bb.set(PropId.STYLES, StyleBinding.builder().add(card).build());
+        byte[] shared = RuntimePump.wireBytes(s2.collectDiff());
+        Files.createDirectories(FIXTURE.getParent());
+        Files.write(SHARED_FIXTURE, shared);
+        // re-skin: SAME slot id, new contents => exactly ONE op, no node ops
+        s2.setStyle(card, Style.builder()
+                .bgColor(0xFF903010).radius(7).padAll(9).build());
+        byte[] reskin = RuntimePump.wireBytes(s2.collectDiff());
+        Files.write(RESKIN_FIXTURE, reskin);
+        // delete the style => one STYLE_DEL
+        s2.deleteStyle(card);
+        byte[] del = RuntimePump.wireBytes(s2.collectDiff());
+        Files.write(DEL_FIXTURE, del);
 
         Files.createDirectories(FIXTURE.getParent());
         Files.write(FIXTURE, wire);

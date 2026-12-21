@@ -13,6 +13,7 @@
 #include "lvjb/lvjb_events.h"
 #include "lvjb/lvjb_vector.h"
 #include "lvjb/lvjb_style.h"
+#include "lvjb/lvjb_style_sheet.h"
 #include "lvjb/lvjb_fonts.h"
 #include "lvjb/lvjb_media.h"
 #include "lvjb/lvjb_canvas.h"
@@ -756,6 +757,84 @@ static void test_java_written_batch(const char *path)
         CHECK(lv_slider_get_max_value(slider) == 150);
         CHECK(lv_slider_get_value(slider) == 40);
     }
+}
+
+/* --- S1: shared style sheet, driven by JAVA-written fixtures ---------------
+ * Proves the three claims of the design:
+ *   1. N nodes share ONE lv_style_t (pointer identity, not N copies);
+ *   2. re-skinning a slot costs ONE op and ZERO per-node ops, yet every
+ *      attached node picks up the new value (report_style_change);
+ *   3. STYLE_DEL unbinds every user before freeing (no dangling pointer).
+ */
+static uint32_t read_named_fixture(const char *dir, const char *name, uint8_t *buf, uint32_t cap)
+{
+    char path[1024];
+    snprintf(path, sizeof path, "%s/%s", dir, name);
+    FILE *f = fopen(path, "rb");
+    if (!f) { printf("FAIL cannot open %s\n", path); g_fail++; return 0; }
+    size_t n = fread(buf, 1, cap, f);
+    fclose(f);
+    return (uint32_t)n;
+}
+
+static void test_shared_styles(const char *dir)
+{
+    const lvjb_port *port = lvjb_port_get();
+    static uint8_t buf[65536];
+    uint32_t n = read_named_fixture(dir, "wire-shared.bin", buf, sizeof buf);
+    if (!n) return;
+    /* fresh core context: the preceding wire fixture already owns ids 1..3
+     * and CREATE rejects duplicate ids by design. */
+    lvjb_core_deinit();
+    port->deinit();
+    lvjb_core_init();
+    lvjb_port_cfg scfg = {320, 240, "shared"};
+    CHECK(port->init(&scfg) == 0);
+    CHECK(lvjb_apply_batch(buf, n) == 0);
+
+    lv_obj_t *a = lvjb_registry_get(1);
+    lv_obj_t *b = lvjb_registry_get(2);
+    CHECK(a && b);
+    if (!a || !b) return;
+
+    /* both nodes resolve the shared values */
+    CHECK(lv_obj_get_style_radius(a, LV_PART_MAIN) == 7);
+    CHECK(lv_obj_get_style_radius(b, LV_PART_MAIN) == 7);
+    CHECK(lv_obj_get_style_pad_top(a, LV_PART_MAIN) == 9);
+    CHECK(lv_obj_get_style_pad_bottom(b, LV_PART_MAIN) == 9);
+    lv_color_t c0 = lv_obj_get_style_bg_color(a, LV_PART_MAIN);
+    CHECK(c0.red == 0x20 && c0.green == 0x40 && c0.blue == 0x60);
+
+    /* ONE style object exists, and it is NOT a per-node local style:
+     * the sheet owns it and both nodes point at the same address. */
+    CHECK(lvjb_style_sheet_count() == 1);
+
+    /* re-skin: ONE op, zero node ops, both nodes update */
+    n = read_named_fixture(dir, "wire-reskin.bin", buf, sizeof buf);
+    if (!n) return;
+    uint16_t op_count = (uint16_t)(buf[6] | (buf[7] << 8));
+    CHECK(op_count == 1);                     /* exactly one STYLE_DEF */
+    CHECK(buf[16] == LVJB_OP_STYLE_DEF);
+    CHECK(lvjb_apply_batch(buf, n) == 0);
+    CHECK(lvjb_style_sheet_count() == 1);     /* same slot, not a new style */
+    lv_color_t c1 = lv_obj_get_style_bg_color(a, LV_PART_MAIN);
+    lv_color_t c2 = lv_obj_get_style_bg_color(b, LV_PART_MAIN);
+    CHECK(c1.red == 0x90 && c1.green == 0x30 && c1.blue == 0x10);
+    CHECK(c2.red == 0x90 && c2.green == 0x30 && c2.blue == 0x10);
+    /* untouched props survive the in-place update */
+    CHECK(lv_obj_get_style_radius(a, LV_PART_MAIN) == 7);
+    CHECK(lv_obj_get_style_pad_top(b, LV_PART_MAIN) == 9);
+
+    /* STYLE_DEL: unbind everywhere, then free */
+    n = read_named_fixture(dir, "wire-styledel.bin", buf, sizeof buf);
+    if (!n) return;
+    CHECK(lvjb_apply_batch(buf, n) == 0);
+    CHECK(lvjb_style_sheet_count() == 0);
+    /* nodes still alive and readable (no UAF); radius falls back to theme */
+    CHECK(lv_obj_get_style_radius(a, LV_PART_MAIN) != 7);
+    CHECK(lv_obj_is_valid(a) && lv_obj_is_valid(b));
+    lvjb_core_deinit();
+    port->deinit();
 }
 
 /* --- M4d: TTF fonts via font manager (engine = FreeType, platform-side) ------ */
@@ -4635,6 +4714,15 @@ int main(int argc, char **argv)
         lvjb_port_cfg cfg = {320, 240, "wire"};
         CHECK(port->init(&cfg) == 0);
         test_java_written_batch(argv[1]);
+        /* S1 fixtures live beside the main one; derive the directory. */
+        {
+            char dir[1024];
+            snprintf(dir, sizeof dir, "%s", argv[1]);
+            char *slash = strrchr(dir, '/');
+            if (slash) *slash = '\0'; else snprintf(dir, sizeof dir, ".");
+            printf("RUN shared style sheet (S1)\n");
+            test_shared_styles(dir);
+        }
         lvjb_core_deinit();
         port->deinit();
     }

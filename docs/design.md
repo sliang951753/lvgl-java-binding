@@ -816,4 +816,37 @@ wire IDs; per-type C vtable; facades stay state-only).
     u32s must be byte-reversed. When a C assertion on a fresh op fails,
     decode the fixture by hand BEFORE touching the implementation —
     and prefer a Java-written fixture (`BatchWriter`) over hand bytes.
+82. **A shared style makes re-skinning O(styles), not O(nodes)**: every
+    pre-S1 style write went through `lv_obj_set_local_style_prop`, which
+    allocates a PRIVATE `lv_style_t` per (node, selector). `lv_obj_add_style`
+    stores only a POINTER, so 20 cards sharing a look cost one style object,
+    and rewriting it plus `lv_obj_report_style_change` refreshes all 20 with
+    ONE op (measured: `SharedStyleExample`, 20 cards / 2 slots / 2 ops).
+    Three rules make it safe, all source-verified:
+    (a) never `lv_style_reset` a live shared style — `remove_style_core`
+        (`lv_obj_style.c:1659`) resets+frees anything flagged `is_local`, and
+        a running transition may be reading the value array. Overwrite in
+        place with `lv_style_set_prop`; remove only the props a new
+        declaration dropped.
+    (b) bind by DIFF, never full re-bind — `lv_obj_add_style` calls
+        `remove_trans_styles` (`:130`) then `lv_obj_remove_style` (`:133`),
+        so re-adding an attached style silently kills its transitions.
+    (c) `STYLE_DEL` must unbind every user BEFORE freeing, and must be
+        emitted AFTER node deletes in the same frame.
+    The `lv_grad_dsc_t` lifetime worry was unfounded: `LV_STYLE_BG_GRAD` has
+    flag 0 and `lv_obj_draw.c:83-88` reads the scalar grad props, so the
+    existing STYLE_EXT 26-29 ids carry gradients with no embedded pointer.
+83. **`style_cnt` is a 6-bit field with no public getter**: LVGL 9.6 keeps it
+    in `lv_obj_private.h` and `lv_obj_add_style` silently returns past 63.
+    Since this project never includes private headers, bound what we own
+    (the sheet refuses >63 shared bindings per node, Java throws too) rather
+    than reaching into the struct. Necessary-not-sufficient: theme and local
+    styles also consume slots.
+84. **A C test that reuses node ids from an earlier fixture fails for the
+    wrong reason**: `op_create` rejects duplicate ids by design, so a second
+    fixture starting at id 1 looked like an S1 decoder bug. Give each
+    fixture-driven test its own core+port context. Diagnose by decoding the
+    Java-written bytes first (a 20-line Python LE walk settled it in one
+    step) — the bytes were correct all along.
+
 

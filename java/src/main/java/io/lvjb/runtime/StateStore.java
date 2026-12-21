@@ -27,6 +27,12 @@ public final class StateStore {
      *  every frame does NOT re-init the theme every frame. */
     private int[] pendingTheme;
     private int[] sentTheme;
+    /** S1: shared styles declared into slots, emitted BEFORE any node op so
+     *  a PROP_STYLES binding in the same batch can reference them.
+     *  Compared by value: re-declaring equal contents costs nothing. */
+    private final Map<Integer, Style> sentStyles = new LinkedHashMap<>();
+    private final Map<Integer, Style> pendingStyles = new LinkedHashMap<>();
+    private final java.util.Set<Integer> pendingStyleDels = new java.util.LinkedHashSet<>();
 
     /** Wire the dispatcher so delete() also drops the node's listeners. */
     public void setDispatcher(EventDispatcher d) { this.dispatcher = d; }
@@ -84,8 +90,37 @@ public final class StateStore {
         pendingTheme = t;
     }
 
+    /**
+     * S1: declare the contents of a shared style slot. Idempotent BY VALUE.
+     * A real change costs ONE OP_STYLE_DEF and refreshes every attached node
+     * on the C side via lv_obj_report_style_change — no per-node ops.
+     */
+    public void setStyle(StyleSlot slot, Style style) {
+        java.util.Objects.requireNonNull(style, "style");
+        Style sent = sentStyles.get(slot.id());
+        if (sent != null && sent.equals(style)) return;
+        Style pend = pendingStyles.get(slot.id());
+        if (pend != null && pend.equals(style)) return;
+        pendingStyles.put(slot.id(), style);
+        pendingStyleDels.remove(slot.id());
+    }
+
+    /** Convenience: declare a slot's current contents. */
+    public void setStyle(StyleSlot slot) {
+        Style s = slot.get();
+        if (s == null) throw new IllegalStateException("slot never set: " + slot);
+        setStyle(slot, s);
+    }
+
+    /** S1: free a shared style. C unbinds it from every node first. */
+    public void deleteStyle(StyleSlot slot) {
+        pendingStyles.remove(slot.id());
+        if (sentStyles.containsKey(slot.id())) pendingStyleDels.add(slot.id());
+    }
+
     public boolean hasPendingChanges() {
         if (pendingTheme != null) return true;
+        if (!pendingStyles.isEmpty() || !pendingStyleDels.isEmpty()) return true;
         if (!pendingDeletes.isEmpty()) return true;
         for (Node n : nodes.values()) {
             if (n.created || n.dirtyStructure || n.dirtyReorder || !n.dirtyProps.isEmpty()) return true;
@@ -112,6 +147,17 @@ public final class StateStore {
             w.themeSet(t[0], t[1], t[2] != 0, t[3]);
             sentTheme = t;
             pendingTheme = null;
+        }
+
+        // 0b) shared style definitions BEFORE any node op: a PROP_STYLES
+        // binding later in this same batch must find the style already
+        // defined. Definitions are idempotent create-or-update on the C side.
+        if (!pendingStyles.isEmpty()) {
+            for (Map.Entry<Integer, Style> e : pendingStyles.entrySet()) {
+                w.styleDef(e.getKey(), e.getValue().encode());
+                sentStyles.put(e.getKey(), e.getValue());
+            }
+            pendingStyles.clear();
         }
 
         // 1) creates in id order (creation order guarantees parent-first)
@@ -171,6 +217,16 @@ public final class StateStore {
             Node n = pendingDeletes.poll();
             w.delete(n.id);
             nodes.remove(n.id);
+        }
+        // 5) shared-style frees LAST: C unbinds the style from every node
+        // before resetting it, so node deletes above must land first (a
+        // deleted node's obj is already gone; unbinding it would be a UAF).
+        if (!pendingStyleDels.isEmpty()) {
+            for (Integer sid : pendingStyleDels) {
+                w.styleDel(sid);
+                sentStyles.remove(sid);
+            }
+            pendingStyleDels.clear();
         }
         return w.finish(++seq);
     }

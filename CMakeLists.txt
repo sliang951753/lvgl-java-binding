@@ -60,6 +60,7 @@ add_library(lvjb_core STATIC
     native/src/core/lvjb_events.c
     native/src/core/lvjb_vector.c
     native/src/core/lvjb_style.c
+    native/src/core/lvjb_style_sheet.c
     native/src/core/lvjb_fonts.c
     native/src/core/lvjb_media.c
     native/src/core/lvjb_forms.c

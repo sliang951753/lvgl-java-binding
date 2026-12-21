@@ -44,6 +44,15 @@ enum lvjb_op {
      * LV_FONT_DEFAULT; this op re-bakes every theme style with the app's
      * palette + font (what lv_demo_widgets_components_init does). */
     LVJB_OP_THEME_SET = 6,
+    /* S1 (append-only): shared style sheet. Not node-scoped.
+     * style_id u32 | ver u8 | pad u8 | prop_count u16 |
+     *   entries: style_prop u8 | value_type u8 | pad u16 | value u32
+     * Idempotent create-or-update of a REAL lv_style_t. The declaration is
+     * the FULL content: props absent from it are removed. Never resets the
+     * style object (live nodes / transitions may be reading it). */
+    LVJB_OP_STYLE_DEF = 7,
+    /* S1: style_id u32. Unbinds from every user, then frees. Idempotent. */
+    LVJB_OP_STYLE_DEL = 8,
 };
 
 /** UPDATE value types (u8 on wire). */
@@ -304,6 +313,13 @@ enum lvjb_prop_id {
                                        * bit1 = scroll child (x,y = child node
                                        * id in x) into view, bit2 recursive. */
     LVJB_PROP_SCROLL_ON_FOCUS  = 148, /* I32 0/1: LV_OBJ_FLAG_SCROLL_ON_FOCUS */
+    LVJB_PROP_STYLES           = 149, /* BLOB: ver u8 | count u8 | pad u16 |
+                                       * entries: style_id u32 | selector u32.
+                                       * Full ordered list of SHARED styles for
+                                       * this node, applied as a minimal diff so
+                                       * untouched bindings keep their running
+                                       * transitions. Must be sent AFTER any
+                                       * STYLE_CLEAR for the same node. */
 };
 
 /** Event mask bits (mirrors EventMask.java). */

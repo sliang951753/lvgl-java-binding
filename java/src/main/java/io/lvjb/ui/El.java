@@ -171,6 +171,30 @@ public final class El {
     public El prop(int propId, int value)    { return withProp(propId, value); }
     public El prop(int propId, float value)  { return withProp(propId, value); }
 
+    /**
+     * Bind SHARED styles (S1). One {@code lv_style_t} per slot is referenced
+     * by pointer from every node that binds it, so N widgets sharing a look
+     * cost one style object, and re-skinning a slot refreshes all of them
+     * with a single op — no per-node UPDATE.
+     *
+     * <p>The slots' CONTENTS are declared separately via
+     * {@code StateStore.setStyle(slot, style)} (or {@code slot.set(...)} plus
+     * {@code setStyle(slot)}); this call only declares the binding.
+     *
+     * <p>Shared styles sit BELOW local props in LVGL's cascade, so a local
+     * {@code bgColor()} on the same node still wins.
+     */
+    public El style(io.lvjb.runtime.StyleSlot... slots) {
+        io.lvjb.runtime.StyleBinding.Builder b = io.lvjb.runtime.StyleBinding.builder();
+        for (io.lvjb.runtime.StyleSlot s : slots) b.add(s);
+        return withProp(io.lvjb.runtime.PropId.STYLES, b.build());
+    }
+
+    /** Bind shared styles with explicit part/state selectors. */
+    public El style(io.lvjb.runtime.StyleBinding.Builder binding) {
+        return withProp(io.lvjb.runtime.PropId.STYLES, binding.build());
+    }
+
     // --- geometry / common props (ids via PropId — no bare numbers) ---
     public El x(int v)          { return withProp(io.lvjb.runtime.PropId.X, v); }
     public El y(int v)          { return withProp(io.lvjb.runtime.PropId.Y, v); }

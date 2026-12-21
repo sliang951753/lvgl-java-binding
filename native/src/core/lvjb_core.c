@@ -14,6 +14,7 @@
 #include "lvjb/lvjb_events.h"
 #include "lvjb/lvjb_vector.h"
 #include "lvjb/lvjb_style.h"
+#include "lvjb/lvjb_style_sheet.h"
 #include "lvjb/lvjb_fonts.h"
 #include "lvjb/lvjb_media.h"
 #include "lvjb/lvjb_forms.h"
@@ -259,6 +260,9 @@ static bool apply_generic_prop(uint32_t id, lv_obj_t *obj, uint16_t prop, const 
         case LVJB_PROP_STYLE_EXT:
             return v->type == LVJB_VT_BLOB &&
                    lvjb_style_ext(obj, v->blob, v->blob_len);
+        case LVJB_PROP_STYLES:
+            return v->type == LVJB_VT_BLOB &&
+                   lvjb_style_sheet_bind(obj, id, v->blob, v->blob_len);
         case LVJB_PROP_FLEX:
             return v->type == LVJB_VT_BLOB &&
                    lvjb_layout_flex(obj, v->blob, v->blob_len);
@@ -498,6 +502,7 @@ static void on_registry_remove(uint32_t id, lv_obj_t *obj)
     lvjb_media2_forget(id);
     lvjb_canvas_forget(id);
     lvjb_canvas_src_release(obj);
+    lvjb_style_sheet_forget(id);
 }
 
 int lvjb_core_init(void)
@@ -512,6 +517,7 @@ int lvjb_core_init(void)
 void lvjb_core_deinit(void)
 {
     lvjb_registry_deinit();
+    lvjb_style_sheet_deinit();
     lvjb_assets_deinit();
     lvjb_fonts_deinit();
 }
@@ -551,6 +557,34 @@ static int op_theme_set(cursor *c)
     return 0;
 }
 
+/* --- STYLE_DEF / STYLE_DEL (S1) --------------------------------------------- */
+
+/* The payload after style_id is the descriptor blob; hand it to the sheet
+ * verbatim so Java owns one encoding for both STYLE_EXT and the sheet. */
+static int op_style_def(cursor *c)
+{
+    uint32_t style_id = rd_u32(c);
+    if (c->bad) return -4;
+    const uint8_t *blob = c->p;
+    uint32_t remain = (uint32_t)(c->end - c->p);
+    if (remain < 4) return -4;
+    /* prop_count lives at blob+2; each entry is 8 bytes. Consume exactly
+     * the declared length so following ops stay aligned. */
+    uint16_t n = (uint16_t)(blob[2] | (blob[3] << 8));
+    uint32_t need = 4u + (uint32_t)n * 8u;
+    if (remain < need) return -4;
+    if (!lvjb_style_sheet_def(style_id, blob, need)) return -4;
+    c->p += need;
+    return 0;
+}
+
+static int op_style_del(cursor *c)
+{
+    uint32_t style_id = rd_u32(c);
+    if (c->bad) return -4;
+    return lvjb_style_sheet_del(style_id) ? 0 : -4;
+}
+
 int lvjb_apply_batch(const void *buf, uint32_t len)
 {
     if (!buf || len < sizeof(lvjb_batch_header)) return -1;
@@ -582,6 +616,8 @@ int lvjb_apply_batch(const void *buf, uint32_t len)
             case LVJB_OP_REPARENT: rc = op_reparent(&c); break;
             case LVJB_OP_REORDER:  rc = op_reorder(&c); break;
             case LVJB_OP_THEME_SET: rc = op_theme_set(&c); break;
+            case LVJB_OP_STYLE_DEF: rc = op_style_def(&c); break;
+            case LVJB_OP_STYLE_DEL: rc = op_style_del(&c); break;
             default:
                 fprintf(stderr, "lvjb: unknown op %u\n", op);
                 lvjb_events_suppress_pop();

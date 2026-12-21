@@ -13,8 +13,14 @@ Naive "theme commands / focus RPC" designs REJECTED below.
   via `lv_obj_report_style_change(NULL)`; zero per-node ops. Emitted
   frame-first, idempotent by value. Gates: `test_theme_set`,
   `StateStoreTest.themeSetEmittedFirstAndIdempotentByValue`.
-- **S1 shared styles (`lv_style_t` sheet) — NEXT.** Review of the proposed
-  design found three corrections, all source-verified:
+- **S1 shared styles — DONE** (`OP_STYLE_DEF`=7, `OP_STYLE_DEL`=8,
+  `PROP_STYLES`=149; `native/src/core/lvjb_style_sheet.c`, Java `Style` /
+  `StyleSlot` / `StyleBinding` / `El.style(...)`). Measured: 20 cards sharing
+  2 slots re-skin in **2 ops** with zero per-node UPDATEs
+  (`SharedStyleExample`). Gates: `test_shared_styles` (driven by
+  Java-written fixtures), `SharedStyleTest` (8 cases).
+  Review of the proposed design found three corrections, all source-verified
+  and all implemented:
   1. *create-or-replace via `lv_style_reset` is UAF-prone* —
      `remove_style_core` (`lv_obj_style.c:1659`) resets+frees anything it
      deems local. Overwrite in place with `lv_style_set_prop` instead;
@@ -30,8 +36,9 @@ Naive "theme commands / focus RPC" designs REJECTED below.
      extra lifetime management.
   Also unguarded upstream: `lv_obj_add_style` silently returns past
   `style_cnt == 63` (6-bit field). The sheet must check and report.
-- **S3 demo migration** — after S1; replace hand-copied theme constants
-  with `setTheme` + shared slots, and measure re-skin batch size.
+- **S3 demo migration — NEXT.** Replace hand-copied theme constants in
+  `WidgetsDemo` with `setTheme` + shared slots, then re-check Analytics /
+  Shop pixel parity against `ref_demo` (Profile is already diff 0).
 
 ## 1. Current-state audit (what exists, what it implies)
 

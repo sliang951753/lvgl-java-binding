@@ -36,6 +36,7 @@ public final class PropId {
     public static final int SHADOW       = 25;  // BLOB StyleDescriptor.shadow
     public static final int TEXT_STYLE   = 26;  // BLOB StyleDescriptor.text (font size id/align/spaces)
     public static final int STYLE_EXT    = 27;  // BLOB StyleDescriptor.props (part/state scoped entries)
+    public static final int STYLES       = 149; // BLOB shared-style binding list (StyleBinding)
     // --- M4c: layout descriptors ---
     public static final int FLEX         = 28;  // BLOB Layout.flexContainer
     public static final int FLEX_ITEM    = 29;  // BLOB Layout.flexItem
