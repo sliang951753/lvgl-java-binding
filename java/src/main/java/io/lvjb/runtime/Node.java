@@ -65,6 +65,26 @@ public final class Node {
     public Node set(int propId, Color value)  { return set(propId, (Object) value); }
     public Node set(int propId, byte[] value) { return set(propId, (Object) value.clone()); }
 
+    /** Command-shaped prop: ALWAYS marks dirty, even when the value equals
+     *  the previous one. For pull-style props whose VALUE is a trigger, not
+     *  state (CAL_PICK: "read the pressed date NOW"). set() would dedupe the
+     *  second identical trigger and silently swallow it. */
+    public Node command(int propId, int value) {
+        checkAlive();
+        props.put(propId, value);
+        dirtyProps.put(propId, value);
+        return this;
+    }
+
+    /** Blob-valued command (e.g. SCROLL_TO): same always-dirty semantics. */
+    public Node command(int propId, byte[] value) {
+        checkAlive();
+        byte[] copy = value.clone();
+        props.put(propId, copy);
+        dirtyProps.put(propId, copy);
+        return this;
+    }
+
     @SuppressWarnings("unchecked")
     public <T> T get(int propId) { return (T) props.get(propId); }
 

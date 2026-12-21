@@ -202,6 +202,51 @@ public final class PropId {
     public static final int CLICKABLE       = 138; // I32 0/1
     public static final int CAL_PICK        = 139; // I32 1: emit pressed date
     public static final int SCALE_NEEDLE_VALUE = 140; // I32 needle target value
+    /** I32 0/1: LV_OBJ_FLAG_FLOATING — out of flex/grid flow AND scroll
+     *  extent. ALIGN alone does NOT remove a child from layout flow. */
+    public static final int FLOATING        = 141;
+    // --- W5c: original-demo LARGE parity (append-only) ---
+    /** I32 selector (part|state<<8): remove ALL styles for it (theme+local).
+     *  0xFFFF clears every part/state. Use SELECTOR_ALL. */
+    public static final int STYLE_CLEAR     = 142;
+    public static final int SELECTOR_ALL    = 0xFFFF;
+    /** I32 px: pad_left on the tabview's tab bar (LARGE branding half). */
+    public static final int TAB_BAR_PAD_LEFT = 143;
+    /** I32 0/1: scroll chaining to parent (default ON). OFF keeps inner
+     *  scrolls (chart horizontal pan) local to the widget. */
+    public static final int SCROLL_CHAIN    = 144;
+    /** I32 px length: create an owned LINE needle on a round scale (no image
+     *  asset). Drive with SCALE_NEEDLE_VALUE. */
+    public static final int SCALE_LINE_NEEDLE = 145;
+    // --- W5d: scroll knob family completed (append-only) ---
+    /** I32 0/1: LV_OBJ_FLAG_SCROLLABLE — the master switch for indev
+     *  scrolling. INDEPENDENT of SCROLL_MODE (direction mask): to disable
+     *  scrolling on a container send scrollable(false), NOT scrollMode(0)
+     *  (dir NONE leaves the flag on but kills direction tests). */
+    public static final int SCROLLABLE      = 146;
+    /** BLOB {@link #scrollTo}: command-shaped scroll. Use Node.command /
+     *  Host command path — same value re-fires. */
+    public static final int SCROLL_TO       = 147;
+    /** I32 0/1: LV_OBJ_FLAG_SCROLL_ON_FOCUS (default true). */
+    public static final int SCROLL_ON_FOCUS = 148;
+
+    /** Scroll-by descriptor: raw pixel offsets, optional animation. */
+    public static byte[] scrollTo(int dx, int dy, boolean anim) {
+        return scrollBlob(dx, dy, anim ? 1 : 0);
+    }
+
+    /** Scroll-child-into-view descriptor: childNodeId is revealed by
+     *  scrolling its ancestors. recursive climbs all scrollable ancestors
+     *  (lv_obj_scroll_to_view_recursive). */
+    public static byte[] scrollIntoView(int childNodeId, boolean recursive, boolean anim) {
+        return scrollBlob(childNodeId, 0, (anim ? 1 : 0) | 2 | (recursive ? 4 : 0));
+    }
+
+    private static byte[] scrollBlob(int x, int y, int flags) {
+        return java.nio.ByteBuffer.allocate(12)
+                .order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                .putInt(x).putInt(y).putInt(flags).array();
+    }
 
     /** Buffer descriptor for {@link #CANVAS_BUFFER}. v1: ARGB8888 only. */
     public static byte[] canvasBuffer(int w, int h) {

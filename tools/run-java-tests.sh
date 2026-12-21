@@ -34,6 +34,12 @@ fi
 # to a SEPARATE output dir — build/classes stays packaging-clean.
 javac --release 11 -cp build/classes -d build/example-classes \
     $(find java/src/examples -name '*.java')
+# full-app demos (java/src/demo) — same boundary, own output dir
+if [ -d java/src/demo ]; then
+    mkdir -p build/demo-classes
+    javac --release 11 -cp build/classes -d build/demo-classes \
+        $(find java/src/demo -name '*.java')
+fi
 javac --release 11 -cp "build/classes:$JUNIT_JAR" -d build/test-classes \
     $(find java/src/test/java -name '*.java')
 

@@ -56,6 +56,9 @@ public final class StyleDescriptor {
             STYLE_ARC_OPA = 18, STYLE_ARC_ROUNDED = 19, STYLE_TEXT_OPA = 20,
             STYLE_MARGIN_ALL = 21, STYLE_LENGTH = 22, STYLE_MAX_HEIGHT = 23,
             STYLE_LINE_WIDTH = 24, STYLE_LINE_COLOR = 25;
+    // W5c (append-only): per-selector bg gradient (chart area fill etc.)
+    public static final int STYLE_BG_GRAD_COLOR = 26, STYLE_BG_GRAD_DIR = 27,
+            STYLE_BG_MAIN_STOP = 28, STYLE_BG_GRAD_STOP = 29;
 
     public static int selector(int part, int stateMask) {
         if (part < 0 || part > 5) throw new IllegalArgumentException("part " + part);

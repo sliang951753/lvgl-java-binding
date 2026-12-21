@@ -67,6 +67,13 @@ bool lvjb_display_scale_needle(lv_obj_t *scale, uint32_t node_id, uint32_t needl
 /** Drive the registered needle to a value (lv_scale_set_image_needle_value). */
 bool lvjb_display_scale_needle_value(lv_obj_t *scale, uint32_t node_id, int32_t value);
 
+/** W5c: create/resize an owned LINE needle child (len px). Value via 140. */
+bool lvjb_display_scale_line_needle(lv_obj_t *scale, uint32_t node_id, int32_t len);
+bool lvjb_display_scale_line_needle_value(lv_obj_t *scale, uint32_t node_id, int32_t value);
+
+/** W5d: last driven needle value (anim current-value readback). */
+bool lvjb_display_scale_last_needle_value(uint32_t node_id, int32_t *out);
+
 /** Free scale text/section bookkeeping (registry remove hook). */
 void lvjb_display_scale_forget(uint32_t node_id);
 

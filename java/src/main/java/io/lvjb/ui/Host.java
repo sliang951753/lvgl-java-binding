@@ -368,15 +368,16 @@ public final class Host {
         return true;
     }
 
-    /** True when any TRANSITION v1 policy entry has duration > 0. */
+    /** True when any TRANSITION v1/v2 policy entry has duration > 0. */
     private static boolean hasDuration(byte[] blob) {
-        if (blob == null || blob.length < 4 || blob[0] != 1) return false;
+        if (blob == null || blob.length < 4 || blob[0] < 1 || blob[0] > 2) return false;
         int count = blob[1] & 0xFF;
-        if (blob.length < 4 + 12 * count) return false;
+        int elen = blob[0] == 1 ? 12 : 20;
+        if (blob.length < 4 + elen * count) return false;
         java.nio.ByteBuffer b = java.nio.ByteBuffer.wrap(blob)
                 .order(java.nio.ByteOrder.LITTLE_ENDIAN);
         for (int i = 0; i < count; i++) {
-            if (b.getInt(4 + 12 * i + 4) > 0) return true;   // dur u32
+            if (b.getInt(4 + elen * i + 4) > 0) return true;   // dur u32
         }
         return false;
     }

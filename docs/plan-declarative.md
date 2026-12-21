@@ -377,6 +377,31 @@ before SIZE_CHANGED, 1 after.
    3 Java byte-contract tests. LVGL 9.6.1 bug write-up + workarounds:
    docs/lvgl-bugs.md (arc quadrant collapse → 0.001° nudge;
    set_stroke_dash on zeroed dsc → count=0 priming). Lesson 67.
+7. **W5/W5b/W5c/W5d — widgets-demo parity (SHIPPED, this commit).**
+   Full three-tab WidgetsDemo (java/src/demo, outside the library
+   tree) against the original LVGL 9.6.1 demos/widgets at 1280×720.
+   W5: arc angles 127–132, LABEL_LONG_MODE 133, scale text/sections/
+   needles 134–140, CLICKABLE 138, CAL_PICK 139, STYLE_EXT 16–25.
+   W5b: FLOATING 141 + Node.command (always-dirty trigger props).
+   W5c: STYLE_CLEAR 142 (binding-part selector mapping — raw LVGL
+   part bits wiped MAIN size styles), TAB_BAR_PAD_LEFT 143,
+   SCROLL_CHAIN 144, owned LINE needle 145, FLEX_ITEM v2 new-track,
+   STYLE_EXT 26–29 bg-grad. W5d (completion of shipped-but-partial
+   families): SCROLLABLE 146 master switch (dir NONE ≠ disabled —
+   lesson 70), SCROLL_TO 147 command blob (by-offset / into-view /
+   recursive; keyboard reveal uses it), SCROLL_ON_FOCUS 148;
+   SCALE_SECTIONS re-send REPLACES (park surplus at empty range);
+   GRID v2 NULL tracks = subgrid inherit (chart wrapper);
+   TRANSITION v2 rev_ms+repeat per entry + Transition.oscillate —
+   the demo's three rings + needle now run their asymmetric infinite
+   loops in C (zero Java tick batches; legend text mirrors the wave
+   forms, lesson 71). Anim whitelist sparse tail: ARC_ANGLE_START/
+   END, SCALE_NEEDLE_VALUE (last-driven-value readback). Also fixed
+   five dropped-frame() batches in the demo (lesson 69). Tests:
+   test_w5_parity / test_w5c_parity / test_w5d_completion (C),
+   W5ContractTest (12 byte-level), demo headless assertions at
+   480×640 + 1280×720. All DBG probes + private-header includes
+   removed (public-API-only restored).
 
 Sequencing note: D0 before U1 because U1c's DrawScope needs the wire
 surface, and D0's bug fix (#4) should not wait behind Java batches.

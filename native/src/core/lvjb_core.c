@@ -7,6 +7,7 @@
  * the first bad op and returns a negative error (docs/design.md §7.2).
  */
 #include "lvjb/lvjb_core.h"
+#include <stdlib.h>
 #include "lvjb/lvjb_batch.h"
 #include "lvjb/lvjb_registry.h"
 #include "lvjb/lvjb_widget.h"
@@ -148,6 +149,76 @@ static bool apply_generic_prop(uint32_t id, lv_obj_t *obj, uint16_t prop, const 
             if (v->i32) lv_obj_add_flag(obj, LV_OBJ_FLAG_CLICKABLE);
             else lv_obj_remove_flag(obj, LV_OBJ_FLAG_CLICKABLE);
             return true;
+        /* W5b: floating — out of flex/grid flow AND scroll extent. ALIGN
+         * alone does NOT remove a child from layout flow (LVGL semantics);
+         * overlays inside flex parents need this flag. */
+        case LVJB_PROP_FLOATING:
+            if (v->i32) lv_obj_add_flag(obj, LV_OBJ_FLAG_FLOATING);
+            else lv_obj_remove_flag(obj, LV_OBJ_FLAG_FLOATING);
+            return true;
+        /* W5c: remove styles for a selector. 0xFFFF = every part/state.
+         * NOTE: a plain part selector means state DEFAULT only — theme
+         * styles on INDICATOR|PRESSED etc. need LV_STATE_ANY (0x00FF mask
+         * in the high byte), so fan out per part for the common case. */
+        case LVJB_PROP_STYLE_CLEAR: {
+            uint32_t sel = (uint32_t)v->i32;
+            if (sel == 0xFFFF) {
+                lv_obj_remove_style(obj, NULL, LV_PART_ANY | LV_STATE_ANY);
+            } else {
+                /* binding part space (0 MAIN..5 SELECTED) -> LVGL part bits.
+                 * A raw small int is NOT an LVGL selector: interpreting it
+                 * as one maps everything to MAIN and wipes size styles. */
+                static const lv_part_t parts[] = {
+                    LV_PART_MAIN, LV_PART_INDICATOR, LV_PART_KNOB,
+                    LV_PART_ITEMS, LV_PART_SCROLLBAR, LV_PART_SELECTED,
+                };
+                uint8_t bp = (uint8_t)(sel & 0xFF);
+                lv_part_t part = bp <= 5 ? parts[bp] : LV_PART_MAIN;
+                lv_obj_remove_style(obj, NULL, part | LV_STATE_ANY);
+            }
+            return true;
+        }
+        /* W5c: scroll chaining — inner horizontal chart scroll must not
+         * propagate to the tab page (default flags chain both axes). */
+        case LVJB_PROP_SCROLL_CHAIN:
+            if (v->i32) {
+                lv_obj_add_flag(obj, LV_OBJ_FLAG_SCROLL_CHAIN_HOR);
+                lv_obj_add_flag(obj, LV_OBJ_FLAG_SCROLL_CHAIN_VER);
+            } else {
+                lv_obj_remove_flag(obj, LV_OBJ_FLAG_SCROLL_CHAIN_HOR);
+                lv_obj_remove_flag(obj, LV_OBJ_FLAG_SCROLL_CHAIN_VER);
+            }
+            return true;
+        /* W5d: the scroll knob family, completed. SCROLLABLE is the master
+         * switch (may indev scroll this obj at all); SCROLL_MODE only masks
+         * directions. Sending dir 0 to "disable scrolling" leaves the flag
+         * on and breaks find_scroll_obj's direction test — use THIS. */
+        case LVJB_PROP_SCROLLABLE:
+            lv_obj_set_scrollable(obj, v->i32 != 0);
+            return true;
+        case LVJB_PROP_SCROLL_ON_FOCUS:
+            lv_obj_set_scroll_on_focus(obj, v->i32 != 0);
+            return true;
+        /* W5d: scroll command. BLOB 12B: x i32 | y i32 | flags u32.
+         * flags bit0: animate; bit1: x = child node id, scroll it into view
+         * (y ignored); bit2: recursive (climb ancestors). Command-shaped on
+         * the Java side (Node.command) — same value re-fires. */
+        case LVJB_PROP_SCROLL_TO: {
+            if (v->type != LVJB_VT_BLOB || v->blob_len != 12) return false;
+            int32_t x, y; uint32_t flags;
+            memcpy(&x, v->blob, 4); memcpy(&y, v->blob + 4, 4);
+            memcpy(&flags, v->blob + 8, 4);
+            lv_anim_enable_t anim = (flags & 1u) ? LV_ANIM_ON : LV_ANIM_OFF;
+            if (flags & 2u) {
+                lv_obj_t *child = lvjb_registry_get((uint32_t)x);
+                if (!child) return true;   /* gone: nothing to reveal */
+                if (flags & 4u) lv_obj_scroll_to_view_recursive(child, anim);
+                else lv_obj_scroll_to_view(child, anim);
+            } else {
+                lv_obj_scroll_by(obj, x, y, anim);
+            }
+            return true;
+        }
         /* W5: calendar date pick — read the pressed date and emit it as a
          * REC_VALUE record (payload0 = y*10000+m*100+d, 0 = none). The
          * Java side triggers this from the calendar's CLICKED handler;

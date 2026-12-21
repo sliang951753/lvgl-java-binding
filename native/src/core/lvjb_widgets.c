@@ -132,7 +132,10 @@ static lv_obj_t *arc_create(lv_obj_t *parent) { return lv_arc_create(parent); }
 static bool arc_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
 {
     switch (p) {
-        case LVJB_PROP_VALUE:     lv_arc_set_value(o, v->i32); return true;
+        case LVJB_PROP_VALUE: {
+            lv_arc_set_value(o, v->i32);
+            return true;
+        }
         case LVJB_PROP_MIN_VALUE:
         case LVJB_PROP_MAX_VALUE: {
             int32_t mn = lv_arc_get_min_value(o);
@@ -448,6 +451,13 @@ static bool tabview_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
             lv_tabview_set_tab_bar_position(o, (lv_dir_t)v->i32); return true;
         case LVJB_PROP_TAB_BAR_SIZE:
             lv_tabview_set_tab_bar_size(o, v->i32); return true;
+        /* W5c: LARGE branding — pad_left reserves the left half for the
+         * logo/title; the tab buttons flex-share the remainder. */
+        case LVJB_PROP_TAB_BAR_PAD_LEFT: {
+            lv_obj_t *bar = lv_tabview_get_tab_bar(o);
+            if (bar) lv_obj_set_style_pad_left(bar, v->i32, 0);
+            return true;
+        }
         case LVJB_PROP_ACTIVE:
             lv_tabview_set_active(o, (uint32_t)v->i32, LV_ANIM_OFF); return true;
         default: return false;
@@ -613,7 +623,11 @@ static bool scale_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
         case LVJB_PROP_SCALE_NEEDLE:
             return lvjb_display_scale_needle(o, id, (uint32_t)v->i32);
         case LVJB_PROP_SCALE_NEEDLE_VALUE:
+            /* W5c: prefer the owned LINE needle when one exists */
+            if (lvjb_display_scale_line_needle_value(o, id, v->i32)) return true;
             return lvjb_display_scale_needle_value(o, id, v->i32);
+        case LVJB_PROP_SCALE_LINE_NEEDLE:
+            return lvjb_display_scale_line_needle(o, id, v->i32);
         default: return false;
     }
 }

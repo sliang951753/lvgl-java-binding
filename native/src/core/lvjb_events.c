@@ -15,6 +15,8 @@
 #include "lvjb/lvjb_registry.h"
 
 #include <string.h>
+#include <stdio.h>
+#include <stdlib.h>
 
 /* bit -> lv_event_code_t table (mirrors EventMask.java; append-only) */
 static const struct { uint32_t bit; lv_event_code_t code; } g_map[] = {

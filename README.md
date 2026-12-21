@@ -104,6 +104,8 @@ Every feature ships a runnable example in `io.lvjb.examples`:
 | FULL-STACK demo: one dashboard app using the whole U1 stack — State/derived diamonds, controlled slider (C1 accept+clamp), flex-sized canvas dial (C5) with drag via PRESSING payloads, keyed task list (REORDER-only rotate), A1' color/opacity transitions, CJK canvas title | `DashboardDemoExample` | yes |
 | Open-stroke arcs/lines: OP_STROKE_OPEN (44) skips path-close at compile time — no chord across open arcs; SCROLL_MODE/SCROLLBAR_MODE props (125/126) tame default-theme chrome; LVGL 9.6.1 bug notes + workarounds | `docs/lvgl-bugs.md`, `test_stroke_open` | yes |
 | Exit-animation deferral (U1d): removing an element with a duration>0 TRANSITION policy defers DELETE — exit targets (OPA/HEIGHT→0) converge in C, ANIM_READY/CANCEL releases the delete at the frame boundary; re-add mounts fresh | `ExitTransitionExample` | yes |
+| Widgets-demo parity knobs (W5/W5c): arc angles, label wrap, scale text/sections/needles (image + owned LINE), STYLE_CLEAR, FLOATING, tab-bar branding pad, scroll chain, flex new-track | `WidgetsDemo` (java/src/demo), `W5ContractTest`, `test_w5_parity`/`test_w5c_parity` | yes |
+| Scroll family completion (W5d): SCROLLABLE master switch (146, independent of dir mask 125), SCROLL_TO command blob (147: by-offset / into-view / recursive), SCROLL_ON_FOCUS (148); SCALE_SECTIONS re-send replaces; GRID v2 subgrid (NULL tracks); TRANSITION v2 oscillate (asymmetric infinite playback) drives the demo gauges in C — zero Java tick batches | `WidgetsDemo`, `W5ContractTest`, `test_w5d_completion` | yes |
 | SDL port smoke + real input (M4) | `SdlSmokeExample` | yes (`build/cm-sdl`) |
 
 Run all: `tools/run-examples.sh` (requires `tools/run-java-tests.sh` first;

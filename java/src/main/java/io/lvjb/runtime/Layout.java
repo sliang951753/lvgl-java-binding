@@ -67,6 +67,13 @@ public final class Layout {
         b.put((byte) 1).put((byte) grow).putShort((short) 0);
         return b.array();
     }
+    /** v2: grow + new-track flag (forces a fresh track in ROW_WRAP/COLUMN_WRAP
+     *  parents — the original demo stacks full-width chart cards this way). */
+    public static byte[] flexItem(int grow, boolean newTrack) {
+        ByteBuffer b = buf(4);
+        b.put((byte) 2).put((byte) grow).put((byte) (newTrack ? 1 : 0)).put((byte) 0);
+        return b.array();
+    }
 
     // ---- grid ---------------------------------------------------------------
     public static byte[] gridContainer(int[] cols, int[] rows) {
@@ -77,6 +84,15 @@ public final class Layout {
         b.put((byte) 1).put((byte) cols.length).put((byte) rows.length).put((byte) 0);
         for (int c : cols) b.putInt(c);
         for (int r : rows) b.putInt(r);
+        return b.array();
+    }
+
+    /** W5d: SUBGRID — NULL track arrays: inherit the parent card's grid
+     *  sliced at this node's GRID_CELL (LVGL grid_dsc_array(NULL,NULL)).
+     *  The node MUST have a GRID_CELL on a grid parent. v2 wire. */
+    public static byte[] subgrid() {
+        ByteBuffer b = buf(4);
+        b.put((byte) 2).put((byte) 0).put((byte) 0).put((byte) 0);
         return b.array();
     }
     /** aligns: LvGridAlign values. spans >= 1. */

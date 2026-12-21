@@ -666,3 +666,39 @@ wire IDs; per-type C vtable; facades stay state-only).
     C reports READY synchronously inside applyBatch, before Java can
     subscribe); (d) sweep AFTER record dispatch but BEFORE render so
     the DELETE rides the same frame's diff.
+69. **frame() and submit() are ONE transaction (W5 demo bug)**:
+    `host.frame(...)` internally calls `collectDiff()`, which CLEARS the
+    dirty marks. Dropping the returned batch loses those ops forever —
+    the store believes they shipped. The widgets demo called
+    `host.frame(...)` bare in five handlers (tab switch, slider accept,
+    birthday focus, calendar pick, palette click) and the birthday
+    TEXT write-back silently vanished while headless event-injection
+    assertions stayed green (they inject records, not real batches).
+    Rule: every `frame()` result goes to `submit()` in the same breath;
+    real-machine assertions must exercise the write-back path, not just
+    the injected-record path.
+70. **scroll_dir is NOT scrollable (W5d)**: LVGL has two independent
+    scroll knobs — `LV_OBJ_FLAG_SCROLLABLE` (may indev scroll this obj
+    at all) and `scroll_dir` (which directions). Sending dir NONE to
+    "disable scrolling" leaves the flag ON but zeroes every direction
+    bit, so `lv_indev_find_scroll_obj`'s up/down tests fail on that obj
+    AND the chain climbs through it into ancestors that also had dir 0
+    — the whole page stops scrolling with no error anywhere. The
+    binding now exposes the master switch as prop 146 SCROLLABLE;
+    containers that must not scroll send `scrollable(false)`, never
+    `scrollMode(0)`. SCROLL_TO (147, command-shaped blob) covers
+    scroll_by / scroll_to_view(_recursive) for keyboard reveal flows.
+71. **Oscillating gauges belong in C (W5d TRANSITION v2)**: the original
+    demo's rings run asymmetric infinite forward+playback anims
+    (4100/2700 ms etc.). Driving them from a Java tick loop burns a
+    batch per frame and drifts from the render clock. TRANSITION v2
+    appends rev_ms + repeat per entry (v1 blobs unchanged);
+    `Transition.oscillate(prop, fwd, rev, curve)` installs the loop and
+    ONE target declaration starts it — zero further batches. The start
+    pose must mount in an EARLIER batch than policy+target, else the
+    reverse leg returns to the widget default instead of the declared
+    start. The anim whitelist grew a sparse tail (ARC_ANGLE_START/END,
+    SCALE_NEEDLE_VALUE); needle readback uses the last driven value
+    (LVGL has no getter). SCALE_SECTIONS re-send now REPLACES (park
+    surplus sections at an empty range — no remove API); GRID v2
+    accepts NULL tracks (subgrid inherit).

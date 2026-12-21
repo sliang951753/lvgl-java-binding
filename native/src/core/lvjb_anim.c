@@ -31,6 +31,7 @@
 #include "lvjb/lvjb_anim.h"
 #include "lvjb/lvjb_batch.h"
 #include "lvjb/lvjb_bridge.h"
+#include "lvjb/lvjb_display.h"
 #include "lvjb/lvjb_events.h"
 #include "lvjb/lvjb_registry.h"
 #include "lvjb/lvjb_widget.h"
@@ -41,12 +42,21 @@
 /* --- animatable prop whitelist (v1, append-only) --------------------------- */
 
 /* forward decls: exec_mix_* wrappers are defined after the ctx table */
+static bool start_transition_full(lv_obj_t *obj, uint32_t node_id,
+                                  uint16_t prop, int32_t target,
+                                  uint8_t curve, uint32_t dur_ms,
+                                  uint32_t delay_ms, uint32_t rev_ms,
+                                  uint32_t repeat);
+static bool lvjb_anim_transition_full_get(uint32_t node_id, uint16_t prop,
+                              uint8_t *curve, uint32_t *dur_ms,
+                              uint32_t *delay_ms, uint32_t *rev_ms,
+                              uint32_t *repeat);
 static void exec_mix_bg(void *var, int32_t v);
 static void exec_mix_text(void *var, int32_t v);
 static void exec_mix_border(void *var, int32_t v);
 static void exec_mix_led(void *var, int32_t v);
 
-#define ANIM_PROP_MAX LVJB_PROP_LED_COLOR   /* 91 */
+#define ANIM_PROP_MAX LVJB_PROP_SCALE_NEEDLE_VALUE   /* 140 (sparse table) */
 
 static void exec_x(void *var, int32_t v)      { lv_obj_set_x((lv_obj_t *)var, v); }
 static void exec_y(void *var, int32_t v)      { lv_obj_set_y((lv_obj_t *)var, v); }
@@ -96,6 +106,30 @@ static void exec_led_color(void *var, int32_t v)
     lv_led_set_color((lv_obj_t *)var, argb_rgb((uint32_t)v));
 }
 
+/* W5d: gauge animation props. Angles are 0.1-degree ints on the anim
+ * domain (F32 wire values are cast by lvjb_anim_apply_prop); exec keeps
+ * the OTHER endpoint so single-prop anims compose like the plain setter. */
+static void exec_arc_start(void *var, int32_t v)
+{
+    lv_obj_t *o = (lv_obj_t *)var;
+    if (lv_obj_has_class(o, &lv_arc_class))
+        lv_arc_set_angles(o, (lv_value_precise_t)v, lv_arc_get_angle_end(o));
+}
+static void exec_arc_end(void *var, int32_t v)
+{
+    lv_obj_t *o = (lv_obj_t *)var;
+    if (lv_obj_has_class(o, &lv_arc_class))
+        lv_arc_set_angles(o, lv_arc_get_angle_start(o), (lv_value_precise_t)v);
+}
+static void exec_needle_value(void *var, int32_t v)
+{
+    lv_obj_t *o = (lv_obj_t *)var;
+    if (!lv_obj_has_class(o, &lv_scale_class)) return;
+    uint32_t id = lvjb_registry_id_of(o);
+    if (!lvjb_display_scale_line_needle_value(o, id, v))
+        lvjb_display_scale_needle_value(o, id, v);
+}
+
 /* widget-specific setters; class-guarded inside (safe on any obj) */
 static void exec_value(void *var, int32_t v)
 {
@@ -140,8 +174,12 @@ static const struct {
     [LVJB_PROP_OPA]          = { exec_opa,          exec_opa,          false },
     [LVJB_PROP_IMG_ANGLE]    = { exec_img_angle,    exec_img_angle,    false },
     [LVJB_PROP_IMG_ZOOM]     = { exec_img_zoom,     exec_img_zoom,     false },
-    [LVJB_PROP_BRIGHTNESS]   = { exec_brightness,   exec_brightness,   false },
-    [LVJB_PROP_LED_COLOR]    = { exec_led_color,    exec_mix_led,      true  },
+    [LVJB_PROP_BRIGHTNESS]   = { exec_brightness,    exec_brightness,    false },
+    [LVJB_PROP_LED_COLOR]    = { exec_led_color,     exec_mix_led,       true  },
+    /* W5d: gauge props (sparse tail) */
+    [LVJB_PROP_ARC_ANGLE_START]   = { exec_arc_start,     exec_arc_start,     false },
+    [LVJB_PROP_ARC_ANGLE_END]     = { exec_arc_end,       exec_arc_end,       false },
+    [LVJB_PROP_SCALE_NEEDLE_VALUE]= { exec_needle_value,  exec_needle_value,  false },
 };
 
 bool lvjb_anim_prop_animatable(uint16_t prop)
@@ -225,6 +263,19 @@ bool lvjb_anim_current_value(lv_obj_t *obj, uint16_t prop, int32_t *out)
             if (!lv_obj_has_class(obj, &lv_led_class)) return false;
             *out = (int32_t)pack_argb(lv_led_get_color(obj), 0xFF);
             return true;
+        /* W5d: gauge props. Angles read back in the same int domain the
+         * exec writes (lv_value_precise_t = float when LV_USE_FLOAT). */
+        case LVJB_PROP_ARC_ANGLE_START:
+            if (!lv_obj_has_class(obj, &lv_arc_class)) return false;
+            *out = (int32_t)lv_arc_get_angle_start(obj); return true;
+        case LVJB_PROP_ARC_ANGLE_END:
+            if (!lv_obj_has_class(obj, &lv_arc_class)) return false;
+            *out = (int32_t)lv_arc_get_angle_end(obj); return true;
+        case LVJB_PROP_SCALE_NEEDLE_VALUE:
+            /* no public needle-value getter; the Java store's last target
+             * is the truth. Report it via the registry-side last value. */
+            return lvjb_display_scale_last_needle_value(
+                    lvjb_registry_id_of(obj), out);
         default: return false;
     }
 }
@@ -340,6 +391,9 @@ typedef struct {
     uint8_t curve;
     uint32_t dur_ms;
     uint32_t delay_ms;
+    /* W5d v2: playback (reverse leg) + repeat. v1 blobs leave these 0. */
+    uint32_t rev_ms;                   /* 0 = no reverse leg */
+    uint32_t repeat;                   /* extra cycles; 0xFFFFFFFF infinite */
 } trans_policy;
 
 #define TRANS_CAP 8
@@ -407,6 +461,18 @@ bool lvjb_anim_start_transition(lv_obj_t *obj, uint32_t node_id,
                                 uint8_t curve, uint32_t dur_ms,
                                 uint32_t delay_ms)
 {
+    uint32_t rev = 0, rep = 0;
+    lvjb_anim_transition_full_get(node_id, prop, NULL, NULL, NULL, &rev, &rep);
+    return start_transition_full(obj, node_id, prop, target, curve,
+                                 dur_ms, delay_ms, rev, rep);
+}
+
+static bool start_transition_full(lv_obj_t *obj, uint32_t node_id,
+                                  uint16_t prop, int32_t target,
+                                  uint8_t curve, uint32_t dur_ms,
+                                  uint32_t delay_ms, uint32_t rev_ms,
+                                  uint32_t repeat)
+{
     if (!obj || !lvjb_anim_prop_animatable(prop) || curve > CURVE_MAX) return false;
     if (dur_ms == 0) { lvjb_anim_exec(prop, obj, target); return true; }
 
@@ -449,6 +515,10 @@ bool lvjb_anim_start_transition(lv_obj_t *obj, uint32_t node_id,
         lv_anim_set_exec_cb(&a, g_anim_props[prop].trans_exec);
         lv_anim_set_values(&a, start, target);
     }
+    /* W5d v2: playback leg + repeat (infinite gauge loops live here) */
+    if (rev_ms) lv_anim_set_reverse_duration(&a, rev_ms);
+    if (repeat) lv_anim_set_repeat_count(&a, repeat == 0xFFFFFFFFu
+                                         ? LV_ANIM_REPEAT_INFINITE : repeat);
     return lv_anim_start(&a) != NULL;
 }
 
@@ -457,14 +527,16 @@ bool lvjb_anim_start_transition(lv_obj_t *obj, uint32_t node_id,
 bool lvjb_anim_apply_prop(lv_obj_t *obj, uint32_t node_id, uint16_t prop,
                           const lvjb_value_view *v)
 {
-    uint8_t curve; uint32_t dur, delay;
-    if (!lvjb_anim_transition_get(node_id, prop, &curve, &dur, &delay))
+    uint8_t curve; uint32_t dur, delay, rev, rep;
+    if (!lvjb_anim_transition_full_get(node_id, prop, &curve, &dur, &delay,
+                                       &rev, &rep))
         return false;                           /* no policy: caller falls through */
     int32_t target;
     if (v->type == LVJB_VT_I32 || v->type == LVJB_VT_U32) target = v->i32;
     else if (v->type == LVJB_VT_F32) target = (int32_t)v->f32;
     else return false;                          /* blobs never animatable */
-    return lvjb_anim_start_transition(obj, node_id, prop, target, curve, dur, delay);
+    return start_transition_full(obj, node_id, prop, target, curve, dur,
+                                 delay, rev, rep);
 }
 
 /* --- TRANSITION policy blob ---------------------------------------------------- */
@@ -477,9 +549,11 @@ bool lvjb_anim_transition(lv_obj_t *obj, uint32_t node_id,
     uint8_t ver = a_u8(&c);
     uint8_t count = a_u8(&c);
     (void)a_u16(&c);                            /* pad */
-    if (c.bad || ver != 1) return false;
+    if (c.bad || ver < 1 || ver > 2) return false;
     if (count > TRANS_CAP) return false;
-    if (len != (uint32_t)(4 + 12 * count)) return false;
+    /* v1: 12B entries; v2: 20B (rev u32 + repeat u32 appended) */
+    uint32_t elen = ver == 1 ? 12 : 20;
+    if (len != 4 + elen * count) return false;
 
     /* validate into tmp; NEVER touch live policies on rejection */
     trans_policy tmp[TRANS_CAP];
@@ -489,12 +563,15 @@ bool lvjb_anim_transition(lv_obj_t *obj, uint32_t node_id,
         (void)a_u8(&c);                         /* pad */
         uint32_t dur = a_u32(&c);
         uint32_t delay = a_u32(&c);
+        uint32_t rev = ver == 2 ? a_u32(&c) : 0;
+        uint32_t rep = ver == 2 ? a_u32(&c) : 0;
         if (c.bad) return false;
         if (!lvjb_anim_prop_animatable(prop) || curve > CURVE_MAX) return false;
         for (uint8_t j = 0; j < i; j++)
             if (tmp[j].prop == prop) return false;   /* duplicate prop */
         tmp[i].prop = prop; tmp[i].curve = curve;
         tmp[i].dur_ms = dur; tmp[i].delay_ms = delay;
+        tmp[i].rev_ms = rev; tmp[i].repeat = rep;
     }
 
     anim_node *n = node_slot(node_id, true);
@@ -516,13 +593,24 @@ bool lvjb_anim_transition_get(uint32_t node_id, uint16_t prop,
                               uint8_t *curve, uint32_t *dur_ms,
                               uint32_t *delay_ms)
 {
+    return lvjb_anim_transition_full_get(node_id, prop, curve, dur_ms,
+                                         delay_ms, NULL, NULL);
+}
+
+static bool lvjb_anim_transition_full_get(uint32_t node_id, uint16_t prop,
+                              uint8_t *curve, uint32_t *dur_ms,
+                              uint32_t *delay_ms, uint32_t *rev_ms,
+                              uint32_t *repeat)
+{
     anim_node *n = node_slot(node_id, false);
     if (!n) return false;
     for (uint8_t i = 0; i < n->pol_count; i++) {
         if (n->pol[i].prop == prop) {
-            *curve = n->pol[i].curve;
-            *dur_ms = n->pol[i].dur_ms;
-            *delay_ms = n->pol[i].delay_ms;
+            if (curve) *curve = n->pol[i].curve;
+            if (dur_ms) *dur_ms = n->pol[i].dur_ms;
+            if (delay_ms) *delay_ms = n->pol[i].delay_ms;
+            if (rev_ms) *rev_ms = n->pol[i].rev_ms;
+            if (repeat) *repeat = n->pol[i].repeat;
             return true;
         }
     }
@@ -625,7 +713,8 @@ bool lvjb_anim_timeline_set(lv_obj_t *obj, uint32_t node_id,
     if (c.bad || ver != 1) return false;
     if (count == 0 || count > TL_TRACK_CAP) return false;
     if (len != (uint32_t)(12 + TL_ENTRY_LEN * count)) return false;
-    if (flags & ~1u) return false;
+    if (flags & ~1u) return false;   /* bit0 loop only; asymmetric playback
+                                      * belongs in TRANSITION v2 (oscillate) */
 
     anim_node *n = node_slot(node_id, true);
     if (!n) return false;

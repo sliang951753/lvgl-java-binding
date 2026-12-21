@@ -123,4 +123,5 @@ public final class StateStore {
         }
         return w.finish(++seq);
     }
+
 }

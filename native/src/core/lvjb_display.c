@@ -245,8 +245,13 @@ typedef struct {
     char **text;                       /* NULL-terminated, heap */
     lv_style_t *sec_styles;            /* 3 per section: main/indicator/items */
     lv_scale_section_t **secs;
-    uint16_t sec_count;
+    uint16_t sec_count;                /* allocated slots (incl. parked tail) */
+    uint16_t sec_active;               /* live prefix; tail parked at (0,0) */
     uint32_t needle_id;                /* registered needle IMAGE node */
+    lv_obj_t *line_needle;             /* owned LINE needle child (W5c) */
+    int32_t line_len;
+    int32_t needle_value;              /* last driven value (W5d anim readback) */
+    bool needle_value_set;
 } scale_ent;
 
 #define SCALE_CAP 16
@@ -279,9 +284,13 @@ static void scale_secs_free(scale_ent *e)
 {
     /* LVGL scale has no remove-section API; sections die with the obj.
      * We only own the styles + pointer array. */
+    if (e->sec_styles) {
+        for (uint16_t i = 0; i < e->sec_active * 3; i++)
+            lv_style_reset(&e->sec_styles[i]);
+    }
     free(e->sec_styles); e->sec_styles = NULL;
     free(e->secs); e->secs = NULL;
-    e->sec_count = 0;
+    e->sec_count = 0; e->sec_active = 0;
 }
 
 void lvjb_display_scale_forget(uint32_t node_id)
@@ -291,6 +300,46 @@ void lvjb_display_scale_forget(uint32_t node_id)
     scale_text_free(e);
     scale_secs_free(e);
     e->node_id = 0; e->needle_id = 0;
+    e->line_needle = NULL; e->line_len = 0;   /* child dies with the scale */
+    e->needle_value = 0; e->needle_value_set = false;
+}
+
+/* W5c: LINE needle — no image asset needed. The line is an owned CHILD of
+ * the scale (dies with it); length re-send re-poses with the last value. */
+bool lvjb_display_scale_line_needle(lv_obj_t *scale, uint32_t node_id, int32_t len)
+{
+    scale_ent *e = scale_slot(node_id, true);
+    if (!e) return false;
+    if (!e->line_needle) {
+        e->line_needle = lv_line_create(scale);
+        if (!e->line_needle) return false;
+        lv_obj_set_style_line_width(e->line_needle, 4, LV_PART_MAIN);
+        lv_obj_set_style_line_color(e->line_needle, lv_color_hex(0x333333), LV_PART_MAIN);
+        lv_obj_set_style_line_rounded(e->line_needle, true, LV_PART_MAIN);
+        lv_obj_remove_flag(e->line_needle, LV_OBJ_FLAG_CLICKABLE);
+    }
+    e->line_len = len;
+    lv_scale_set_line_needle_value(scale, e->line_needle, len, 0);
+    return true;
+}
+
+bool lvjb_display_scale_line_needle_value(lv_obj_t *scale, uint32_t node_id, int32_t value)
+{
+    scale_ent *e = scale_slot(node_id, false);
+    if (!e || e->node_id != node_id || !e->line_needle) return false;
+    lv_scale_set_line_needle_value(scale, e->line_needle, e->line_len, value);
+    e->needle_value = value; e->needle_value_set = true;
+    return true;
+}
+
+/* W5d: anim readback — LVGL has no needle-value getter; the last driven
+ * value is the rendered truth (both needle paths record it). */
+bool lvjb_display_scale_last_needle_value(uint32_t node_id, int32_t *out)
+{
+    scale_ent *e = scale_slot(node_id, false);
+    if (!e || e->node_id != node_id || !e->needle_value_set) return false;
+    *out = e->needle_value;
+    return true;
 }
 
 bool lvjb_display_scale_text(lv_obj_t *scale, uint32_t node_id,
@@ -340,20 +389,31 @@ bool lvjb_display_scale_sections(lv_obj_t *scale, uint32_t node_id,
     scale_ent *e = scale_slot(node_id, true);
     if (!e) return false;
     if (e->sec_count) {
-        /* re-send on the same node: styles are re-pointed; old sections
-         * stay in LVGL (no remove API) — REJECT instead of leaking. The
-         * Java side sends sections once per scale (declarative content). */
-        fprintf(stderr, "lvjb: scale %u sections already set\n", node_id);
-        return false;
+        /* W5d: re-send REPLACES. Detach the old styles from the sections
+         * first (ranges moved out of view), then reuse the section objects
+         * when counts allow; LVGL has no remove-section API, so surplus
+         * sections are parked at an empty range (min==max renders nothing)
+         * and their styles reset. Never leak, never reject. */
+        for (uint16_t i = 0; i < e->sec_count; i++) {
+            lv_scale_set_section_range(scale, e->secs[i], 0, 0);
+            lv_scale_set_section_style_main(scale, e->secs[i], NULL);
+            lv_scale_set_section_style_indicator(scale, e->secs[i], NULL);
+            lv_scale_set_section_style_items(scale, e->secs[i], NULL);
+        }
     }
     lv_style_t *styles = calloc((size_t)count * 3, sizeof(lv_style_t));
-    lv_scale_section_t **secs = calloc(count, sizeof(lv_scale_section_t *));
-    if (!styles || !secs) { free(styles); free(secs); return false; }
+    if (!styles) return false;
+    lv_scale_section_t **secs = e->secs;
+    uint16_t old_count = e->sec_count;
+    if (count > old_count) {
+        secs = realloc(secs, count * sizeof(lv_scale_section_t *));
+        if (!secs) { free(styles); return false; }
+    }
     for (uint16_t i = 0; i < count; i++) {
         int32_t mn = (int32_t)d_u32(&c);
         int32_t mx = (int32_t)d_u32(&c);
         uint32_t argb = d_u32(&c);
-        if (c.bad) { free(styles); free(secs); return false; }
+        if (c.bad) { free(styles); e->secs = secs; return false; }
         lv_color_t col = d_color(argb);
         lv_style_t *sm = &styles[i * 3], *si = &styles[i * 3 + 1], *st = &styles[i * 3 + 2];
         lv_style_init(sm); lv_style_init(si); lv_style_init(st);
@@ -361,15 +421,22 @@ bool lvjb_display_scale_sections(lv_obj_t *scale, uint32_t node_id,
         lv_style_set_arc_color(sm, col);
         lv_style_set_line_width(si, 4); lv_style_set_line_color(si, col);
         lv_style_set_line_width(st, 4); lv_style_set_line_color(st, col);
-        lv_scale_section_t *sec = lv_scale_add_section(scale);
-        if (!sec) { free(styles); free(secs); return false; }
+        lv_scale_section_t *sec = i < old_count ? secs[i] : lv_scale_add_section(scale);
+        if (!sec) { free(styles); e->secs = secs; return false; }
         lv_scale_set_section_range(scale, sec, mn, mx);
         lv_scale_set_section_style_main(scale, sec, sm);
         lv_scale_set_section_style_indicator(scale, sec, si);
         lv_scale_set_section_style_items(scale, sec, st);
         secs[i] = sec;
     }
-    e->sec_styles = styles; e->secs = secs; e->sec_count = count;
+    /* surplus old sections stay parked at (0,0) with NULL styles */
+    if (e->sec_styles) {
+        for (uint16_t i = 0; i < old_count * 3; i++) lv_style_reset(&e->sec_styles[i]);
+        free(e->sec_styles);
+    }
+    e->sec_styles = styles; e->secs = secs;
+    e->sec_count = count > old_count ? count : old_count;
+    e->sec_active = count;   /* live prefix; parked tail is invisible */
     return true;
 }
 
@@ -391,5 +458,6 @@ bool lvjb_display_scale_needle_value(lv_obj_t *scale, uint32_t node_id, int32_t 
     lv_obj_t *img = lvjb_registry_get(e->needle_id);
     if (!img) return false;
     lv_scale_set_image_needle_value(scale, img, value);
+    e->needle_value = value; e->needle_value_set = true;
     return true;
 }

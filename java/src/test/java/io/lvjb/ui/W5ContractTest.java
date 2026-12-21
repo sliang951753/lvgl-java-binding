@@ -2,7 +2,9 @@ package io.lvjb.ui;
 
 import io.lvjb.generated.LvChartAxis;
 import io.lvjb.runtime.Display;
+import io.lvjb.runtime.Layout;
 import io.lvjb.runtime.PropId;
+import io.lvjb.runtime.Transition;
 
 import org.junit.jupiter.api.Test;
 
@@ -112,5 +114,82 @@ class W5ContractTest {
         assertEquals(125, PropId.SCROLL_MODE);
         assertEquals(126, PropId.SCROLLBAR_MODE);
         assertEquals(121, PropId.TRANSITION);
+    }
+
+    // --- W5d: completed knob families -------------------------------------
+
+    @Test
+    void w5dPropIdsAppendOnly() {
+        assertEquals(141, PropId.FLOATING);
+        assertEquals(142, PropId.STYLE_CLEAR);
+        assertEquals(143, PropId.TAB_BAR_PAD_LEFT);
+        assertEquals(144, PropId.SCROLL_CHAIN);
+        assertEquals(145, PropId.SCALE_LINE_NEEDLE);
+        assertEquals(146, PropId.SCROLLABLE);
+        assertEquals(147, PropId.SCROLL_TO);
+        assertEquals(148, PropId.SCROLL_ON_FOCUS);
+    }
+
+    @Test
+    void scrollToBytes() {
+        byte[] b = PropId.scrollTo(0, -100, false);
+        assertEquals(12, b.length);
+        ByteBuffer w = ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN);
+        assertEquals(0, w.getInt(0));
+        assertEquals(-100, w.getInt(4));
+        assertEquals(0, w.getInt(8));
+        byte[] a = PropId.scrollTo(5, 7, true);
+        assertEquals(1, ByteBuffer.wrap(a).order(ByteOrder.LITTLE_ENDIAN).getInt(8));
+    }
+
+    @Test
+    void scrollIntoViewBytes() {
+        byte[] b = PropId.scrollIntoView(42, true, false);
+        ByteBuffer w = ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN);
+        assertEquals(42, w.getInt(0));
+        assertEquals(0, w.getInt(4));
+        assertEquals(2 | 4, w.getInt(8));
+        byte[] c = PropId.scrollIntoView(9, false, true);
+        assertEquals(1 | 2, ByteBuffer.wrap(c).order(ByteOrder.LITTLE_ENDIAN).getInt(8));
+    }
+
+    @Test
+    void subgridBytes() {
+        byte[] b = Layout.subgrid();
+        assertEquals(4, b.length);
+        assertEquals(2, b[0]);                  // v2
+        assertEquals(0, b[1]);                  // nc = 0 -> NULL cols
+        assertEquals(0, b[2]);                  // nr = 0 -> NULL rows
+        // v1 gridContainer still rejects empty tracks
+        assertThrows(IllegalArgumentException.class,
+                () -> Layout.gridContainer(new int[0], new int[]{1}));
+    }
+
+    @Test
+    void transitionV2OscillateBytes() {
+        byte[] b = Transition.oscillate(PropId.VALUE, 4100, 2700, Transition.Curve.EASE_IN_OUT);
+        assertEquals(4 + 20, b.length);
+        ByteBuffer w = ByteBuffer.wrap(b).order(ByteOrder.LITTLE_ENDIAN);
+        assertEquals(2, w.get(0));              // v2
+        assertEquals(1, w.get(1));              // one entry
+        assertEquals(PropId.VALUE, w.getShort(4));
+        assertEquals(Transition.Curve.EASE_IN_OUT, w.get(6));
+        assertEquals(4100, w.getInt(8));
+        assertEquals(0, w.getInt(12));
+        assertEquals(2700, w.getInt(16));       // reverse leg
+        assertEquals(0xFFFFFFFF, w.getInt(20)); // infinite repeat
+        // v1 stays 12B entries when no reverse/repeat used
+        byte[] v1 = Transition.of(PropId.X, 300, Transition.Curve.EASE_OUT);
+        assertEquals(4 + 12, v1.length);
+        assertEquals(1, v1[0]);
+    }
+
+    @Test
+    void gaugePropsAnimatable() {
+        assertTrue(Transition.animatable(PropId.ARC_ANGLE_START));
+        assertTrue(Transition.animatable(PropId.ARC_ANGLE_END));
+        assertTrue(Transition.animatable(PropId.SCALE_NEEDLE_VALUE));
+        assertFalse(Transition.animatable(PropId.SCROLL_TO));
+        assertFalse(Transition.animatable(PropId.TEXT));
     }
 }

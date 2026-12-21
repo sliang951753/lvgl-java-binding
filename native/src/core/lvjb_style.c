@@ -196,6 +196,11 @@ static bool s_ext_prop(uint8_t id, lv_style_prop_t *prop, bool *is_color)
         case 23: *prop = LV_STYLE_MAX_HEIGHT;   return true;
         case 24: *prop = LV_STYLE_LINE_WIDTH;   return true;
         case 25: *prop = LV_STYLE_LINE_COLOR;   *is_color = true; return true;
+        /* W5c (append-only): bg gradient per selector (chart area fill etc.) */
+        case 26: *prop = LV_STYLE_BG_GRAD_COLOR; *is_color = true; return true;
+        case 27: *prop = LV_STYLE_BG_GRAD_DIR;  return true;
+        case 28: *prop = LV_STYLE_BG_MAIN_STOP; return true;
+        case 29: *prop = LV_STYLE_BG_GRAD_STOP; return true;
         default: return false;
     }
 }
@@ -274,15 +279,19 @@ bool lvjb_layout_flex(lv_obj_t *obj, const uint8_t *b, uint32_t len)
 
 bool lvjb_layout_flex_item(lv_obj_t *obj, const uint8_t *b, uint32_t len)
 {
+    /* v1 (4B): ver|grow|pad16.  v2 (4B): ver=2|grow|new_track u8|pad u8 —
+     * new_track forces this item onto a fresh flex track (wrap parents). */
     if (len != 4) return false;
     scur c = { b, b + len, false };
     uint8_t ver = s_u8(&c);
     uint8_t grow = s_u8(&c);
-    s_u16(&c);
-    if (c.bad || ver != 1) return false;
+    uint8_t extra = s_u8(&c);
+    s_u8(&c);
+    if (c.bad || ver < 1 || ver > 2) return false;
     /* style setters, NOT lv_obj_set_flex_grow: the convenience wrapper's
      * LV_CHECK_OBJ can silently no-op; local style props always apply. */
     lv_obj_set_style_flex_grow(obj, grow, LV_PART_MAIN);
+    if (ver == 2) lv_obj_set_flex_in_new_track(obj, extra != 0);
     lv_obj_t *parent = lv_obj_get_parent(obj);
     if (parent) lv_obj_mark_layout_as_dirty(parent);
     return true;
@@ -327,20 +336,23 @@ bool lvjb_layout_grid(lv_obj_t *obj, uint32_t node_id, const uint8_t *b, uint32_
     uint8_t nc = s_u8(&c);
     uint8_t nr = s_u8(&c);
     s_u8(&c);
-    if (c.bad || ver != 1 || nc == 0 || nr == 0) return false;
+    if (c.bad || ver < 1 || ver > 2) return false;
+    /* v2: nc==0 / nr==0 means NULL tracks — SUBGRID: inherit the parent's
+     * grid sliced at this obj's grid cell (LVGL NULL,NULL semantics). */
+    if (ver == 1 && (nc == 0 || nr == 0)) return false;
     if (len != (uint32_t)(4 + 4 * (nc + nr))) return false;
 
     grid_tracks *g = grid_slot(node_id, true);
     if (!g) { fprintf(stderr, "lvjb: grid cache full\n"); return false; }
-    /* +1 each for LV_GRID_TEMPLATE_LAST sentinel */
-    int32_t *cols = malloc((size_t)(nc + 1) * sizeof(int32_t));
-    int32_t *rows = malloc((size_t)(nr + 1) * sizeof(int32_t));
-    if (!cols || !rows) { free(cols); free(rows); return false; }
+    /* +1 each for LV_GRID_TEMPLATE_LAST sentinel; NULL when count 0 */
+    int32_t *cols = nc ? malloc((size_t)(nc + 1) * sizeof(int32_t)) : NULL;
+    int32_t *rows = nr ? malloc((size_t)(nr + 1) * sizeof(int32_t)) : NULL;
+    if ((nc && !cols) || (nr && !rows)) { free(cols); free(rows); return false; }
     for (uint8_t i = 0; i < nc; i++) cols[i] = (int32_t)s_u32(&c);
     for (uint8_t i = 0; i < nr; i++) rows[i] = (int32_t)s_u32(&c);
     if (c.bad) { free(cols); free(rows); return false; }
-    cols[nc] = LV_GRID_TEMPLATE_LAST;
-    rows[nr] = LV_GRID_TEMPLATE_LAST;
+    if (cols) cols[nc] = LV_GRID_TEMPLATE_LAST;
+    if (rows) rows[nr] = LV_GRID_TEMPLATE_LAST;
     /* detach old arrays from styles BEFORE freeing (LVGL keeps pointers) */
     lv_obj_set_style_layout(obj, LV_LAYOUT_NONE, LV_PART_MAIN);
     free(g->cols); free(g->rows);

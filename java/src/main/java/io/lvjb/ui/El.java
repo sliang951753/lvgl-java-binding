@@ -137,8 +137,17 @@ public final class El {
     public El borderWidth(int v){ return withProp(14, v); }
     public El padAll(int v)     { return withProp(16, v); }
     public El opa(int v)        { return withProp(17, v); }
-    /** lv_dir_t mask: 0 NONE (no scrolling), 15 ALL. Theme default is ALL. */
+    /** lv_dir_t mask: 0 NONE, 1 TOP, 2 BOTTOM, 4 LEFT, 8 RIGHT, 15 ALL.
+     *  Direction mask ONLY — to disable scrolling use {@link #scrollable}. */
     public El scrollMode(int dirMask) { return withProp(125, dirMask); }
+
+    /** W5d: master scroll switch. To make a container non-scrolling use
+     *  this — NOT scrollMode(0) (that only masks directions and breaks
+     *  indev scroll-chain direction tests). */
+    public El scrollable(boolean b) { return withProp(146, b ? 1 : 0); }
+
+    /** W5d: auto-scroll this widget into view when focused (default on). */
+    public El scrollOnFocus(boolean b) { return withProp(148, b ? 1 : 0); }
     /** lv_scrollbar_mode_t: 0 OFF, 1 ON, 2 ACTIVE, 3 AUTO. */
     public El scrollbarMode(int mode) { return withProp(126, mode); }
     public El hidden(boolean b) { return withProp(18, b ? 1 : 0); }

@@ -268,6 +268,36 @@ enum lvjb_prop_id {
     LVJB_PROP_CAL_PICK         = 139, /* I32 1: read pressed date, emit REC_VALUE
                                        * payload0 = y*10000+m*100+d (0 = none) */
     LVJB_PROP_SCALE_NEEDLE_VALUE = 140, /* I32: drive registered needle to value */
+    LVJB_PROP_FLOATING         = 141, /* I32 0/1: LV_OBJ_FLAG_FLOATING (out of
+                                       * flex/grid flow AND scroll extent —
+                                       * overlays/popups inside flex parents) */
+    /* --- W5c: original-demo LARGE parity (append-only) --- */
+    LVJB_PROP_STYLE_CLEAR      = 142, /* I32 selector (part|state<<8): remove
+                                       * ALL styles for it (theme+local).
+                                       * 0xFFFF = every part/state. Mirrors
+                                       * lv_obj_remove_style(part). */
+    LVJB_PROP_TAB_BAR_PAD_LEFT = 143, /* I32 px: pad_left on the tab bar —
+                                       * branding occupies the left half,
+                                       * buttons share the rest (LARGE demo) */
+    LVJB_PROP_SCROLL_CHAIN     = 144, /* I32 0/1: LV_OBJ_FLAG_SCROLL_CHAIN_HOR|VER.
+                                       * Default ON propagates inner scrolls to
+                                       * the page; OFF keeps chart h-scroll local */
+    LVJB_PROP_SCALE_LINE_NEEDLE = 145, /* I32 px length: create/drive a LINE
+                                       * needle on a round scale (no image
+                                       * asset needed); value via 140 */
+    /* --- W5d: complete the scroll knob family (append-only) --- */
+    LVJB_PROP_SCROLLABLE       = 146, /* I32 0/1: LV_OBJ_FLAG_SCROLLABLE.
+                                       * INDEPENDENT of SCROLL_MODE (dir mask):
+                                       * dir NONE only forbids directions, the
+                                       * flag governs whether indev may scroll
+                                       * the obj at all. Containers that must
+                                       * not scroll: send 0 HERE, not dir 0. */
+    LVJB_PROP_SCROLL_TO        = 147, /* BLOB 12B: x i32 | y i32 | flags u32.
+                                       * Command-shaped (Node.command): scrolls
+                                       * by raw offset; flags bit0 anim,
+                                       * bit1 = scroll child (x,y = child node
+                                       * id in x) into view, bit2 recursive. */
+    LVJB_PROP_SCROLL_ON_FOCUS  = 148, /* I32 0/1: LV_OBJ_FLAG_SCROLL_ON_FOCUS */
 };
 
 /** Event mask bits (mirrors EventMask.java). */

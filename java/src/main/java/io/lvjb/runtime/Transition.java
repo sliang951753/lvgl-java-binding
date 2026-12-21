@@ -67,7 +67,8 @@ public final class Transition {
     /** Playback states for PropId.ANIM_PLAY. */
     public static final int STOPPED = 0, PLAYING = 1, PAUSED = 2;
 
-    /** Animatable prop whitelist v1 (mirrors g_anim_props in lvjb_anim.c). */
+    /** Animatable prop whitelist (mirrors g_anim_props in lvjb_anim.c).
+     *  W5d adds the gauge props: arc angles + scale needle value. */
     public static boolean animatable(int propId) {
         switch (propId) {
             case PropId.X: case PropId.Y: case PropId.WIDTH: case PropId.HEIGHT:
@@ -76,25 +77,42 @@ public final class Transition {
             case PropId.PAD_ALL: case PropId.OPA:
             case PropId.IMG_ANGLE: case PropId.IMG_ZOOM:
             case PropId.BRIGHTNESS: case PropId.LED_COLOR:
+            case PropId.ARC_ANGLE_START: case PropId.ARC_ANGLE_END:
+            case PropId.SCALE_NEEDLE_VALUE:
                 return true;
             default:
                 return false;
         }
     }
 
-    /** One policy: prop -> (curve, duration, delay). Immutable value. */
+    /** One policy: prop -> (curve, duration, delay [, reverse, repeat]).
+     *  Immutable value. W5d v2 adds the playback leg (reverseMs > 0 plays
+     *  target->start after the forward leg) and repeat (extra cycles,
+     *  {@link #REPEAT_INFINITE} for endless gauge loops). */
     public static final class Entry {
+        public static final int REPEAT_INFINITE = 0xFFFFFFFF;
         public final int propId, curve, durationMs, delayMs;
+        public final int reverseMs;   // 0 = no playback leg
+        public final int repeat;      // extra cycles (long-safe int; infinite = -1 wire 0xFFFFFFFF)
         public Entry(int propId, int curve, int durationMs, int delayMs) {
+            this(propId, curve, durationMs, delayMs, 0, 0);
+        }
+        public Entry(int propId, int curve, int durationMs, int delayMs,
+                     int reverseMs, int repeat) {
             if (!animatable(propId))
                 throw new IllegalArgumentException("prop not animatable: " + propId);
             if (curve < 0 || curve > Curve.MAX)
                 throw new IllegalArgumentException("curve 0.." + Curve.MAX);
             if (durationMs < 0) throw new IllegalArgumentException("duration >= 0");
             if (delayMs < 0) throw new IllegalArgumentException("delay >= 0");
+            if (reverseMs < 0) throw new IllegalArgumentException("reverse >= 0");
+            if (repeat < 0 && repeat != REPEAT_INFINITE)
+                throw new IllegalArgumentException("repeat >= 0 or REPEAT_INFINITE");
             this.propId = propId; this.curve = curve;
             this.durationMs = durationMs; this.delayMs = delayMs;
+            this.reverseMs = reverseMs; this.repeat = repeat;
         }
+        boolean v2() { return reverseMs != 0 || repeat != 0; }
     }
 
     /** Single-prop policy blob (the common case). */
@@ -102,21 +120,34 @@ public final class Transition {
         return of(new Entry(propId, curve, durationMs, 0));
     }
 
-    /** Multi-prop policy blob; max 8 entries, no duplicate props. */
+    /** Multi-prop policy blob; max 8 entries, no duplicate props.
+     *  v1 wire when no entry uses reverse/repeat; v2 otherwise. */
     public static byte[] of(Entry... entries) {
         if (entries.length > 8) throw new IllegalArgumentException("max 8 policies");
-        for (int i = 0; i < entries.length; i++)
+        boolean v2 = false;
+        for (int i = 0; i < entries.length; i++) {
+            if (entries[i].v2()) v2 = true;
             for (int j = 0; j < i; j++)
                 if (entries[i].propId == entries[j].propId)
                     throw new IllegalArgumentException("duplicate prop " + entries[i].propId);
-        ByteBuffer b = ByteBuffer.allocate(4 + 12 * entries.length)
+        }
+        int elen = v2 ? 20 : 12;
+        ByteBuffer b = ByteBuffer.allocate(4 + elen * entries.length)
                 .order(ByteOrder.LITTLE_ENDIAN);
-        b.put((byte) 1).put((byte) entries.length).putShort((short) 0);
+        b.put((byte) (v2 ? 2 : 1)).put((byte) entries.length).putShort((short) 0);
         for (Entry e : entries) {
             b.putShort((short) e.propId).put((byte) e.curve).put((byte) 0)
              .putInt(e.durationMs).putInt(e.delayMs);
+            if (v2) b.putInt(e.reverseMs).putInt(e.repeat);
         }
         return b.array();
+    }
+
+    /** W5d: infinite forward+playback loop policy — the gauge pattern.
+     *  forwardMs out, reverseMs back, forever. Declare the target once;
+     *  C oscillates start&lt;-&gt;target without further batches. */
+    public static byte[] oscillate(int propId, int forwardMs, int reverseMs, int curve) {
+        return of(new Entry(propId, curve, forwardMs, 0, reverseMs, Entry.REPEAT_INFINITE));
     }
 
     /** Clear all policies (cancels in-flight transition anims). */
