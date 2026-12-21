@@ -319,7 +319,10 @@ bool lvjb_display_scale_line_needle(lv_obj_t *scale, uint32_t node_id, int32_t l
         lv_obj_remove_flag(e->line_needle, LV_OBJ_FLAG_CLICKABLE);
     }
     e->line_len = len;
-    lv_scale_set_line_needle_value(scale, e->line_needle, len, 0);
+    /* review P1: length re-send re-poses with the LAST value, not 0 —
+     * responsive resize must not snap the needle to the range start. */
+    lv_scale_set_line_needle_value(scale, e->line_needle, len,
+                                   e->needle_value_set ? e->needle_value : 0);
     return true;
 }
 
@@ -386,53 +389,70 @@ bool lvjb_display_scale_sections(lv_obj_t *scale, uint32_t node_id,
     uint16_t count = d_u16(&c);
     if (c.bad || ver != 1 || count == 0 || count > 16) return false;
     if (len != (uint32_t)(4 + 12 * count)) return false;
+    /* decode + validate EVERYTHING before touching live state: a bad blob
+     * must leave the old sections/styles intact (no detach, no free). */
+    int32_t mn[16], mx[16];
+    lv_color_t col[16];
+    for (uint16_t i = 0; i < count; i++) {
+        mn[i] = (int32_t)d_u32(&c);
+        mx[i] = (int32_t)d_u32(&c);
+        col[i] = d_color(d_u32(&c));
+    }
+    if (c.bad) return false;
     scale_ent *e = scale_slot(node_id, true);
     if (!e) return false;
-    if (e->sec_count) {
-        /* W5d: re-send REPLACES. Detach the old styles from the sections
-         * first (ranges moved out of view), then reuse the section objects
-         * when counts allow; LVGL has no remove-section API, so surplus
-         * sections are parked at an empty range (min==max renders nothing)
-         * and their styles reset. Never leak, never reject. */
-        for (uint16_t i = 0; i < e->sec_count; i++) {
-            lv_scale_set_section_range(scale, e->secs[i], 0, 0);
-            lv_scale_set_section_style_main(scale, e->secs[i], NULL);
-            lv_scale_set_section_style_indicator(scale, e->secs[i], NULL);
-            lv_scale_set_section_style_items(scale, e->secs[i], NULL);
-        }
-    }
+    /* allocate new storage FIRST; on OOM the old state stays live */
     lv_style_t *styles = calloc((size_t)count * 3, sizeof(lv_style_t));
     if (!styles) return false;
     lv_scale_section_t **secs = e->secs;
     uint16_t old_count = e->sec_count;
     if (count > old_count) {
-        secs = realloc(secs, count * sizeof(lv_scale_section_t *));
-        if (!secs) { free(styles); return false; }
+        lv_scale_section_t **ns = realloc(secs, count * sizeof(lv_scale_section_t *));
+        if (!ns) { free(styles); return false; }
+        secs = ns;
+    }
+    /* add any new section objects BEFORE detaching old styles; LVGL has no
+     * remove-section API, surplus slots stay parked at (0,0). */
+    for (uint16_t i = old_count; i < count; i++) {
+        secs[i] = lv_scale_add_section(scale);
+        if (!secs[i]) {
+            /* roll back: park the freshly added ones, keep old state */
+            for (uint16_t j = old_count; j < i; j++) {
+                lv_scale_set_section_range(scale, secs[j], 0, 0);
+                secs[j] = NULL;
+            }
+            e->secs = secs;      /* array may have grown; slots NULL-safe */
+            free(styles);
+            return false;
+        }
+    }
+    /* W5d: re-send REPLACES. Detach old styles (all slots incl. parked
+     * tail), then reset ONLY the live prefix — sec_count is the historic
+     * max slot count, sec_styles holds sec_active*3 entries (review P0:
+     * looping old_count*3 here read past the array after a shrink). */
+    for (uint16_t i = 0; i < old_count; i++) {
+        if (!secs[i]) continue;
+        lv_scale_set_section_range(scale, secs[i], 0, 0);
+        lv_scale_set_section_style_main(scale, secs[i], NULL);
+        lv_scale_set_section_style_indicator(scale, secs[i], NULL);
+        lv_scale_set_section_style_items(scale, secs[i], NULL);
+    }
+    if (e->sec_styles) {
+        for (uint16_t i = 0; i < e->sec_active * 3; i++)
+            lv_style_reset(&e->sec_styles[i]);
+        free(e->sec_styles);
     }
     for (uint16_t i = 0; i < count; i++) {
-        int32_t mn = (int32_t)d_u32(&c);
-        int32_t mx = (int32_t)d_u32(&c);
-        uint32_t argb = d_u32(&c);
-        if (c.bad) { free(styles); e->secs = secs; return false; }
-        lv_color_t col = d_color(argb);
         lv_style_t *sm = &styles[i * 3], *si = &styles[i * 3 + 1], *st = &styles[i * 3 + 2];
         lv_style_init(sm); lv_style_init(si); lv_style_init(st);
         lv_style_set_arc_width(sm, 8);
-        lv_style_set_arc_color(sm, col);
-        lv_style_set_line_width(si, 4); lv_style_set_line_color(si, col);
-        lv_style_set_line_width(st, 4); lv_style_set_line_color(st, col);
-        lv_scale_section_t *sec = i < old_count ? secs[i] : lv_scale_add_section(scale);
-        if (!sec) { free(styles); e->secs = secs; return false; }
-        lv_scale_set_section_range(scale, sec, mn, mx);
-        lv_scale_set_section_style_main(scale, sec, sm);
-        lv_scale_set_section_style_indicator(scale, sec, si);
-        lv_scale_set_section_style_items(scale, sec, st);
-        secs[i] = sec;
-    }
-    /* surplus old sections stay parked at (0,0) with NULL styles */
-    if (e->sec_styles) {
-        for (uint16_t i = 0; i < old_count * 3; i++) lv_style_reset(&e->sec_styles[i]);
-        free(e->sec_styles);
+        lv_style_set_arc_color(sm, col[i]);
+        lv_style_set_line_width(si, 4); lv_style_set_line_color(si, col[i]);
+        lv_style_set_line_width(st, 4); lv_style_set_line_color(st, col[i]);
+        lv_scale_set_section_range(scale, secs[i], mn[i], mx[i]);
+        lv_scale_set_section_style_main(scale, secs[i], sm);
+        lv_scale_set_section_style_indicator(scale, secs[i], si);
+        lv_scale_set_section_style_items(scale, secs[i], st);
     }
     e->sec_styles = styles; e->secs = secs;
     e->sec_count = count > old_count ? count : old_count;

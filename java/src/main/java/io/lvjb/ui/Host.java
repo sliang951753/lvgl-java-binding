@@ -71,6 +71,11 @@ public final class Host {
         final Map<Integer, EventDispatcher.Listener> proxies = new LinkedHashMap<>();
         /** U1c: canvas runtime (null for ordinary elements). */
         CanvasState canvas;
+        /** Review fix (U1 leftover): internally-enabled event bits
+         *  (canvas SIZE_CHANGED, exit ANIM_READY/CANCEL). installHandlers
+         *  ORs these into the user mask so a reconcile update can never
+         *  silence them; cleared when the owner (canvas/exit) goes away. */
+        int internalMask;
         /** U1d: exit-animation deferral — set when reconcile removes this
          *  entry while its TRANSITION policy has a non-zero duration. The
          *  node stays alive (hidden from reconcile) until ANIM_READY /
@@ -255,6 +260,8 @@ public final class Host {
         applyProps(e, el, true);
         installHandlers(e, el);
         if (el.canvas != null) mountCanvas(e, el.canvas);
+        fireCommands(e, el);
+        if (el.ref != null) el.ref.accept(n);
         for (El kid : el.children) e.children.add(mount(kid, n));
         return e;
     }
@@ -268,6 +275,9 @@ public final class Host {
         // C4b requires re-running them so captured render-phase locals update)
         if (el.canvas != null) updateCanvas(e, el.canvas);
         else if (e.canvas != null) { unmountCanvas(e); }
+        fireCommands(e, el);
+        if (el.ref != null) el.ref.accept(e.node);
+        else if (oldEl.ref != null) oldEl.ref.accept(null);
         boolean keyed = !el.children.isEmpty() && el.children.get(0).key != null;
         boolean wasKeyed = !oldEl.children.isEmpty() && oldEl.children.get(0).key != null;
         if (keyed && wasKeyed) {
@@ -302,15 +312,33 @@ public final class Host {
             }
         }
         for (Entry gone : byKey.values()) unmount(gone);
-        // move survivors into target order. IMPORTANT: Node.reorder edits
-        // the store's sibling list in place, so indices must come from the
-        // PRE-reconcile snapshot — re-reading live indices after each move
-        // skips nodes that shifted implicitly (reverse [a,b,c]->[c,b,a]
-        // needs c->0 AND a->2; live reads would miss the second move).
+        // Move survivors into target order. Review fix: dirty EVERY
+        // survivor whose target slot differs from the PRE-reconcile
+        // snapshot — a node implicitly shifted by another's live move
+        // must still emit its own REORDER, else the C list keeps the old
+        // relative order ([k1,k2,k3,k4]->[k1,k2,k4,k3]: k3 needs an
+        // explicit move too). Mark first (snapshot-based), then apply the
+        // live moves; StateStore emits in ascending target index, which
+        // replays correctly under lv_obj_move_to_index semantics.
+        // Correct schedule: mark ALL nodes whose snapshot slot differs,
+        // then emit moves in ASCENDING target index over the FULL target
+        // list (marked or not). Prefix invariant: after processing slot
+        // i-1, slots 0..i-1 hold their final nodes and nothing else sits
+        // below i, so remove+insert at i is exact. Both shortcuts break
+        // it: descending order displaces finished high slots, and
+        // skipping "already in place" nodes leaves an unmarked squatter
+        // below i (e.g. [1,2,3,4]->[4,1,3,2]: k3 looks unchanged, but
+        // without an explicit move it sits at slot 2 when k2 targets 3).
+        // lv_obj_move_to_index no-ops when the index already matches, so
+        // the extra moves are free on the C side.
         List<Node> before = new ArrayList<>(e.node.children());
+        List<Node> toMove = new ArrayList<>();
         for (int i = 0; i < next.size(); i++) {
             Entry c = next.get(i);
-            if (before.indexOf(c.node) != i) c.node.reorder(i);
+            if (before.indexOf(c.node) != i) toMove.add(c.node);
+        }
+        if (!toMove.isEmpty()) {
+            for (int i = 0; i < next.size(); i++) next.get(i).node.reorder(i);
         }
         e.children.clear();
         e.children.addAll(next);
@@ -347,16 +375,23 @@ public final class Host {
      *  duration defers its DELETE so the exit animation can play.
      *  State-driven: Java declares the exit TARGET (plain prop UPDATEs,
      *  C converges per policy) and waits for the ANIM_READY / ANIM_CANCEL
-     *  lifecycle record — no play commands, no upcalls. */
+     *  lifecycle record — no play commands, no upcalls.
+     *  Review fix (U1 leftover): only defer when the policy actually
+     *  animates OPA or HEIGHT — the exit targets. A policy on some other
+     *  prop (X, BG_COLOR…) never emits READY for OPA/HEIGHT, so deferring
+     *  on it pinned the node forever. Such removals hard-delete at once.
+     *  The exiting node is also made non-clickable so it cannot eat input
+     *  while invisible-but-alive. */
     private boolean beginExit(Entry e) {
         Object policy = e.el.props.get(PropId.TRANSITION);
-        if (!(policy instanceof byte[]) || !hasDuration((byte[]) policy)) return false;
+        if (!(policy instanceof byte[]) || !exitAnimates((byte[]) policy)) return false;
         e.exiting = true;
         exiting.add(e);
         // exit targets: fade out + shrink height (both animatable); props
         // without a policy snap immediately, the rest converge in C.
         e.node.set(PropId.OPA, 0);
         e.node.set(PropId.HEIGHT, 0);
+        e.node.set(PropId.CLICKABLE, 0);   // no input while exiting
         // lifecycle subscriptions (C3-style stable proxies, exit-only)
         int nodeId = e.node.id();
         EventDispatcher.Listener done = ev -> e.exiting = false; // marked; swept in frame()
@@ -364,12 +399,14 @@ public final class Host {
         e.proxies.put(EventMask.ANIM_CANCEL, done);
         dispatcher.on(nodeId, EventMask.ANIM_READY, done);
         dispatcher.on(nodeId, EventMask.ANIM_CANCEL, done);
+        e.internalMask |= EventMask.ANIM_READY | EventMask.ANIM_CANCEL;
         e.node.enableEvents(EventMask.ANIM_READY | EventMask.ANIM_CANCEL);
         return true;
     }
 
-    /** True when any TRANSITION v1/v2 policy entry has duration > 0. */
-    private static boolean hasDuration(byte[] blob) {
+    /** True when the policy animates OPA or HEIGHT with duration > 0 —
+     *  exactly the props beginExit declares as exit targets. */
+    private static boolean exitAnimates(byte[] blob) {
         if (blob == null || blob.length < 4 || blob[0] < 1 || blob[0] > 2) return false;
         int count = blob[1] & 0xFF;
         int elen = blob[0] == 1 ? 12 : 20;
@@ -377,7 +414,9 @@ public final class Host {
         java.nio.ByteBuffer b = java.nio.ByteBuffer.wrap(blob)
                 .order(java.nio.ByteOrder.LITTLE_ENDIAN);
         for (int i = 0; i < count; i++) {
-            if (b.getInt(4 + elen * i + 4) > 0) return true;   // dur u32
+            int prop = b.getShort(4 + elen * i) & 0xFFFF;
+            if ((prop == PropId.OPA || prop == PropId.HEIGHT)
+                    && b.getInt(4 + elen * i + 4) > 0) return true;
         }
         return false;
     }
@@ -397,8 +436,17 @@ public final class Host {
     private void hardUnmount(Entry e) {
         for (Entry c : e.children) hardUnmount(c);
         if (e.canvas != null) unmountCanvas(e);
+        if (e.el.ref != null) e.el.ref.accept(null);
         // proxies die with the node: StateStore.delete → forgetNode (H1)
         store.delete(e.node);
+    }
+
+    /** Declarative command triggers: applied AFTER props so a command never
+     *  races the state it depends on (e.g. SCROLL_TO after a height change).
+     *  Node.command marks dirtyProps only — no persistent-state pollution. */
+    private static void fireCommands(Entry e, El el) {
+        for (int[] c : el.commands) e.node.command(c[0], c[1]);
+        for (Object[] c : el.blobCommands) e.node.command((Integer) c[0], (byte[]) c[1]);
     }
 
     // --- U1c canvas runtime -------------------------------------------------
@@ -447,7 +495,10 @@ public final class Host {
         Integer h = e.el.props.get(PropId.HEIGHT) instanceof Integer
                 ? (Integer) e.el.props.get(PropId.HEIGHT) : null;
         if (w != null && h != null && w > 0 && h > 0) { cs.w = w; cs.h = h; }
-        else e.node.enableEvents(io.lvjb.runtime.EventMask.SIZE_CHANGED);
+        else {
+            e.internalMask |= io.lvjb.runtime.EventMask.SIZE_CHANGED;
+            e.node.enableEvents(io.lvjb.runtime.EventMask.SIZE_CHANGED);
+        }
         if (c.fontName != null) {
             e.node.set(PropId.FONT,
                     io.lvjb.runtime.FontRegistry.font(c.fontName, c.fontSize));
@@ -497,6 +548,10 @@ public final class Host {
             store.delete(cs.staticNode);
             store.delete(cs.dynNode);
         }
+        // release the internal SIZE_CHANGED bit unless a user handler owns it
+        e.internalMask &= ~io.lvjb.runtime.EventMask.SIZE_CHANGED;
+        if (!e.handlers.containsKey(io.lvjb.runtime.EventMask.SIZE_CHANGED))
+            e.node.setEvents(e.node.eventMask() & ~io.lvjb.runtime.EventMask.SIZE_CHANGED);
         e.canvas = null;
     }
 
@@ -590,7 +645,9 @@ public final class Host {
                 if (p != null) dispatcher.off(e.node.id(), bit, p);
             }
         }
-        e.node.setEvents(newMask);
+        // internal bits (canvas SIZE_CHANGED, exit lifecycle) survive
+        // reconcile updates — the user mask alone must never silence them
+        e.node.setEvents(newMask | e.internalMask);
     }
 
     private static WidgetType widgetType(int wire) {

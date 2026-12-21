@@ -91,7 +91,18 @@ public final class StateStore {
                 n.pendingIndex = -1;
             }
         }
-        // 2) structural changes on existing nodes
+        // 2) structural changes on existing nodes.
+        // Review fix (U1 leftover): REORDER ops must replay to the target
+        // order under lv_obj_move_to_index semantics (remove+insert).
+        // Creation-id order broke permutations where a node moves DOWN.
+        // Correct schedule: ASCENDING target index over ALL dirty nodes
+        // (Host marks the FULL target list whenever any node moved).
+        // Prefix invariant: after slot i-1, slots 0..i-1 hold their final
+        // nodes and nothing else sits below i, so remove+insert at i is
+        // exact. Descending order displaces finished high slots; skipping
+        // "already in place" nodes leaves unmarked squatters below i.
+        // lv_obj_move_to_index no-ops when the index already matches.
+        List<Node> reorders = new ArrayList<>();
         for (Node n : nodes.values()) {
             if (!n.created && !n.deleted && n.dirtyStructure) {
                 int idx = n.pendingIndex >= 0 ? n.pendingIndex : n.parent == null
@@ -101,12 +112,18 @@ public final class StateStore {
                 n.dirtyReorder = false;      // reparent subsumes the move
                 n.pendingIndex = -1;
             } else if (!n.created && !n.deleted && n.dirtyReorder) {
-                int idx = n.pendingIndex >= 0 ? n.pendingIndex
-                        : n.parent == null ? -1 : n.parent.children.indexOf(n);
-                w.reorder(n.id, idx);
-                n.dirtyReorder = false;
-                n.pendingIndex = -1;
+                reorders.add(n);
             }
+        }
+        reorders.sort((x, y) -> Integer.compare(
+                x.pendingIndex >= 0 ? x.pendingIndex : Integer.MAX_VALUE,
+                y.pendingIndex >= 0 ? y.pendingIndex : Integer.MAX_VALUE));
+        for (Node n : reorders) {
+            int idx = n.pendingIndex >= 0 ? n.pendingIndex
+                    : n.parent == null ? -1 : n.parent.children.indexOf(n);
+            w.reorder(n.id, idx);
+            n.dirtyReorder = false;
+            n.pendingIndex = -1;
         }
         // 3) property updates on existing nodes
         for (Node n : nodes.values()) {

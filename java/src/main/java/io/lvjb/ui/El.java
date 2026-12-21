@@ -40,15 +40,35 @@ public final class El {
     final List<El> children;
     /** U1c: canvas draw metadata (null for ordinary elements). */
     final CanvasEl canvas;
+    /** Review follow-up: first-class ref callback — the Host hands the
+     *  runtime Node to the app on mount/update (null on unmount). Replaces
+     *  the hostRef[] + host.node(key) imperative escape pattern. */
+    final java.util.function.Consumer<io.lvjb.runtime.Node> ref;
+    /** Review follow-up: one-shot command queue (CAL_PICK, SCROLL_TO…).
+     *  Commands are triggers, not state: the Host applies them AFTER props
+     *  on mount/update, every render re-fires the declared ones. */
+    final List<int[]> commands;            // [propId, intValue]
+    final List<Object[]> blobCommands;     // [propId, byte[]]
 
     private El(int type, String key, Map<Integer, Object> props,
                Map<Integer, Object> handlers, List<El> children, CanvasEl canvas) {
+        this(type, key, props, handlers, children, canvas, null,
+             Collections.emptyList(), Collections.emptyList());
+    }
+
+    private El(int type, String key, Map<Integer, Object> props,
+               Map<Integer, Object> handlers, List<El> children, CanvasEl canvas,
+               java.util.function.Consumer<io.lvjb.runtime.Node> ref,
+               List<int[]> commands, List<Object[]> blobCommands) {
         this.type = type;
         this.key = key;
         this.props = props;
         this.handlers = handlers;
         this.children = children;
         this.canvas = canvas;
+        this.ref = ref;
+        this.commands = commands;
+        this.blobCommands = blobCommands;
     }
 
     private El(int type) {
@@ -74,29 +94,58 @@ public final class El {
         Objects.requireNonNull(value, "value");
         Map<Integer, Object> p = new LinkedHashMap<>(props);
         p.put(propId, value);
-        return new El(type, key, p, handlers, children, canvas);
+        return new El(type, key, p, handlers, children, canvas, ref, commands, blobCommands);
     }
 
     private El withHandler(int bit, Object handler) {
         Map<Integer, Object> h = new LinkedHashMap<>(handlers);
         h.put(bit, handler);
-        return new El(type, key, props, h, children, canvas);
+        return new El(type, key, props, h, children, canvas, ref, commands, blobCommands);
     }
 
     public El key(String k) {
         Objects.requireNonNull(k, "key");
-        return new El(type, k, props, handlers, children, canvas);
+        return new El(type, k, props, handlers, children, canvas, ref, commands, blobCommands);
     }
 
     public El children(El... kids) {
         List<El> list = Collections.unmodifiableList(new ArrayList<>(Arrays.asList(kids)));
         validateKeys(list);
-        return new El(type, key, props, handlers, list, canvas);
+        return new El(type, key, props, handlers, list, canvas, ref, commands, blobCommands);
     }
 
     /** U1c: attach canvas draw metadata (CanvasEl.element() path). */
     El withCanvas(CanvasEl c) {
-        return new El(type, key, props, handlers, children, c);
+        return new El(type, key, props, handlers, children, c, ref, commands, blobCommands);
+    }
+
+    /** First-class node ref: called with the runtime Node after mount and
+     *  after every update of this element, and with null on unmount. The
+     *  declarative replacement for host.node(key) escapes — store the Node
+     *  (or derive ids) in the callback instead of a global Host[] array. */
+    public El ref(java.util.function.Consumer<io.lvjb.runtime.Node> cb) {
+        return new El(type, key, props, handlers, children, canvas,
+                Objects.requireNonNull(cb, "ref"), commands, blobCommands);
+    }
+
+    /** Declare a command trigger (CAL_PICK etc.). Commands are NOT state:
+     *  they ride dirtyProps only and fire after props on every render that
+     *  includes this element. For event-driven one-shots prefer ref +
+     *  Node.command inside the handler; use this for state-derived
+     *  triggers (e.g. scrollIntoView while a keyboard is open). */
+    public El command(int propId, int value) {
+        List<int[]> cs = new ArrayList<>(commands);
+        cs.add(new int[]{propId, value});
+        return new El(type, key, props, handlers, children, canvas, ref,
+                Collections.unmodifiableList(cs), blobCommands);
+    }
+
+    /** Blob-valued command trigger (SCROLL_TO etc.). */
+    public El command(int propId, byte[] value) {
+        List<Object[]> cs = new ArrayList<>(blobCommands);
+        cs.add(new Object[]{propId, value.clone()});
+        return new El(type, key, props, handlers, children, canvas, ref,
+                commands, Collections.unmodifiableList(cs));
     }
 
     /** U1b precondition, enforced NOW: within one sibling list either all
@@ -122,38 +171,38 @@ public final class El {
     public El prop(int propId, int value)    { return withProp(propId, value); }
     public El prop(int propId, float value)  { return withProp(propId, value); }
 
-    // --- geometry / common props ---
-    public El x(int v)          { return withProp(1, v); }
-    public El y(int v)          { return withProp(2, v); }
-    public El width(int v)      { return withProp(3, v); }
-    public El height(int v)     { return withProp(4, v); }
-    public El text(String s)    { return withProp(6, s); }
-    public El value(int v)      { return withProp(7, v); }
-    public El minValue(int v)   { return withProp(9, v); }
-    public El maxValue(int v)   { return withProp(10, v); }
-    public El bgColor(int argb) { return withProp(11, io.lvjb.runtime.Color.of(argb)); }
-    public El textColor(int argb) { return withProp(12, io.lvjb.runtime.Color.of(argb)); }
-    public El radius(int v)     { return withProp(13, v); }
-    public El borderWidth(int v){ return withProp(14, v); }
-    public El padAll(int v)     { return withProp(16, v); }
-    public El opa(int v)        { return withProp(17, v); }
+    // --- geometry / common props (ids via PropId — no bare numbers) ---
+    public El x(int v)          { return withProp(io.lvjb.runtime.PropId.X, v); }
+    public El y(int v)          { return withProp(io.lvjb.runtime.PropId.Y, v); }
+    public El width(int v)      { return withProp(io.lvjb.runtime.PropId.WIDTH, v); }
+    public El height(int v)     { return withProp(io.lvjb.runtime.PropId.HEIGHT, v); }
+    public El text(String s)    { return withProp(io.lvjb.runtime.PropId.TEXT, s); }
+    public El value(int v)      { return withProp(io.lvjb.runtime.PropId.VALUE, v); }
+    public El minValue(int v)   { return withProp(io.lvjb.runtime.PropId.MIN_VALUE, v); }
+    public El maxValue(int v)   { return withProp(io.lvjb.runtime.PropId.MAX_VALUE, v); }
+    public El bgColor(int argb) { return withProp(io.lvjb.runtime.PropId.BG_COLOR, io.lvjb.runtime.Color.of(argb)); }
+    public El textColor(int argb) { return withProp(io.lvjb.runtime.PropId.TEXT_COLOR, io.lvjb.runtime.Color.of(argb)); }
+    public El radius(int v)     { return withProp(io.lvjb.runtime.PropId.RADIUS, v); }
+    public El borderWidth(int v){ return withProp(io.lvjb.runtime.PropId.BORDER_WIDTH, v); }
+    public El padAll(int v)     { return withProp(io.lvjb.runtime.PropId.PAD_ALL, v); }
+    public El opa(int v)        { return withProp(io.lvjb.runtime.PropId.OPA, v); }
     /** lv_dir_t mask: 0 NONE, 1 TOP, 2 BOTTOM, 4 LEFT, 8 RIGHT, 15 ALL.
      *  Direction mask ONLY — to disable scrolling use {@link #scrollable}. */
-    public El scrollMode(int dirMask) { return withProp(125, dirMask); }
+    public El scrollMode(int dirMask) { return withProp(io.lvjb.runtime.PropId.SCROLL_MODE, dirMask); }
 
     /** W5d: master scroll switch. To make a container non-scrolling use
      *  this — NOT scrollMode(0) (that only masks directions and breaks
      *  indev scroll-chain direction tests). */
-    public El scrollable(boolean b) { return withProp(146, b ? 1 : 0); }
+    public El scrollable(boolean b) { return withProp(io.lvjb.runtime.PropId.SCROLLABLE, b ? 1 : 0); }
 
     /** W5d: auto-scroll this widget into view when focused (default on). */
-    public El scrollOnFocus(boolean b) { return withProp(148, b ? 1 : 0); }
+    public El scrollOnFocus(boolean b) { return withProp(io.lvjb.runtime.PropId.SCROLL_ON_FOCUS, b ? 1 : 0); }
     /** lv_scrollbar_mode_t: 0 OFF, 1 ON, 2 ACTIVE, 3 AUTO. */
-    public El scrollbarMode(int mode) { return withProp(126, mode); }
-    public El hidden(boolean b) { return withProp(18, b ? 1 : 0); }
-    public El disabled(boolean b) { return withProp(19, b ? 1 : 0); }
-    public El checked(boolean b){ return withProp(20, b ? 1 : 0); }
-    public El transition(byte[] policyBlob) { return withProp(121, policyBlob); }
+    public El scrollbarMode(int mode) { return withProp(io.lvjb.runtime.PropId.SCROLLBAR_MODE, mode); }
+    public El hidden(boolean b) { return withProp(io.lvjb.runtime.PropId.HIDDEN, b ? 1 : 0); }
+    public El disabled(boolean b) { return withProp(io.lvjb.runtime.PropId.DISABLED, b ? 1 : 0); }
+    public El checked(boolean b){ return withProp(io.lvjb.runtime.PropId.CHECKED, b ? 1 : 0); }
+    public El transition(byte[] policyBlob) { return withProp(io.lvjb.runtime.PropId.TRANSITION, policyBlob); }
 
     /** Conditional props, Compose Modifier.then-style: apply only when
      *  cond holds. Removal semantics on cond flip follow contract C2

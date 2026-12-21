@@ -92,16 +92,31 @@ All of `State.set`, `host.frame`, `collectDiff`, `submit` run on the
 C→Java upcalls; native events reach Java only via `pollEvents` inside
 your pump. Calling `submit` from another thread is unsupported.
 
-## 6. Command props ride the same rules
+## 6. Commands are triggers, not state
 
-`Node.command(...)` / `Node.set(...)` (escape hatch) mark props dirty;
-they ship on the **next** `collectDiff()`. Same transaction rule: the
-diff that carries them must be submitted.
+`Node.set(...)` declares persistent node state (re-sent on change, kept
+in the node's prop snapshot). `Node.command(...)` fires a **one-shot
+trigger** (CAL_PICK, SCROLL_TO, …): it marks only the dirty set, never
+the persistent props — a snapshot/replay of the node will NOT re-fire
+old commands. Both ship on the **next** `collectDiff()`; same
+transaction rule: the diff that carries them must be submitted.
 
 ```java
 cal.command(PropId.CAL_PICK, 1);
 submit(host.store().collectDiff());   // ✅
 ```
+
+Declarative equivalents (preferred inside an El tree):
+
+```java
+El.of(WidgetType.CALENDAR.wire).key("cal")
+  .ref(calRef::set)                    // Consumer<Node>: Node on mount, null on unmount
+  .command(PropId.CAL_PICK, day);      // fires after props, every render it appears
+```
+
+`El.ref` replaces the old `Host[] hostRef` escape-hatch pattern;
+`El.command` queues triggers that Host applies after the node's props
+in the same update.
 
 ## 7. Quick checklist
 

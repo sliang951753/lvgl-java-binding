@@ -31,6 +31,12 @@ public final class Node {
     boolean dirtyStructure;            // reparent/reorder pending
     boolean dirtyReorder;              // U1b: same-parent move -> OP_REORDER
     int pendingIndex = -1;
+    /** Review fix: pre-move slot + global move counter — StateStore undoes
+     *  live moves in reverse chronological order to rebuild the C-side
+     *  child list before scheduling REORDER emissions. */
+    int prevIndex = -1;
+    int moveSeq;
+    private static int nextMoveSeq;
 
     Node(int id, WidgetType type) {
         this.id = id;
@@ -40,6 +46,8 @@ public final class Node {
     public int id() { return id; }
     public WidgetType type() { return type; }
     public Node parent() { return parent; }
+    /** Current event subscription mask (read-only view for the Host). */
+    public int eventMask() { return eventMask; }
     public List<Node> children() { return java.util.Collections.unmodifiableList(children); }
     public int parentId() { return parent == null ? SCREEN : parent.id; }
 
@@ -68,10 +76,12 @@ public final class Node {
     /** Command-shaped prop: ALWAYS marks dirty, even when the value equals
      *  the previous one. For pull-style props whose VALUE is a trigger, not
      *  state (CAL_PICK: "read the pressed date NOW"). set() would dedupe the
-     *  second identical trigger and silently swallow it. */
+     *  second identical trigger and silently swallow it.
+     *  Review P2: commands are NOT node state — they ride dirtyProps only,
+     *  never the persistent props map (a future snapshot/replay must not
+     *  re-fire historical triggers, and reconcile diffs must not see them). */
     public Node command(int propId, int value) {
         checkAlive();
-        props.put(propId, value);
         dirtyProps.put(propId, value);
         return this;
     }
@@ -79,9 +89,7 @@ public final class Node {
     /** Blob-valued command (e.g. SCROLL_TO): same always-dirty semantics. */
     public Node command(int propId, byte[] value) {
         checkAlive();
-        byte[] copy = value.clone();
-        props.put(propId, copy);
-        dirtyProps.put(propId, copy);
+        dirtyProps.put(propId, value.clone());
         return this;
     }
 
@@ -151,13 +159,16 @@ public final class Node {
         checkAlive();
         List<Node> siblings = parent == null ? null : parent.children;
         if (siblings != null) {
+            if (!dirtyReorder) prevIndex = siblings.indexOf(this);
             siblings.remove(this);
             int i = index < 0 || index > siblings.size() ? siblings.size() : index;
             siblings.add(i, this);
             pendingIndex = i;
         } else {
+            if (!dirtyReorder) prevIndex = -1;
             pendingIndex = index;
         }
+        moveSeq = ++nextMoveSeq;
         dirtyReorder = true;
     }
 

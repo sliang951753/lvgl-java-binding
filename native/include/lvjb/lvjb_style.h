@@ -18,6 +18,10 @@ bool lvjb_style_bg_grad(lv_obj_t *obj, const uint8_t *b, uint32_t len);
 bool lvjb_style_shadow(lv_obj_t *obj, const uint8_t *b, uint32_t len);
 bool lvjb_style_text(lv_obj_t *obj, const uint8_t *b, uint32_t len);
 bool lvjb_style_ext(lv_obj_t *obj, const uint8_t *b, uint32_t len);
+/** Binding selector space (low byte = part 0..5, high byte = state mask)
+ *  -> lv_style_selector_t. Shared by STYLE_EXT and STYLE_CLEAR so both
+ *  interpret StyleDescriptor.selector(part, stateMask) identically. */
+lv_style_selector_t lvjb_style_selector(uint32_t sel);
 /** Built-in montserrat font by size id (12..28); NULL if not compiled in.
  * Shared with the D1 native TEXT draw op. */
 const lv_font_t *lvjb_style_font(uint8_t size);

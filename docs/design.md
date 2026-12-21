@@ -706,3 +706,43 @@ wire IDs; per-type C vtable; facades stay state-only).
     (LVGL has no getter). SCALE_SECTIONS re-send now REPLACES (park
     surplus sections at an empty range — no remove API); GRID v2
     accepts NULL tracks (subgrid inherit).
+72. **REORDER replay needs the prefix invariant (review-4 U1)**:
+    OP_REORDER replays on C as remove+insert (`lv_obj_move_to_index`).
+    The ONLY safe schedule is ascending target index over the FULL
+    child list whenever ANY node moved — Host marks every target slot,
+    not just the ones whose snapshot index differs. Two shortcuts both
+    break: descending order displaces already-finished high slots;
+    skipping "already in place" nodes leaves an unmarked squatter below
+    the next target (e.g. [1,2,3,4]->[4,1,3,2]: k3 looks unchanged but
+    sits at slot 2 when k2 must land at 3). Extra no-op moves are free
+    on C. Contract: 24-permutation replay test in ReviewFixesTest.
+73. **Commands are triggers, not state (review-4)**: Node.command()
+    writes ONLY dirtyProps, never the persistent props map — CAL_PICK /
+    SCROLL_TO must not survive in a node snapshot or they would re-fire
+    on any future full-state replay. `El.ref(Consumer<Node>)` delivers
+    the Node on mount/update and null on unmount; `El.command(...)`
+    queues a trigger applied after props in the same UPDATE op. These
+    replace the `Host[] hostRef` escape-hatch pattern in demo code.
+74. **Internal event bits live outside the user mask (review-4 U1)**:
+    flex-sized canvases need SIZE_CHANGED internally; reconcile's
+    installHandlers must OR the user mask with Entry.internalMask, and
+    canvas unload must release the internal bit only if no user handler
+    subscribes it. Similarly beginExit may defer DELETE only when the
+    policy actually animates OPA or HEIGHT (the exit targets) — an
+    X/BG_COLOR policy would pin the node forever waiting for a READY
+    that never comes. Exiting nodes also get CLICKABLE=0 so a fading
+    node cannot eat input.
+75. **Registry reverse lookup is a hash, not a scan (review-4 P1)**:
+    animation exec callbacks (e.g. needle value) run at 60fps and need
+    obj->node_id. lvjb_registry now keeps an open-addressed obj->id
+    side table maintained in lockstep with the primary table
+    (put/tombstone/deinit); tombstone rehash re-inserts in place —
+    calling the public put path there could trigger grow recursion.
+    Also from review-4: SCALE sections replacement must validate and
+    allocate BEFORE mutating live state (the old cleanup loop used the
+    historical max count against a smaller styles array — heap
+    overflow; error paths left sections pointing at freed styles —
+    UAF); needle length re-send re-poses with the LAST driven value,
+    not 0; STYLE_CLEAR shares the STYLE_EXT selector decode so a
+    non-zero stateMask clears exactly that state (mask 0 keeps the
+    LV_STATE_ANY fan-out that theme clearing needs).

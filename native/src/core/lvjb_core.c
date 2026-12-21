@@ -157,24 +157,21 @@ static bool apply_generic_prop(uint32_t id, lv_obj_t *obj, uint16_t prop, const 
             else lv_obj_remove_flag(obj, LV_OBJ_FLAG_FLOATING);
             return true;
         /* W5c: remove styles for a selector. 0xFFFF = every part/state.
-         * NOTE: a plain part selector means state DEFAULT only — theme
-         * styles on INDICATOR|PRESSED etc. need LV_STATE_ANY (0x00FF mask
-         * in the high byte), so fan out per part for the common case. */
+         * Selector decoding is SHARED with STYLE_EXT (lvjb_style_selector):
+         * low byte = binding part 0..5, high byte = binding state mask.
+         * stateMask 0 keeps the W5c fan-out semantics (LV_STATE_ANY — theme
+         * styles on INDICATOR|PRESSED etc. must go too); a NON-zero mask
+         * clears exactly that state combination (review P2: the mask used
+         * to be silently dropped). */
         case LVJB_PROP_STYLE_CLEAR: {
             uint32_t sel = (uint32_t)v->i32;
             if (sel == 0xFFFF) {
                 lv_obj_remove_style(obj, NULL, LV_PART_ANY | LV_STATE_ANY);
             } else {
-                /* binding part space (0 MAIN..5 SELECTED) -> LVGL part bits.
-                 * A raw small int is NOT an LVGL selector: interpreting it
-                 * as one maps everything to MAIN and wipes size styles. */
-                static const lv_part_t parts[] = {
-                    LV_PART_MAIN, LV_PART_INDICATOR, LV_PART_KNOB,
-                    LV_PART_ITEMS, LV_PART_SCROLLBAR, LV_PART_SELECTED,
-                };
-                uint8_t bp = (uint8_t)(sel & 0xFF);
-                lv_part_t part = bp <= 5 ? parts[bp] : LV_PART_MAIN;
-                lv_obj_remove_style(obj, NULL, part | LV_STATE_ANY);
+                lv_style_selector_t ls = lvjb_style_selector(sel);
+                if ((sel >> 8) == 0)
+                    ls = (ls & ~0xFFFFu) | LV_STATE_ANY;   /* keep part bits */
+                lv_obj_remove_style(obj, NULL, ls);
             }
             return true;
         }

@@ -17,6 +17,7 @@
 #include "lvjb/lvjb_media.h"
 #include "lvjb/lvjb_canvas.h"
 #include "lvjb/lvjb_anim.h"
+#include "lvjb/lvjb_display.h"
 
 /* PUBLIC-API ONLY policy: no *_private.h includes anywhere, tests included.
  * Draw-task introspection uses lv_event_get_draw_task + lv_draw_task_get_type
@@ -3899,6 +3900,20 @@ static void test_w5c_parity(void)
     CHECK(lvjb_apply_batch(u, i32_update(u, 253, LVJB_PROP_STYLE_CLEAR, 0xFFFF)) == 0);
     CHECK(lv_obj_get_style_opa(arc, LV_PART_MAIN) == LV_OPA_COVER);
 
+    /* 2b) review P2: STYLE_CLEAR honours the STATE mask. selector(part=1,
+     *     state=8 PRESSED) clears ONLY the pressed-state local style; the
+     *     default-state one survives. stateMask 0 keeps the ANY fan-out. */
+    lv_obj_set_style_arc_width(arc, 41, LV_PART_INDICATOR | LV_STATE_DEFAULT);
+    lv_obj_set_style_arc_width(arc, 42, LV_PART_INDICATOR | LV_STATE_PRESSED);
+    /* binding selector: part 1 (INDICATOR) | state mask 8 (PRESSED) << 8 */
+    CHECK(lvjb_apply_batch(u, i32_update(u, 253, LVJB_PROP_STYLE_CLEAR, 1 | (8 << 8))) == 0);
+    CHECK(lv_obj_get_style_arc_width(arc, LV_PART_INDICATOR) == 41);
+    lv_obj_add_state(arc, LV_STATE_PRESSED);
+    CHECK(lv_obj_get_style_arc_width(arc, LV_PART_INDICATOR) == 41); /* 42 gone */
+    lv_obj_remove_state(arc, LV_STATE_PRESSED);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 253, LVJB_PROP_STYLE_CLEAR, 1)) == 0);
+    CHECK(lv_obj_get_style_arc_width(arc, LV_PART_INDICATOR) != 41);
+
     /* 3) SCROLL_CHAIN off/on */
     CHECK(lvjb_apply_batch(u, i32_update(u, 251, LVJB_PROP_SCROLL_CHAIN, 0)) == 0);
     CHECK(!lv_obj_has_flag(box, LV_OBJ_FLAG_SCROLL_CHAIN_HOR));
@@ -4036,6 +4051,35 @@ static void test_w5d_completion(void)
     CHECK(lvjb_apply_batch(u, blob_update(u, 262, LVJB_PROP_SCALE_SECTIONS,
                                           secs, 4 + 36)) == 0);
     lv_obj_update_layout(sc);   /* draw path walks sections: no crash/leak */
+
+    /* 4b) review P0 regression: SHRINK then re-send. sec_count stays at the
+     *     historic max (3) while sec_styles holds only sec_active*3 entries;
+     *     the old cleanup looped old_count*3 and read past the array.
+     *     3 -> 1 -> 2 must not corrupt the heap (ASan/valgrind catch it). */
+    secs[2] = 1; mn = 5; mx = 15; col = 0xFFAA00CC;
+    memcpy(secs + 4, &mn, 4); memcpy(secs + 8, &mx, 4); memcpy(secs + 12, &col, 4);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 262, LVJB_PROP_SCALE_SECTIONS,
+                                          secs, 4 + 12)) == 0);
+    secs[2] = 2;
+    mn = 0; mx = 10; col = 0xFF112233;
+    memcpy(secs + 4, &mn, 4); memcpy(secs + 8, &mx, 4); memcpy(secs + 12, &col, 4);
+    mn = 30; mx = 40; col = 0xFF445566;
+    memcpy(secs + 16, &mn, 4); memcpy(secs + 20, &mx, 4); memcpy(secs + 24, &col, 4);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 262, LVJB_PROP_SCALE_SECTIONS,
+                                          secs, 4 + 24)) == 0);
+    lv_obj_update_layout(sc);
+    /* malformed blob (truncated) must leave the live sections INTACT */
+    CHECK(lvjb_apply_batch(u, blob_update(u, 262, LVJB_PROP_SCALE_SECTIONS,
+                                          secs, 4 + 20)) == 0); /* prop rejected, batch ok */
+    lv_obj_update_layout(sc);
+
+    /* 4c) review P1: LINE needle length re-send keeps the LAST value. */
+    CHECK(lvjb_apply_batch(u, i32_update(u, 262, LVJB_PROP_SCALE_LINE_NEEDLE, 60)) == 0);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 262, LVJB_PROP_SCALE_NEEDLE_VALUE, 35)) == 0);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 262, LVJB_PROP_SCALE_LINE_NEEDLE, 80)) == 0);
+    int32_t nv = 0;
+    CHECK(lvjb_display_scale_last_needle_value(262, &nv));
+    CHECK(nv == 35);   /* re-pose must not snap to 0 */
 
     /* 5) GRID v2 subgrid: NULL tracks accepted, layout set */
     uint8_t sg[4] = {2, 0, 0, 0};

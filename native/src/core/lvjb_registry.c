@@ -20,6 +20,64 @@ static uint32_t g_cap;
 static uint32_t g_count;
 static lvjb_registry_remove_cb g_on_remove;
 
+/* review P1: reverse lookup was an O(cap) scan on every needle anim tick.
+ * Secondary obj->id open-addressing table, kept in sync with g_slots.
+ * Key = pointer bits (never NULL); value id 0 = empty slot. */
+typedef struct { const void *obj; uint32_t id; } rev_slot;
+static rev_slot *g_rev;
+static uint32_t g_rev_cap;
+
+static uint32_t hash_ptr(const void *p)
+{
+    uintptr_t x = (uintptr_t)p;
+    x ^= x >> 16; x *= 0x7feb352dU;
+    x ^= x >> 15; x *= 0x846ca68bU;
+    x ^= x >> 16;
+    return (uint32_t)x;
+}
+
+static void rev_put(const void *obj, uint32_t id)
+{
+    if (!g_rev || !obj) return;
+    uint32_t i = hash_ptr(obj) & (g_rev_cap - 1);
+    while (g_rev[i].id && g_rev[i].obj != obj)
+        i = (i + 1) & (g_rev_cap - 1);
+    g_rev[i].obj = obj; g_rev[i].id = id;
+}
+
+static void rev_drop(const void *obj)
+{
+    if (!g_rev || !obj) return;
+    uint32_t i = hash_ptr(obj) & (g_rev_cap - 1);
+    while (g_rev[i].id) {
+        if (g_rev[i].obj == obj) break;
+        i = (i + 1) & (g_rev_cap - 1);
+    }
+    if (!g_rev[i].id) return;
+    g_rev[i].obj = NULL; g_rev[i].id = 0;
+    /* rehash probe cluster (same tombstone semantics as g_slots) */
+    uint32_t j = (i + 1) & (g_rev_cap - 1);
+    while (g_rev[j].id) {
+        rev_slot tmp = g_rev[j];
+        g_rev[j].obj = NULL; g_rev[j].id = 0;
+        rev_put(tmp.obj, tmp.id);
+        j = (j + 1) & (g_rev_cap - 1);
+    }
+}
+
+static int rev_grow(uint32_t new_cap)
+{
+    rev_slot *ns = calloc(new_cap, sizeof(rev_slot));
+    if (!ns) return -1;
+    rev_slot *old = g_rev;
+    uint32_t old_cap = g_rev_cap;
+    g_rev = ns; g_rev_cap = new_cap;
+    for (uint32_t i = 0; i < old_cap; i++)
+        if (old[i].id) rev_put(old[i].obj, old[i].id);
+    free(old);
+    return 0;
+}
+
 void lvjb_registry_set_remove_cb(lvjb_registry_remove_cb cb) { g_on_remove = cb; }
 
 static uint32_t hash32(uint32_t x)
@@ -55,7 +113,9 @@ static int grow(void)
 int lvjb_registry_init(void)
 {
     if (g_slots) return 0;
-    return grow();
+    if (grow() != 0) return -1;
+    if (!g_rev && rev_grow(REG_INIT_CAP) != 0) return -1;
+    return 0;
 }
 
 void lvjb_registry_deinit(void)
@@ -75,6 +135,8 @@ void lvjb_registry_deinit(void)
     }
     free(g_slots);
     g_slots = NULL; g_cap = 0; g_count = 0;
+    free(g_rev);
+    g_rev = NULL; g_rev_cap = 0;
 }
 
 int lvjb_registry_put(uint32_t id, lv_obj_t *obj)
@@ -88,8 +150,13 @@ int lvjb_registry_put_typed(uint32_t id, lv_obj_t *obj, uint16_t type)
     if ((g_count + 1) * 10 >= g_cap * 7) { if (grow() != 0) return -1; }
     reg_slot *s = find_slot(id);
     if (s->id == 0) g_count++;
+    else if (s->obj != obj) rev_drop(s->obj);   /* id re-bound to a new obj */
     s->id = id; s->obj = obj;
     s->type = type;
+    if (g_rev && (g_count + 1) * 10 >= g_rev_cap * 7) {
+        if (rev_grow(g_rev_cap ? g_rev_cap * 2 : REG_INIT_CAP) != 0) return -1;
+    }
+    rev_put(obj, id);
     return 0;
 }
 
@@ -118,13 +185,18 @@ static uint32_t tombstone(uint32_t id)
     reg_slot *s = find_slot(id);
     if (s->id != id) return 0;
     uint32_t hole = (uint32_t)(s - g_slots);
+    rev_drop(s->obj);
     s->id = 0; s->obj = NULL; s->type = 0xFFFF; g_count--;
-    /* rehash the probe cluster after the hole */
+    /* rehash the probe cluster after the hole. Entries are re-inserted
+     * via the internal path (no rev churn — rev table is keyed by obj,
+     * which does not move when the id table rehashes). */
     uint32_t j = (hole + 1) & (g_cap - 1);
     while (g_slots[j].id) {
         reg_slot tmp = g_slots[j];
-        g_slots[j].id = 0; g_slots[j].obj = NULL; g_slots[j].type = 0xFFFF; g_count--;
-        lvjb_registry_put_typed(tmp.id, tmp.obj, tmp.type);
+        g_slots[j].id = 0; g_slots[j].obj = NULL; g_slots[j].type = 0xFFFF;
+        uint32_t k = hash32(tmp.id) & (g_cap - 1);
+        while (g_slots[k].id) k = (k + 1) & (g_cap - 1);
+        g_slots[k] = tmp;
         j = (j + 1) & (g_cap - 1);
     }
     return hole;
@@ -164,7 +236,17 @@ uint32_t lvjb_registry_count(void) { return g_count; }
 
 uint32_t lvjb_registry_id_of(lv_obj_t *obj)
 {
-    if (!g_slots || !obj) return 0;
+    if (!obj) return 0;
+    if (g_rev) {
+        uint32_t i = hash_ptr(obj) & (g_rev_cap - 1);
+        while (g_rev[i].id) {
+            if (g_rev[i].obj == obj) return g_rev[i].id;
+            i = (i + 1) & (g_rev_cap - 1);
+        }
+        return 0;
+    }
+    /* pre-init fallback (unit tests poke the registry directly) */
+    if (!g_slots) return 0;
     for (uint32_t i = 0; i < g_cap; i++)
         if (g_slots[i].id && g_slots[i].obj == obj) return g_slots[i].id;
     return 0;

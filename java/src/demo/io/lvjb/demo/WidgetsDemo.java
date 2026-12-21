@@ -53,7 +53,14 @@ public final class WidgetsDemo {
     static final int BLUE_GREY = 0xFF607D8B;
     static final int[] PALETTES = {BLUE, GREEN, BLUE_GREY, ORANGE, RED, PURPLE, TEAL};
 
-    private static final Host[] hostRef = new Host[1];
+    /** Review follow-up: first-class refs replace host.node(key) escapes.
+     *  The Host hands the runtime Node over on mount; handlers use these. */
+    private static final Node[] usernameRef = new Node[1];
+    private static final Node[] passwordRef = new Node[1];
+    private static final Node[] calRef = new Node[1];
+    /** Two-phase gauge mount: frame 1 ships start poses, frame 2 declares
+     *  the oscillate policies (must be a LATER record — see gaugeArc). */
+    private static final State<Boolean> gaugesMounted = State.of(false);
 
     public static void main(String[] args) throws Exception {
         boolean interactive = System.getenv("DEMO_INTERACTIVE") != null;
@@ -130,25 +137,19 @@ public final class WidgetsDemo {
                     .scrollable(false).scrollbarMode(0)
                     .children(rootKids.toArray(new El[0]));
         });
-        hostRef[0] = host;
 
         ByteBuffer eventBuf = ByteBuffer.allocateDirect(64 * EventRecord.SIZE)
                 .order(ByteOrder.LITTLE_ENDIAN);
         // One declarative frame mounts the whole UI, then the main loop
         // below owns ALL cadence (pump ~100ms ticks). No pumping between
         // declaration steps — settle happens in the loop.
+        // W5d oscillation is DECLARED in the El tree (gaugeArc / g3-scale),
+        // gated by gaugesMounted: frame 1 ships the start poses, frame 2
+        // declares policy+target (must be a LATER record, else the reverse
+        // leg returns to the widget default). No imperative node.set().
         submit(host.frame(null));
-
-        // W5d: original gauge animations, driven by C (TRANSITION v2
-        // oscillate = forward+playback+infinite). The mount diff above is
-        // submitted BEFORE this policy diff is collected, so C sees the
-        // start pose first and the reverse leg returns to 20 / 10, not 0.
-        // No pump in between — submission order is what matters.
-        installOsc(host, "g1-a1", PropId.VALUE, 100, 4100, 2700);
-        installOsc(host, "g1-a2", PropId.VALUE, 100, 2600, 3200);
-        installOsc(host, "g1-a3", PropId.VALUE, 100, 2800, 1800);
-        installOsc(host, "g3-scale", PropId.SCALE_NEEDLE_VALUE, 60, 4100, 800);
-        submit(host.store().collectDiff());
+        gaugesMounted.set(true);
+        submit(host.frame(null));
 
         if (selftest) {
             runSelfTest(host, eventBuf, activeTab, experience, birthday, calOpen,
@@ -342,7 +343,8 @@ public final class WidgetsDemo {
                 .width(Layout.pct(100))
                 .prop(PropId.ONE_LINE, 1).prop(PropId.PLACEHOLDER, "Your name")
                 .prop(PropId.MAX_LENGTH, 32)
-                .onFocused(() -> { Node n = hostRef[0].node("username-ta");
+                .ref(n -> usernameRef[0] = n)
+                .onFocused(() -> { Node n = usernameRef[0];
                                    kbTarget.set(n.id()); kbOpen.set(true);
                                    // original: scroll_to_view_recursive(ta)
                                    n.command(PropId.SCROLL_TO,
@@ -354,7 +356,8 @@ public final class WidgetsDemo {
                 .width(Layout.pct(100))
                 .prop(PropId.ONE_LINE, 1).prop(PropId.PASSWORD, 1)
                 .prop(PropId.PLACEHOLDER, "Min. 8 chars.")
-                .onFocused(() -> { Node n = hostRef[0].node("password-ta");
+                .ref(n -> passwordRef[0] = n)
+                .onFocused(() -> { Node n = passwordRef[0];
                                    kbTarget.set(n.id()); kbOpen.set(true);
                                    n.command(PropId.SCROLL_TO,
                                            PropId.scrollIntoView(n.id(), true, false)); })
@@ -495,8 +498,9 @@ public final class WidgetsDemo {
                     .prop(PropId.CAL_TODAY, Nav.date(2026, 12, 20))
                     .prop(PropId.CAL_SHOWN, Nav.date(1990, 1, 1))
                     .prop(PropId.CAL_HEADER, Nav.HEADER_DROPDOWN)
+                    .ref(n -> calRef[0] = n)
                     .onClicked(() -> {
-                        Node n = hostRef[0].node("birthday-cal");
+                        Node n = calRef[0];
                         if (n != null) n.command(PropId.CAL_PICK, 1);
                     })
                     .onValueChanged(packed -> {
@@ -567,9 +571,9 @@ public final class WidgetsDemo {
                 .prop(PropId.TICK_COUNT, 11).prop(PropId.MAJOR_EVERY, 5)
                 .prop(PropId.MIN_VALUE, 0).prop(PropId.MAX_VALUE, 100)
                 .padAll(30)
-                .children(gaugeArc("g1-a1", 0, BLUE, 15, 20),
-                          gaugeArc("g1-a2", 20, RED, 15, 20),
-                          gaugeArc("g1-a3", 40, GREEN, 15, 20));
+                .children(gaugeArc("g1-a1", 0, BLUE, 15, 20, gaugesMounted.get(), 100, 4100, 2700),
+                          gaugeArc("g1-a2", 20, RED, 15, 20, gaugesMounted.get(), 100, 2600, 3200),
+                          gaugeArc("g1-a3", 40, GREEN, 15, 20, gaugesMounted.get(), 100, 2800, 1800));
         El gauge1 = gaugeCard("Monthly Target", fontLarge, g1scale,
                 bullet(RED, "Revenue: " + revenue.get() + " %"),
                 bullet(BLUE, "Sales: " + sales.get() + " %"),
@@ -613,6 +617,11 @@ public final class WidgetsDemo {
                              StyleDescriptor.STYLE_LENGTH, 20).build())
                 .prop(PropId.SCALE_LINE_NEEDLE, gside / 2 - 30)
                 .prop(PropId.SCALE_NEEDLE_VALUE, 10)
+                // W5d needle oscillation, declared (see gaugeArc comment)
+                .applyIf(gaugesMounted.get(), a -> a
+                        .transition(Transition.oscillate(PropId.SCALE_NEEDLE_VALUE,
+                                4100, 800, Transition.Curve.EASE_IN_OUT))
+                        .prop(PropId.SCALE_NEEDLE_VALUE, 60))
                 .children(
                         title(String.valueOf(mbps.get()), fontLarge).key("g3-val")
                                 .prop(PropId.ALIGN, LvAlign.TOP_MID)
@@ -641,17 +650,9 @@ public final class WidgetsDemo {
                 .children(keyAll("an-", chart1, chart2, gauge1, gauge2, gauge3));
     }
 
-    private static void installOsc(Host host, String key, int prop,
-                                   int target, int fwdMs, int revMs) {
-        Node n = host.node(key);
-        if (n == null) throw new AssertionError("osc node " + key);
-        n.set(PropId.TRANSITION, Transition.oscillate(prop, fwdMs, revMs,
-                Transition.Curve.EASE_IN_OUT));
-        n.set(prop, target);
-    }
-
     private static El gaugeArc(String key, int margin, int color, int width,
-                               int startValue) {
+                               int startValue, boolean mounted,
+                               int oscTarget, int fwdMs, int revMs) {
         // binding parts: 0 MAIN, 1 INDICATOR, 2 KNOB (s_selector table)
         StyleDescriptor.ExtBuilder ext = StyleDescriptor.ext()
                 .num(StyleDescriptor.selector(0, 0), StyleDescriptor.STYLE_ARC_OPA, 0)
@@ -660,10 +661,11 @@ public final class WidgetsDemo {
                        Color.of(color));
         if (margin > 0)
             ext.num(StyleDescriptor.selector(0, 0), StyleDescriptor.STYLE_MARGIN_ALL, margin);
-        // start pose only; main() installs the W5d oscillate policy AFTER
-        // mount (policy+target must follow the start value in a LATER batch,
-        // else the anim starts from the widget default instead of 20).
-        return El.of(WidgetType.ARC.wire).key(key)
+        // W5d oscillation DECLARED (review follow-up): frame 1 mounts the
+        // start pose; frame 2 (mounted=true) declares policy+target. C must
+        // see the start pose in an EARLIER record, else the reverse leg
+        // returns to the widget default. No imperative node.set() escapes.
+        El arc = El.of(WidgetType.ARC.wire).key(key)
                 .width(Layout.pct(100)).height(Layout.pct(100))
                 .prop(PropId.ALIGN, LvAlign.CENTER)
                 .prop(PropId.STYLE_CLEAR, StyleDescriptor.selector(2, 0))
@@ -673,6 +675,11 @@ public final class WidgetsDemo {
                 .prop(PropId.STYLE_EXT, ext
                         .num(StyleDescriptor.selector(2, 0),
                              StyleDescriptor.STYLE_BG_OPA, 0).build());
+        if (mounted)
+            arc = arc.transition(Transition.oscillate(PropId.VALUE, fwdMs, revMs,
+                            Transition.Curve.EASE_IN_OUT))
+                     .value(oscTarget);
+        return arc;
     }
 
     private static El segmentArc(String key, int margin, int color, int width,

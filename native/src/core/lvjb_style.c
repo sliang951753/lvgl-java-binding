@@ -47,7 +47,7 @@ static lv_color_t s_color(uint32_t argb)
 
 /* --- binding selector space -> LVGL --------------------------------------- */
 
-static lv_style_selector_t s_selector(uint32_t sel)
+lv_style_selector_t lvjb_style_selector(uint32_t sel)
 {
     static const lv_part_t parts[] = {
         LV_PART_MAIN, LV_PART_INDICATOR, LV_PART_KNOB,
@@ -66,6 +66,11 @@ static lv_style_selector_t s_selector(uint32_t sel)
     if (st & 64)  out |= LV_STATE_EDITED;
     if (st & 128) out |= LV_STATE_USER_1;
     return out;
+}
+
+static lv_style_selector_t s_selector(uint32_t sel)
+{
+    return lvjb_style_selector(sel);
 }
 
 /* --- BG_GRAD (12B) ---------------------------------------------------------- */
