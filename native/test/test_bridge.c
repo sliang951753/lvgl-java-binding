@@ -837,6 +837,122 @@ static void test_shared_styles(const char *dir)
     port->deinit();
 }
 
+/* --- S1 review fixes: ordered cascade + up-front count/len validation ------ */
+
+/* Minimal STYLE_DEF batch: one i32 prop. Layout (BatchWriter.styleDef):
+ * op u8 | sid u32 | ver u8 | pad u8 | count u16 | (id u8|vt u8|pad u16|val u32)
+ * => 5 + 4 + 8 = 17 bytes. */
+static uint32_t one_prop_def(uint8_t *buf, uint32_t sid, uint8_t wire_id, int32_t val)
+{
+    memset(buf, 0, 32);
+    buf[0]='L'; buf[1]='J'; buf[2]='B'; buf[3]='1'; buf[4]=1; buf[6]=1;
+    buf[16]=LVJB_OP_STYLE_DEF;
+    memcpy(buf+17, &sid, 4);
+    buf[21]=1;                         /* ver (22 = pad) */
+    buf[23]=1;                         /* prop count u16 at 23..24 */
+    buf[25]=wire_id; buf[26]=1;        /* id, vt=i32 (27..28 pad) */
+    memcpy(buf+29, &val, 4);
+    return 33;
+}
+
+/* Minimal PROP_STYLES update: n (style_id, selector) pairs, selector 0. */
+static uint32_t styles_update(uint8_t *buf, uint32_t node_id,
+                              const uint32_t *sids, uint8_t n)
+{
+    uint32_t blen = 4u + (uint32_t)n * 8u;
+    memset(buf, 0, 30 + blen);
+    buf[0]='L'; buf[1]='J'; buf[2]='B'; buf[3]='1'; buf[4]=1; buf[6]=1;
+    buf[16]=LVJB_OP_UPDATE;
+    memcpy(buf+17, &node_id, 4);
+    buf[21]=1;
+    buf[23]=(uint8_t)LVJB_PROP_STYLES; buf[24]=(uint8_t)(LVJB_PROP_STYLES>>8);
+    buf[25]=LVJB_VT_BLOB;
+    memcpy(buf+26, &blen, 4);
+    buf[30]=1; buf[31]=n;              /* ver, count */
+    for (uint8_t i = 0; i < n; i++) {
+        memcpy(buf+34+i*8, &sids[i], 4);   /* selector stays 0 */
+    }
+    return 30 + blen;
+}
+
+static void test_styles_ordered_cascade(void)
+{
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {320, 240, "stylesord"};
+    CHECK(port->init(&cfg) == 0);
+
+    static uint8_t u[4096];
+    /* style 701: radius 5; style 702: radius 9 */
+    CHECK(lvjb_apply_batch(u, one_prop_def(u, 701, 4, 5)) == 0);
+    CHECK(lvjb_apply_batch(u, one_prop_def(u, 702, 4, 9)) == 0);
+
+    uint8_t b[64] = {0};
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=1;
+    b[16]=LVJB_OP_CREATE; b[17]=240; b[25]=LVJB_WIDGET_OBJ;
+    CHECK(lvjb_apply_batch(b, 31) == 0);
+    lv_obj_t *o = lvjb_registry_get(240);
+    CHECK(o != NULL);
+    /* Strip theme + local styles so shared-style assertions are not
+     * masked: get_prop_core searches local styles BEFORE shared ones.
+     * (NULL style + ANY selector = remove all, public API.) */
+    lv_obj_remove_style(o, NULL, LV_PART_ANY | LV_STATE_ANY);
+
+    /* [701, 702]: later cascades on top -> radius 9 */
+    uint32_t ab[2] = {701, 702};
+    CHECK(lvjb_apply_batch(u, styles_update(u, 240, ab, 2)) == 0);
+    CHECK(lv_obj_get_style_radius(o, LV_PART_MAIN) == 9);
+
+    /* REORDER [702, 701]: old set-diff did nothing here; ordered diff must
+     * re-cascade -> radius 5. */
+    uint32_t ba[2] = {702, 701};
+    CHECK(lvjb_apply_batch(u, styles_update(u, 240, ba, 2)) == 0);
+    CHECK(lv_obj_get_style_radius(o, LV_PART_MAIN) == 5);
+
+    /* PREFIX INSERT: [701] -> [702, 701]: 702 must land BELOW 701,
+     * not appended on top -> radius stays 5. */
+    uint32_t one[1] = {701};
+    CHECK(lvjb_apply_batch(u, styles_update(u, 240, one, 1)) == 0);
+    CHECK(lv_obj_get_style_radius(o, LV_PART_MAIN) == 5);
+    CHECK(lvjb_apply_batch(u, styles_update(u, 240, ba, 2)) == 0);
+    CHECK(lv_obj_get_style_radius(o, LV_PART_MAIN) == 5);
+
+    /* TAIL APPEND keeps the prefix: [701] -> [701,702] re-cascades 702 on
+     * top without touching 701; then shrink back to [701]. */
+    CHECK(lvjb_apply_batch(u, styles_update(u, 240, ab, 2)) == 0);
+    CHECK(lv_obj_get_style_radius(o, LV_PART_MAIN) == 9);
+    CHECK(lvjb_apply_batch(u, styles_update(u, 240, one, 1)) == 0);
+    CHECK(lv_obj_get_style_radius(o, LV_PART_MAIN) == 5);
+
+    /* 63-cap REPLACEMENT: bind 63 styles, then replace with 1. The old
+     * stale-count guard unbound all 63 then FAILED, leaving LVGL cleared
+     * but the table stale. Must succeed now. */
+    uint32_t many[63];
+    for (int i = 0; i < 63; i++) {
+        many[i] = 800 + i;
+        CHECK(lvjb_apply_batch(u, one_prop_def(u, 800 + i, 4, i)) == 0);
+    }
+    CHECK(lvjb_apply_batch(u, styles_update(u, 240, many, 63)) == 0);
+    CHECK(lv_obj_get_style_radius(o, LV_PART_MAIN) == 62);
+    CHECK(lvjb_apply_batch(u, styles_update(u, 240, one, 1)) == 0);
+    CHECK(lv_obj_get_style_radius(o, LV_PART_MAIN) == 5);
+
+    /* n > 63 must be rejected UP FRONT (fresh node too), no mutation. */
+    uint32_t over[64];
+    for (int i = 0; i < 64; i++) over[i] = 800 + (i % 63);
+    CHECK(lvjb_apply_batch(u, styles_update(u, 240, over, 64)) != 0);
+    CHECK(lv_obj_get_style_radius(o, LV_PART_MAIN) == 5);  /* unchanged */
+
+    /* trailing garbage: len != 4 + n*8 must be rejected, no mutation. */
+    uint32_t nlen = styles_update(u, 240, ab, 2);
+    u[26] = (uint8_t)(4 + 2*8 + 1);       /* claim one extra blob byte */
+    CHECK(lvjb_apply_batch(u, nlen + 1) != 0);
+    CHECK(lv_obj_get_style_radius(o, LV_PART_MAIN) == 5);
+
+    lvjb_core_deinit();
+    port->deinit();
+}
+
 /* --- M4d: TTF fonts via font manager (engine = FreeType, platform-side) ------ */
 
 /* UPDATE on pseudo node 0 carrying one BLOB prop (font config). */
@@ -4697,6 +4813,9 @@ int main(int argc, char **argv)
 
     printf("RUN scroll knobs (props 125/126)\n");
     test_scroll_props();
+
+    printf("RUN ordered style cascade + count/len guards (S1 review)\n");
+    test_styles_ordered_cascade();
 
     printf("RUN widgets-demo parity (W5)\n");
     test_w5_parity();

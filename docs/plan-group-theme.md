@@ -66,6 +66,17 @@ Naive "theme commands / focus RPC" designs REJECTED below.
   regressions. Screenshot traps that produced false results are lesson
   88 (stale occluded-window captures faked an "orange ref" and identical
   per-tab diffs).
+- **Review round 2 — SHIPPED** (docs/review-round2.md): 4 P1 fixed
+  (STYLES stale-count guard → up-front n≤63 + exact-len; set-diff →
+  ORDERED prefix-keep cascade, rejected blob fails the batch;
+  first-frame commands no longer swallowed by the create pass;
+  same-frame setStyle/setTheme revert withdraws pending), StyleSlot
+  demoted to pure id handle (single source of truth = StateStore),
+  Node prevIndex/moveSeq dead code deleted, MAX_TRACKED = 4*MAX_PROPS
+  expansion capacity. Lesson 90 (add_style inserts at FRONT; local
+  styles mask shared ones in tests). DEFERRED: ThemeScope/Token
+  context (D2, own batch), State.pendingNotify (still unreproduced).
+  Gates: ctest 2/2, Java 229/229, examples ALL OK, base-only OK.
 
 ## 1. Current-state audit (what exists, what it implies)
 

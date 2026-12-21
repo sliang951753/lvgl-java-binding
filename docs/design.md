@@ -905,6 +905,20 @@ wire IDs; per-type C vtable; facades stay state-only).
     Profile is diff=0 after S3. The earlier 1396px switch delta was
     state pollution from stray test clicks — restart the demo before
     any parity run.
+90. **LVGL's style list is priority-DESCENDING and add_style inserts at
+    the FRONT**: lv_obj_add_style splices the new style in BEFORE the
+    first normal style (lv_obj_style.c:137-152) and get_prop_core
+    returns the FIRST match — so the most-recently-ADDED style wins.
+    "Later declared entries cascade on top" therefore means add in
+    declaration order (last added = highest). Two plausible-but-wrong
+    models were tried first (set-diff+append: order-blind; reverse-add:
+    inverted) and only pixel/getter measurement settled it. Also: local
+    styles (lv_obj_set_style_*) sit ABOVE all shared styles in the same
+    list — a test asserting shared-style values must
+    lv_obj_remove_style(obj, NULL, ANY|ANY) first or the theme/local
+    value masks every assertion. And a rejected PROP_STYLES must FAIL
+    the batch, not log-and-skip: silence makes Java believe a binding C
+    never applied (forward-compat skip is for UNKNOWN props only).
 
 
 

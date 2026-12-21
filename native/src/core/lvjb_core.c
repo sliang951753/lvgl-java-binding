@@ -437,8 +437,18 @@ static int op_update(cursor *c)
          * here BEFORE the widget vtable so slider/bar VALUE animates too. */
         if (lvjb_anim_apply_prop(obj, id, prop, &v)) continue;
         if (vt && vt->set_prop && vt->set_prop(obj, prop, &v)) continue;
-        if (!apply_generic_prop(id, obj, prop, &v))
+        if (!apply_generic_prop(id, obj, prop, &v)) {
+            /* Review P1 follow-through: PROP_STYLES is a CONTRACT (ordered
+             * cascade, count/len validated). A rejected blob must fail the
+             * batch — silently ignoring it leaves Java believing a binding
+             * that C never applied. Other unknown props stay log-and-skip
+             * (forward compatibility with newer Java encoders). */
+            if (prop == LVJB_PROP_STYLES) {
+                fprintf(stderr, "lvjb: node %u: STYLES rejected\n", id);
+                return -4;
+            }
             fprintf(stderr, "lvjb: node %u: unknown prop %u ignored\n", id, prop);
+        }
     }
     return 0;
 }

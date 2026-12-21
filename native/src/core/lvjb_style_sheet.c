@@ -112,13 +112,17 @@ static uint8_t sheet_expand(uint8_t id, lv_style_prop_t out[4])
 /* --- style table ---------------------------------------------------------- */
 
 #define STYLE_CAP 256
-#define MAX_PROPS 128          /* per style; a declaration is a small set */
+#define MAX_PROPS 128          /* per style DECLARATION; a declaration is a small set */
+/* Review P2: PAD_ALL/MARGIN_ALL expand 1->4, so the expanded/deduped prop
+ * count can reach 4*MAX_PROPS. Track the worst case or late props escape
+ * stale-removal tracking (a dropped prop would linger on re-skin). */
+#define MAX_TRACKED (MAX_PROPS * 4)
 
 typedef struct {
     uint32_t id;
     uint8_t state;             /* 0 never used, 1 live, 2 tombstone */
     lv_style_t style;
-    lv_style_prop_t props[MAX_PROPS];
+    lv_style_prop_t props[MAX_TRACKED];
     uint16_t prop_n;
 } style_slot;
 
@@ -152,7 +156,7 @@ static style_slot *style_find(uint32_t id, bool create)
 static void slot_add_prop(style_slot *s, lv_style_prop_t p)
 {
     for (uint16_t i = 0; i < s->prop_n; i++) if (s->props[i] == p) return;
-    if (s->prop_n < MAX_PROPS) s->props[s->prop_n++] = p;
+    if (s->prop_n < MAX_TRACKED) s->props[s->prop_n++] = p;
 }
 
 /* --- binding table -------------------------------------------------------- */
@@ -243,7 +247,7 @@ bool lvjb_style_sheet_def(uint32_t style_id, const uint8_t *b, uint32_t len)
     /* Remove props this declaration no longer contains. NEVER lv_style_reset:
      * the object may be attached to live nodes and read by running
      * transitions. Collect first — remove_prop reallocs the value array. */
-    lv_style_prop_t stale[MAX_PROPS * 4];
+    lv_style_prop_t stale[MAX_TRACKED];
     uint16_t stale_n = 0;
     for (uint16_t i = 0; i < slot->prop_n; i++) {
         lv_style_prop_t p = slot->props[i];
@@ -251,7 +255,7 @@ bool lvjb_style_sheet_def(uint32_t style_id, const uint8_t *b, uint32_t len)
         for (uint16_t k = 0; k < n && !keep; k++)
             for (uint8_t j = 0; j < dec[k].cnt; j++)
                 if (dec[k].p[j] == p) { keep = true; break; }
-        if (!keep && stale_n < MAX_PROPS * 4) stale[stale_n++] = p;
+        if (!keep && stale_n < MAX_TRACKED) stale[stale_n++] = p;
     }
     for (uint16_t i = 0; i < stale_n; i++) lv_style_remove_prop(&slot->style, stale[i]);
 
@@ -315,6 +319,14 @@ bool lvjb_style_sheet_bind(lv_obj_t *obj, uint32_t node_id,
     uint8_t n = s_u8(&c);
     s_u16(&c);                              /* pad */
     if (c.bad || ver != 1) return false;
+    /* Review P1: validate count + EXACT length BEFORE any mutation. The old
+     * guard compared the STALE bs->count inside the add loop: it rejected a
+     * 63->1 replacement AFTER already unbinding all 63 (LVGL cleared, our
+     * table stale), and let n > 63 slip through on a fresh node. */
+    if (n > 63 || len != 4u + (uint32_t)n * 8u) {
+        fprintf(stderr, "lvjb: STYLES bad count/len (n=%u len=%u)\n", n, len);
+        return false;
+    }
 
     bind_entry *want = n ? (bind_entry *)calloc(n, sizeof(bind_entry)) : NULL;
     if (n && !want) return false;
@@ -339,41 +351,39 @@ bool lvjb_style_sheet_bind(lv_obj_t *obj, uint32_t node_id,
         return false;
     }
 
-    /* DIFF, not replace. Re-adding an attached style would call
-     * remove_trans_styles and silently kill running transitions. */
-    for (uint16_t k = 0; k < bs->count; k++) {
-        bool keep = false;
-        for (uint8_t i = 0; i < n; i++) {
-            if (want[i].style_id == bs->entries[k].style_id &&
-                want[i].selector == bs->entries[k].selector) { keep = true; break; }
-        }
-        if (keep) continue;
+    /* ORDERED cascade diff (review P1), grounded in the MEASURED 9.6.1
+     * cascade (lv_obj_style.c):
+     *   - lv_obj_add_style INSERTS at the FRONT of the normal block
+     *     (:137-152); get_prop_core returns the FIRST list match — so the
+     *     MOST RECENTLY ADDED style has the HIGHEST priority.
+     *   - "Later declared entries win" therefore requires adding entries
+     *     in DECLARATION order, last wins.
+     * The kept set must be a declared-order PREFIX of the new list that is
+     * also still in relative order in the old list (common prefix works;
+     * a swap like [A,B]->[B,A] keeps nothing). Everything not kept is
+     * removed, then the whole new suffix is added in declaration order.
+     * Prefix-keep preserves running transitions on untouched bindings. */
+    uint16_t keep = 0;
+    while (keep < bs->count && keep < n &&
+           bs->entries[keep].style_id == want[keep].style_id &&
+           bs->entries[keep].selector == want[keep].selector) keep++;
+
+    for (uint16_t k = keep; k < bs->count; k++) {
         style_slot *ss = style_find(bs->entries[k].style_id, false);
         if (ss) lv_obj_remove_style(obj, &ss->style,
                                     lvjb_style_selector(bs->entries[k].selector));
     }
-
-    for (uint8_t i = 0; i < n; i++) {
-        bool already = false;
-        for (uint16_t k = 0; k < bs->count; k++) {
-            if (bs->entries[k].style_id == want[i].style_id &&
-                bs->entries[k].selector == want[i].selector) { already = true; break; }
-        }
-        if (already) continue;
+    /* Re-add the suffix in declaration order: each add lands in FRONT of
+     * the previous ones, so the final priority reads suffix-last >
+     * ... > suffix-first > kept prefix — exactly "later wins". BUT the
+     * kept prefix was added BEFORE the suffix, so it sits BEHIND (lower
+     * priority) — correct: prefix entries are declared EARLIER. */
+    for (uint8_t i = (uint8_t)keep; i < n; i++) {
         style_slot *ss = style_find(want[i].style_id, false);
         if (!ss) continue;                  /* validated above; defensive */
-        /* lv_obj_add_style silently drops past 63 (6-bit style_cnt) and 9.6
-         * exposes NO public style-count getter (style_cnt lives in
-         * lv_obj_private.h, which this project never includes). So bound what
-         * WE control: the sheet refuses to attach more than 63 shared styles
-         * to one node. Theme + local styles also consume slots, so this is a
-         * necessary-not-sufficient guard; it is deterministic and needs no
-         * private header. */
-        if (bs->count >= 63) {
-            fprintf(stderr, "lvjb: STYLES node %u hit the 63-style limit\n", node_id);
-            free(want);
-            return false;
-        }
+        /* n <= 63 checked up front; theme + local styles also consume the
+         * 6-bit style_cnt, so this bounds what WE control (necessary, not
+         * sufficient — 9.6 has no public style-count getter). */
         lv_obj_add_style(obj, &ss->style, lvjb_style_selector(want[i].selector));
     }
 

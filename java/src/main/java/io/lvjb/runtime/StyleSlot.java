@@ -4,21 +4,29 @@ import java.util.Objects;
 import java.util.concurrent.atomic.AtomicInteger;
 
 /**
- * A stable wire identity for a shared {@link Style}.
+ * A stable wire identity for a shared {@link Style} — a PURE ID HANDLE.
  *
- * <p>The point of a slot is that its ID NEVER CHANGES. Re-skinning writes a
- * new {@code Style} into the SAME slot, which emits one {@code OP_STYLE_DEF};
- * C overwrites the existing {@code lv_style_t} in place and calls
- * {@code lv_obj_report_style_change}, refreshing every attached node.
+ * <p>The point of a slot is that its ID NEVER CHANGES. Re-skinning declares
+ * a new {@code Style} into the SAME slot via
+ * {@link StateStore#setStyle(StyleSlot, Style)}, which emits one
+ * {@code OP_STYLE_DEF}; C overwrites the existing {@code lv_style_t} in
+ * place and calls {@code lv_obj_report_style_change}, refreshing every
+ * attached node.
  *
  * <p>Cost of a theme switch is therefore O(number of slots) — typically
  * 10–25 — and completely independent of how many widgets are on screen.
  * Allocating fresh ids per frame would instead leak styles and force
  * re-binding every node.
  *
+ * <p>Review fix: the slot deliberately holds NO contents. An earlier
+ * version cached {@code current} here while StateStore tracked sent/pending
+ * independently — two sources of truth that silently diverged (set here
+ * but never declared → no update; declared in the store → get() stale).
+ * The single source of truth is {@code StateStore.setStyle(slot, style)}.
+ *
  * <pre>{@code
  * static final StyleSlot CARD = StyleSlot.of("card");
- * CARD.set(Style.builder().bgColor(surface).radius(10).build());
+ * store.setStyle(CARD, Style.builder().bgColor(surface).radius(10).build());
  * El.of(OBJ).style(CARD);            // binding: MAIN by default
  * }</pre>
  *
@@ -30,7 +38,6 @@ public final class StyleSlot {
 
     private final int id;
     private final String name;
-    private Style current;
 
     private StyleSlot(String name) {
         this.id = NEXT.getAndIncrement();
@@ -43,16 +50,6 @@ public final class StyleSlot {
     public int id() { return id; }
 
     public String name() { return name; }
-
-    /** The style currently declared into this slot, or null if never set. */
-    public Style get() { return current; }
-
-    /** Declare new contents. Value-equal to the current contents is a no-op
-     *  at the StateStore level, so calling this every frame is free. */
-    public StyleSlot set(Style s) {
-        this.current = Objects.requireNonNull(s, "style");
-        return this;
-    }
 
     @Override public String toString() { return "StyleSlot(" + name + "#" + id + ")"; }
 

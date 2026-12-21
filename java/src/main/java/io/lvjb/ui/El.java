@@ -178,8 +178,8 @@ public final class El {
      * with a single op — no per-node UPDATE.
      *
      * <p>The slots' CONTENTS are declared separately via
-     * {@code StateStore.setStyle(slot, style)} (or {@code slot.set(...)} plus
-     * {@code setStyle(slot)}); this call only declares the binding.
+     * {@code StateStore.setStyle(slot, style)} — the slot itself is a pure
+     * ID handle (single source of truth); this call only declares the binding.
      *
      * <p>Shared styles sit BELOW local props in LVGL's cascade, so a local
      * {@code bgColor()} on the same node still wins.

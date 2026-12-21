@@ -31,12 +31,6 @@ public final class Node {
     boolean dirtyStructure;            // reparent/reorder pending
     boolean dirtyReorder;              // U1b: same-parent move -> OP_REORDER
     int pendingIndex = -1;
-    /** Review fix: pre-move slot + global move counter — StateStore undoes
-     *  live moves in reverse chronological order to rebuild the C-side
-     *  child list before scheduling REORDER emissions. */
-    int prevIndex = -1;
-    int moveSeq;
-    private static int nextMoveSeq;
 
     Node(int id, WidgetType type) {
         this.id = id;
@@ -154,21 +148,20 @@ public final class Node {
     }
 
     /** U1b: move within the CURRENT parent (keyed reconcile shuffle).
-     *  Emits OP_REORDER (signed i16 index, H1 contract: -1 = append/end). */
+     *  Emits OP_REORDER (signed i16 index, H1 contract: -1 = append/end).
+     *  StateStore schedules the FULL dirty list in ascending target order,
+     *  so no pre-move snapshot or move counter is needed here. */
     public void reorder(int index) {
         checkAlive();
         List<Node> siblings = parent == null ? null : parent.children;
         if (siblings != null) {
-            if (!dirtyReorder) prevIndex = siblings.indexOf(this);
             siblings.remove(this);
             int i = index < 0 || index > siblings.size() ? siblings.size() : index;
             siblings.add(i, this);
             pendingIndex = i;
         } else {
-            if (!dirtyReorder) prevIndex = -1;
             pendingIndex = index;
         }
-        moveSeq = ++nextMoveSeq;
         dirtyReorder = true;
     }
 

@@ -266,9 +266,17 @@ class ReviewFixesTest {
                 El.box().children(El.of(WidgetType.CALENDAR.wire).key("c")
                         .prop(PropId.CAL_SHOWN, v.get())
                         .command(PropId.CAL_PICK, 1)));
-        // mount: CREATE carries all props (commands elided into dirtyProps
-        // are cleared by the create pass — same as any prop on a new node).
-        assertNotNull(host.frame());
+        // mount: CREATE carries all props AND first-frame commands (review
+        // P1 fix: the create pass no longer swallows dirtyProps commands).
+        List<int[]> ops1 = ops(host.frame());
+        int mountPick = -1, mountShown = -1;
+        for (int i = 0; i < ops1.size(); i++) {
+            if (ops1.get(i)[0] == 2 && ops1.get(i)[2] == PropId.CAL_PICK) mountPick = i;
+            if (ops1.get(i)[0] == 2 && ops1.get(i)[2] == PropId.CAL_SHOWN) mountShown = i;
+        }
+        assertTrue(mountPick >= 0, "first-frame command must NOT be swallowed");
+        assertTrue(mountShown >= 0 && mountShown < mountPick,
+                "mount: props before commands");
         v.set(2);
         List<int[]> ops2 = ops(host.frame());
         int pickIdx = -1, shownIdx = -1;

@@ -53,8 +53,12 @@ bool lvjb_style_sheet_del(uint32_t style_id);
 
 /** PROP_STYLES payload: ver u8 | count u8 | pad u16 |
  *  entries: style_id u32 | selector u32.
- *  Declares the FULL ordered list of shared styles for a node; applied as
- *  a minimal diff so untouched bindings (and their transitions) survive. */
+ *  Declares the FULL ORDERED list of shared styles for a node (later
+ *  entries cascade ON TOP of earlier ones). Applied as an ordered diff:
+ *  the longest common prefix is left untouched (its transitions survive);
+ *  from the first divergence the suffix is removed and re-added in order.
+ *  count <= 63 and len must be EXACTLY 4 + count*8 (validated before any
+ *  mutation). */
 bool lvjb_style_sheet_bind(lv_obj_t *obj, uint32_t node_id,
                            const uint8_t *b, uint32_t len);
 

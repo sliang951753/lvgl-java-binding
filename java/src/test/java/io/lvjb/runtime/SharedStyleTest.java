@@ -53,10 +53,14 @@ class SharedStyleTest {
 
     @Test
     void slotIdIsStableAcrossContentChanges() {
+        StateStore s = new StateStore();
         StyleSlot slot = StyleSlot.of("card");
         int id = slot.id();
-        slot.set(Style.builder().bgColor(0xFF000000).build());
-        slot.set(Style.builder().bgColor(0xFFFFFFFF).build());
+        // Review fix: slot is a PURE ID handle — contents live ONLY in the
+        // StateStore (single source of truth). Re-declaring new contents
+        // into the same slot must not allocate a new id.
+        s.setStyle(slot, Style.builder().bgColor(0xFF000000).build());
+        s.setStyle(slot, Style.builder().bgColor(0xFFFFFFFF).build());
         assertEquals(id, slot.id(), "re-skinning must NOT allocate a new id");
         // distinct slots are distinct styles even with equal contents
         StyleSlot other = StyleSlot.of("card");
@@ -197,5 +201,50 @@ class SharedStyleTest {
         assertEquals(6, ops[0][0], "THEME_SET first (styles may use theme values)");
         assertEquals(7, ops[1][0], "STYLE_DEF second");
         assertEquals(1, ops[2][0], "CREATE last");
+    }
+
+    @Test
+    void sameFrameStyleRevertWithdrawsPending() {
+        // Review P1: A sent, then B queued, then A re-declared in the SAME
+        // frame — nothing may be emitted (the old code left B queued).
+        StateStore s = new StateStore();
+        StyleSlot slot = StyleSlot.of("card");
+        Style a = Style.builder().radius(3).build();
+        Style b = Style.builder().radius(9).build();
+        s.setStyle(slot, a);
+        assertNotNull(s.collectDiff());          // A now sent
+        s.setStyle(slot, b);
+        assertTrue(s.hasPendingChanges());
+        s.setStyle(slot, a);                     // revert before collect
+        assertFalse(s.hasPendingChanges(), "reverted re-skin must be withdrawn");
+        assertNull(s.collectDiff());
+    }
+
+    @Test
+    void sameFrameDeleteThenRedeclareWithdrawsDelete() {
+        // Review P1: A sent, deleteStyle queued, A re-declared same frame —
+        // the pending OP_STYLE_DEL must be withdrawn too.
+        StateStore s = new StateStore();
+        StyleSlot slot = StyleSlot.of("card");
+        Style a = Style.builder().radius(3).build();
+        s.setStyle(slot, a);
+        assertNotNull(s.collectDiff());
+        s.deleteStyle(slot);
+        assertTrue(s.hasPendingChanges());
+        s.setStyle(slot, a);                     // resurrect before collect
+        assertFalse(s.hasPendingChanges(), "withdrawn delete must emit nothing");
+        assertNull(s.collectDiff());
+    }
+
+    @Test
+    void sameFrameThemeRevertWithdrawsPending() {
+        StateStore s = new StateStore();
+        s.setTheme(0xFF2196F3, 0xFFFF5722, false, 16);
+        assertNotNull(s.collectDiff());          // theme A sent
+        s.setTheme(0xFF4CAF50, 0xFFFF5722, true, 14);
+        assertTrue(s.hasPendingChanges());
+        s.setTheme(0xFF2196F3, 0xFFFF5722, false, 16);   // revert
+        assertFalse(s.hasPendingChanges(), "reverted theme must be withdrawn");
+        assertNull(s.collectDiff());
     }
 }

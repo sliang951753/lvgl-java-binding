@@ -85,7 +85,12 @@ public final class StateStore {
      */
     public void setTheme(int primaryArgb, int secondaryArgb, boolean dark, int fontSize) {
         int[] t = { primaryArgb, secondaryArgb, dark ? 1 : 0, fontSize };
-        if (sentTheme != null && java.util.Arrays.equals(sentTheme, t)) return;
+        if (sentTheme != null && java.util.Arrays.equals(sentTheme, t)) {
+            // Review P1: same-frame revert (A sent, B pending, A re-declared)
+            // must WITHDRAW the pending change, not leave B queued.
+            pendingTheme = null;
+            return;
+        }
         if (pendingTheme != null && java.util.Arrays.equals(pendingTheme, t)) return;
         pendingTheme = t;
     }
@@ -98,18 +103,18 @@ public final class StateStore {
     public void setStyle(StyleSlot slot, Style style) {
         java.util.Objects.requireNonNull(style, "style");
         Style sent = sentStyles.get(slot.id());
-        if (sent != null && sent.equals(style)) return;
+        if (sent != null && sent.equals(style)) {
+            // Review P1: same-frame revert — withdraw any pending re-skin
+            // AND any pending delete of this slot (A sent, B/delete queued,
+            // A re-declared must emit NOTHING for this slot).
+            pendingStyles.remove(slot.id());
+            pendingStyleDels.remove(slot.id());
+            return;
+        }
         Style pend = pendingStyles.get(slot.id());
         if (pend != null && pend.equals(style)) return;
         pendingStyles.put(slot.id(), style);
         pendingStyleDels.remove(slot.id());
-    }
-
-    /** Convenience: declare a slot's current contents. */
-    public void setStyle(StyleSlot slot) {
-        Style s = slot.get();
-        if (s == null) throw new IllegalStateException("slot never set: " + slot);
-        setStyle(slot, s);
     }
 
     /** S1: free a shared style. C unbinds it from every node first. */
@@ -165,6 +170,17 @@ public final class StateStore {
             if (n.created && !n.deleted) {
                 w.create(n.id, n.parentId(), n.type, n.eventMask);
                 if (!n.props.isEmpty()) w.update(n.id, n.props);
+                // Review P1: first-frame COMMANDS must not be swallowed.
+                // Node.command rides dirtyProps only (command != state), so
+                // the create pass used to clear them unsent. Emit any
+                // command not already covered by props, AFTER props.
+                if (!n.dirtyProps.isEmpty()) {
+                    Map<Integer, Object> cmds = new LinkedHashMap<>();
+                    for (Map.Entry<Integer, Object> e : n.dirtyProps.entrySet()) {
+                        if (!n.props.containsKey(e.getKey())) cmds.put(e.getKey(), e.getValue());
+                    }
+                    if (!cmds.isEmpty()) w.update(n.id, cmds);
+                }
                 n.created = false;
                 n.dirtyProps.clear();
                 n.dirtyStructure = false;
