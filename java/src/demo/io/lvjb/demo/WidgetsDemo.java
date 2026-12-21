@@ -25,6 +25,8 @@ import io.lvjb.runtime.PropId;
 import io.lvjb.runtime.RuntimePump;
 import io.lvjb.runtime.StateStore;
 import io.lvjb.runtime.StyleDescriptor;
+import io.lvjb.runtime.Style;
+import io.lvjb.runtime.StyleSlot;
 import io.lvjb.runtime.WidgetType;
 import io.lvjb.ui.El;
 import io.lvjb.ui.Host;
@@ -71,6 +73,40 @@ public final class WidgetsDemo {
      *  the oscillate policies (must be a LATER record — see gaugeArc). */
     private static final State<Boolean> gaugesMounted = State.of(false);
 
+    /** S3: SHARED styles. One lv_style_t per slot serves every node that
+     *  binds it, so the ~40 cards/labels of this demo no longer carry ~40
+     *  private copies of the same look, and a palette switch refreshes them
+     *  all without a single per-node UPDATE.
+     *
+     *  Slots are created once; only their CONTENTS change (stable wire id). */
+    private static final StyleSlot CARD_SLOT  = StyleSlot.of("demo-card");
+    private static final StyleSlot PAGE_SLOT  = StyleSlot.of("demo-page");
+    private static final StyleSlot MUTED_SLOT = StyleSlot.of("demo-muted");
+    /** Primary-tinted text. Labels inherit color_text (dark grey) from the
+     *  theme, NOT primary, so tinted icons need an explicit style. Sharing
+     *  it means a palette switch costs ONE STYLE_DEF instead of one UPDATE
+     *  per icon. */
+    private static final StyleSlot PRIMARY_TEXT_SLOT = StyleSlot.of("demo-primary-text");
+
+    /** Declare the current contents of every slot. Called from the render
+     *  lambda, so it is re-evaluated each frame — StateStore.setStyle is
+     *  idempotent BY VALUE, so an unchanged palette costs nothing. */
+    private static void declareStyles(StateStore store, int vw, int primary) {
+        boolean small = vw <= 320, medium = vw < 720;
+        int padDef = dpx(small ? 16 : medium ? 20 : 24);
+        int radius = dpx(small || medium ? 8 : 12);
+        // theme card: PAD_DEF + RADIUS_DEFAULT (lv_theme_default.c)
+        store.setStyle(CARD_SLOT, Style.builder()
+                .padAll(padDef).radius(radius).build());
+        // tab page: pad_all + pad_row + pad_column = PAD_DEF
+        store.setStyle(PAGE_SLOT, Style.builder()
+                .padAll(padDef).padRow(padDef).padColumn(padDef).build());
+        // muted text: LV_OPA_50 (127, not 128)
+        store.setStyle(MUTED_SLOT, Style.builder().textOpa(LV_OPA_50).build());
+        store.setStyle(PRIMARY_TEXT_SLOT, Style.builder()
+                .textColor(primary).build());
+    }
+
     public static void main(String[] args) throws Exception {
         boolean interactive = System.getenv("DEMO_INTERACTIVE") != null;
         boolean selftest = System.getenv("DEMO_SELFTEST") != null;
@@ -109,6 +145,13 @@ public final class WidgetsDemo {
 
         Host host = new Host(store, dispatcher, () -> {
             int primary = PALETTES[primaryIdx.get()];
+            // S3/S2: drive the REAL LVGL theme instead of hand-copying its
+            // values. lv_theme_default_init re-bakes every theme style and
+            // calls lv_obj_report_style_change(NULL), so a palette switch
+            // refreshes the whole tree with ONE op — no per-node UPDATEs.
+            // Secondary is RED in the original components_init.
+            store.setTheme(primary, RED, false, fontNormal);
+            declareStyles(store, vw, primary);
             El profile = profileTab(primary, fontLarge, experience,
                     teamPlayer, hardWorking, gender, birthday, calOpen,
                     kbOpen, kbTarget, vw, vh);
@@ -285,9 +328,32 @@ public final class WidgetsDemo {
 
         Node redBtn = host.node("palette-4");
         if (redBtn == null) throw new AssertionError("palette buttons");
-        submit(host.frame(new EventRecord[]{ clickRecord(redBtn.id()) }));
+        // S3 measurement: the click renders AND collects in one frame, so
+        // the re-skin rides this batch. One OP_THEME_SET re-bakes the palette
+        // for every themed widget; the shared slots are palette-independent
+        // and unchanged, so NO per-node UPDATE may ride along.
+        ByteBuffer reskin = host.frame(new EventRecord[]{ clickRecord(redBtn.id()) });
         if (primaryIdx.get() != 4) throw new AssertionError("theme state");
-        submit(host.frame(null));
+        if (reskin == null) throw new AssertionError("palette switch must emit a batch");
+        int[] kinds = opKinds(reskin);
+        if (kinds[6] != 1) {
+            throw new AssertionError("expected exactly 1 THEME_SET, got " + kinds[6]);
+        }
+        if (kinds[7] != 1) {
+            throw new AssertionError("expected exactly 1 STYLE_DEF (primary text), got "
+                    + kinds[7]);
+        }
+        // The ONLY surviving per-node ops are the two chart SERIES blobs:
+        // a series descriptor carries its colour INSIDE the data payload,
+        // so it is node-scoped data, not a style. Everything else (cards,
+        // pages, muted labels, tinted icons, the FAB) refreshes for free.
+        if (kinds[2] != 2) {
+            throw new AssertionError("re-skin emitted " + kinds[2]
+                    + " per-node UPDATEs; expected 2 (chart SERIES data only)");
+        }
+        System.out.println("S3 re-skin ops: theme=" + kinds[6] + " styleDef=" + kinds[7]
+                + " update=" + kinds[2] + " create=" + kinds[1]);
+        submit(reskin);
         pumpFor(host, eventBuf, 8);
         Node blueBtn = host.node("palette-0");
         submit(host.frame(new EventRecord[]{ clickRecord(blueBtn.id()) }));
@@ -305,14 +371,9 @@ public final class WidgetsDemo {
     private static El page(String name, El content, int vw) {
         // theme pad_normal on tabview pages (lv_theme_default.c:776,313-315):
         // pad_all / pad_row / pad_column = PAD_DEF = DPX(24|20|16)
-        int pad = dpx(vw <= 320 ? 16 : vw < 720 ? 20 : 24);
+        // S3: all three pads ride the SHARED page style.
         return El.of(WidgetType.TAB_PAGE.wire).text(name)
-                .padAll(pad)
-                .prop(PropId.STYLE_EXT, StyleDescriptor.ext()
-                        .num(StyleDescriptor.selector(0, 0),
-                             StyleDescriptor.STYLE_PAD_ROW, pad)
-                        .num(StyleDescriptor.selector(0, 0),
-                             StyleDescriptor.STYLE_PAD_COLUMN, pad).build())
+                .style(PAGE_SLOT)
                 .scrollMode(LvDir.TOP | LvDir.BOTTOM).scrollbarMode(3)
                 .children(content);
     }
@@ -338,10 +399,10 @@ public final class WidgetsDemo {
                 .prop(PropId.STYLE_EXT, StyleDescriptor.ext()
                         .num(StyleDescriptor.selector(0, 0),
                              StyleDescriptor.STYLE_TEXT_OPA, LV_OPA_50).build());
-        El emailIcn = El.label().key("p1-email-icn").text("\uF0E0").textColor(primary)
+        El emailIcn = El.label().key("p1-email-icn").text("\uF0E0").style(PRIMARY_TEXT_SLOT)
                 .prop(PropId.TEXT_STYLE, StyleDescriptor.text(fontLarge, 0, 0, 0));
         El emailLbl = El.label().key("p1-email-lbl").text("elena@smith.com");
-        El callIcn = El.label().key("p1-call-icn").text("\uF095").textColor(primary)
+        El callIcn = El.label().key("p1-call-icn").text("\uF095").style(PRIMARY_TEXT_SLOT)
                 .prop(PropId.TEXT_STYLE, StyleDescriptor.text(fontLarge, 0, 0, 0));
         El callLbl = El.label().key("p1-call-lbl").text("+79 246 123 4567");
         // theme styles.btn: pad_ver = PAD_SMALL, pad_hor = PAD_DEF,
@@ -1002,9 +1063,12 @@ public final class WidgetsDemo {
         // — theme default paints primary bg + white text; bg WHITE applies
         // only in LV_STATE_CHECKED (never set here). pad 10, NO shadow,
         // tint symbol as bg image (white via theme text color).
+        // S3: bgColor(primary) REMOVED — OP_THEME_SET already re-bakes the
+        // theme's primary bg for this button, so declaring it locally was
+        // duplicate work that cost one UPDATE per palette switch.
         El toggle = El.button().key("cc-toggle")
                 .width(btn).height(btn).radius(btn / 2)
-                .bgColor(primary).padAll(10).borderWidth(0)
+                .padAll(10).borderWidth(0)
                 .prop(PropId.SHADOW, io.lvjb.runtime.StyleDescriptor.shadow(
                         0, 0, 0, 0, Color.of(0xFF000000), 0))
                 .prop(PropId.FLOATING, 1)
@@ -1037,7 +1101,10 @@ public final class WidgetsDemo {
         int padDef = dpx(small ? 16 : medium ? 20 : 24);
         int padSmall = dpx(small ? 10 : medium ? 12 : 14);
         int radius = dpx(small || medium ? 8 : 12);
-        return El.box().padAll(padDef).radius(radius)
+        // S3: pad/radius come from the SHARED card style (one lv_style_t
+        // for every card). The flex descriptor stays local: it is per-card
+        // layout, not a shared look.
+        return El.box().style(CARD_SLOT)
                 .prop(PropId.FLEX, Layout.flexContainer(LvFlexFlow.FLOW_COLUMN,
                         LvFlexAlign.ALIGN_START, LvFlexAlign.ALIGN_START,
                         LvFlexAlign.ALIGN_START, padSmall, padSmall));
@@ -1101,10 +1168,8 @@ public final class WidgetsDemo {
     }
 
     private static El muted(String text) {
-        return El.label().text(text)
-                .prop(PropId.STYLE_EXT, StyleDescriptor.ext()
-                        .num(StyleDescriptor.selector(0, 0),
-                             StyleDescriptor.STYLE_TEXT_OPA, LV_OPA_50).build());
+        // S3: one shared style for every muted label in the demo.
+        return El.label().text(text).style(MUTED_SLOT);
     }
 
     private static El row(El... kids) {
@@ -1187,5 +1252,42 @@ public final class WidgetsDemo {
 
     private static void submit(ByteBuffer batch) {
         if (batch != null) RuntimePump.submit(batch);
+    }
+
+    /** Histogram of op kinds in a batch (index = op code). Walks payloads
+     *  without interpreting them; used by the S3 re-skin measurement. */
+    private static int[] opKinds(ByteBuffer batch) {
+        int[] h = new int[16];
+        ByteBuffer b = batch.duplicate().order(ByteOrder.LITTLE_ENDIAN);
+        b.position(16);
+        while (b.hasRemaining()) {
+            int op = b.get();
+            h[op]++;
+            if (op == 1) { b.getInt(); b.getInt(); b.getShort(); b.getInt(); }
+            else if (op == 2) {
+                b.getInt();
+                int n = b.getShort();
+                for (int i = 0; i < n; i++) {
+                    b.getShort();
+                    int vt = b.get();
+                    if (vt == 1 || vt == 2 || vt == 3) b.getInt();
+                    else if (vt == 4) { int l = b.getShort(); b.position(b.position() + l); }
+                    else if (vt == 5) { int l = b.getInt(); b.position(b.position() + l); }
+                    else throw new AssertionError("bad vt " + vt);
+                }
+            }
+            else if (op == 3) b.getInt();
+            else if (op == 4) { b.getInt(); b.getInt(); b.getShort(); }
+            else if (op == 5) { b.getInt(); b.getShort(); }
+            else if (op == 6) b.position(b.position() + 12);
+            else if (op == 7) {
+                b.getInt(); b.get(); b.get();
+                int n = b.getShort();
+                b.position(b.position() + n * 8);
+            }
+            else if (op == 8) b.getInt();
+            else throw new AssertionError("bad op " + op);
+        }
+        return h;
     }
 }

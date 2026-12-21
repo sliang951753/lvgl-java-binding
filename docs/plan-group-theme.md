@@ -36,9 +36,20 @@ Naive "theme commands / focus RPC" designs REJECTED below.
      extra lifetime management.
   Also unguarded upstream: `lv_obj_add_style` silently returns past
   `style_cnt == 63` (6-bit field). The sheet must check and report.
-- **S3 demo migration — NEXT.** Replace hand-copied theme constants in
-  `WidgetsDemo` with `setTheme` + shared slots, then re-check Analytics /
-  Shop pixel parity against `ref_demo` (Profile is already diff 0).
+- **S3 demo migration — CODE DONE, PIXELS UNVERIFIED.** `WidgetsDemo` now
+  calls `setTheme(primary, RED, false, fontNormal)` and declares 4 shared
+  slots (card / page / muted / primary-text). Measured palette switch:
+  **4 ops for the whole tree** (1 THEME_SET + 1 STYLE_DEF + 2 chart SERIES
+  blobs, which carry colour inside node data and cannot ride a style).
+  The FAB's `bgColor(primary)` was duplicate theme work and was deleted.
+  Gates green: ctest 2/2, Java 226/226, examples ALL OK, base-only OK,
+  selftest at 1280x720 + 480x640.
+  **NOT DONE: pixel parity.** The X11 surface went away mid-session (root
+  screenshot returns a single colour, no window maps) so Analytics / Shop
+  could not be diffed against `ref_demo`. Profile was diff 0 BEFORE this
+  migration; the migration changes how styles are delivered, so ALL THREE
+  tabs must be re-diffed once a display is available. Do not assume the
+  earlier Profile result still holds.
 
 ## 1. Current-state audit (what exists, what it implies)
 

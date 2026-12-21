@@ -848,5 +848,25 @@ wire IDs; per-type C vtable; facades stay state-only).
     fixture-driven test its own core+port context. Diagnose by decoding the
     Java-written bytes first (a 20-line Python LE walk settled it in one
     step) — the bytes were correct all along.
+85. **A theme op makes hand-copied theme values redundant — delete them**:
+    migrating WidgetsDemo to `setTheme` + shared slots cut a palette switch
+    to **4 ops** for the whole tree (1 THEME_SET + 1 STYLE_DEF + 2 chart
+    SERIES). The 5 original per-node UPDATEs were not all legitimate:
+    the FAB's `bgColor(primary)` duplicated what the theme already paints
+    (deleted), and two tinted icons needed primary text which labels do NOT
+    inherit (`styles.scr` sets `color_text`, dark grey) — those became one
+    shared slot. The 2 survivors are chart SERIES blobs: a series carries
+    its colour INSIDE the data payload, so it is node data, not styling,
+    and cannot ride a style. Measure the op histogram, then decide which
+    ops are real; asserting "0 per-node ops" was wrong twice here.
+86. **The X11 surface can disappear mid-session while the server lives**:
+    `xdotool getdisplaygeometry` still returned 2240x945 and the termux-x11
+    process was alive, but every window failed to map and `import -window
+    root` returned a ONE-COLOUR image. Symptom to check BEFORE any pixel
+    claim: root screenshot colour count > 1 AND the expected window title
+    is listed. Also: two stale `ref_demo` processes were running at once,
+    which made an unrelated `applyBatch failed: -1` look like an S3
+    regression. Always `pgrep` for leftovers first.
+
 
 
