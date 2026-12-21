@@ -134,3 +134,24 @@ semantics vs. stroke cap joining are conflated.
   `lv_obj_align` additionally zeroes x/y. Centering a label requires
   `LV_SIZE_CONTENT` size (`Layout.contentSize()`), not a full-size box —
   theme pads otherwise offset the text.
+- **"ref_demo is half-frozen / tabs don't switch / wheel does nothing"**
+  (W5 parity sessions): THREE separate causes, none in the binding.
+  (1) The old ad-hoc ref_demo build compiled the demo sources without
+  `LV_USE_DEMO_WIDGETS=1` reaching every TU and/or without
+  `-DLVJB_PORT_SDL=1` — rebuild ONLY via `tools/build-ref-demo.sh`,
+  which compiles demos fresh against `build/refconf` and links the
+  cm-sdl LVGL libs (built with the SDL define). (2) LVGL's SDL mouse
+  handler calls `lv_indev_read` synchronously per SDL event; xdotool
+  `click` (down+up ~12ms apart) can collapse into one 5ms poll batch
+  and lose the CLICKED edge — press styling and drags still work, which
+  makes it look like "hit-test broken". Hold synthetic clicks >=150ms
+  (`mousedown; sleep 0.6; mouseup`). (3) `LV_SDL_MOUSEWHEEL_MODE=ENCODER`
+  routes the wheel to an ENCODER indev with no group assigned in the
+  stock demo — wheel scrolling is a no-op BY DESIGN; drag-scroll works.
+  With all three understood, the reference is fully live: tab switches,
+  drag scroll, slider drag, and the Analytics gauges animate in place
+  (idle-diff bbox non-empty on the gauge row).
+- **Analytics gauges "missing"**: they are BELOW the fold at 1280x720 —
+  Monthly Target (concentric arcs), Sessions and Network Speed (scales
+  with needles) only appear after drag-scrolling down. Screenshot
+  comparisons must scroll to them first.
