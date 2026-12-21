@@ -22,6 +22,11 @@ public final class StateStore {
     private EventDispatcher dispatcher;
     /** Reused grow-only encoder buffer (state thread only). */
     private final BatchWriter writer = new BatchWriter(64 * 1024);
+    /** S2: pending theme re-init, emitted FIRST in the next batch.
+     *  null = no change. Compared by value so declaring the same theme
+     *  every frame does NOT re-init the theme every frame. */
+    private int[] pendingTheme;
+    private int[] sentTheme;
 
     /** Wire the dispatcher so delete() also drops the node's listeners. */
     public void setDispatcher(EventDispatcher d) { this.dispatcher = d; }
@@ -61,7 +66,26 @@ public final class StateStore {
         pendingDeletes.add(n); // post-order => children enqueued before parent
     }
 
+    /**
+     * S2: declare the app theme (LVGL default theme re-init).
+     *
+     * Idempotent by VALUE: re-declaring the same palette/font is a no-op,
+     * so a declarative frame may call this unconditionally. A real change
+     * costs ONE 12-byte op — lv_theme_default_init internally calls
+     * lv_obj_report_style_change(NULL), refreshing every existing node
+     * without a single per-node UPDATE.
+     *
+     * @param fontSize built-in montserrat size (12/14/16/18/20/24/28)
+     */
+    public void setTheme(int primaryArgb, int secondaryArgb, boolean dark, int fontSize) {
+        int[] t = { primaryArgb, secondaryArgb, dark ? 1 : 0, fontSize };
+        if (sentTheme != null && java.util.Arrays.equals(sentTheme, t)) return;
+        if (pendingTheme != null && java.util.Arrays.equals(pendingTheme, t)) return;
+        pendingTheme = t;
+    }
+
     public boolean hasPendingChanges() {
+        if (pendingTheme != null) return true;
         if (!pendingDeletes.isEmpty()) return true;
         for (Node n : nodes.values()) {
             if (n.created || n.dirtyStructure || n.dirtyReorder || !n.dirtyProps.isEmpty()) return true;
@@ -79,6 +103,16 @@ public final class StateStore {
         if (!hasPendingChanges()) return null;
         BatchWriter w = writer;
         w.reset();
+
+        // 0) theme re-init FIRST: every CREATE below must be themed with
+        // the new palette/font, and existing nodes refresh via
+        // lv_obj_report_style_change inside lv_theme_default_init.
+        if (pendingTheme != null) {
+            int[] t = pendingTheme;
+            w.themeSet(t[0], t[1], t[2] != 0, t[3]);
+            sentTheme = t;
+            pendingTheme = null;
+        }
 
         // 1) creates in id order (creation order guarantees parent-first)
         for (Node n : nodes.values()) {

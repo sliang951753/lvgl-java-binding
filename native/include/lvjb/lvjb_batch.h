@@ -38,6 +38,12 @@ enum lvjb_op {
     LVJB_OP_DELETE   = 3,  /* id u32 */
     LVJB_OP_REPARENT = 4,  /* id u32 | new_parent u32 | index u16 */
     LVJB_OP_REORDER  = 5,  /* id u32 | index u16 */
+    /* S2 (append-only): re-init the LVGL default theme. Not node-scoped.
+     * primary_argb u32 | secondary_argb u32 | dark u8 | font_size u8 | pad u16
+     * The default theme is auto-inited at display create with
+     * LV_FONT_DEFAULT; this op re-bakes every theme style with the app's
+     * palette + font (what lv_demo_widgets_components_init does). */
+    LVJB_OP_THEME_SET = 6,
 };
 
 /** UPDATE value types (u8 on wire). */

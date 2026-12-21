@@ -516,6 +516,41 @@ void lvjb_core_deinit(void)
     lvjb_fonts_deinit();
 }
 
+/* --- THEME_SET (S2) --------------------------------------------------------- */
+
+/* Re-init the LVGL default theme. The theme is ALREADY active (auto-inited
+ * by lv_display_create with LV_FONT_DEFAULT) — this re-bakes every theme
+ * style with the app's palette and font, which is exactly what the C
+ * widgets demo does in components_init. Without it, styles.scr keeps
+ * text_font = 14 and truncates font inheritance at the tabview.
+ *
+ * lv_theme_default_init on an already-attached theme calls
+ * lv_obj_report_style_change(NULL) internally (lv_theme_default.c:694),
+ * so existing nodes refresh without any per-node op. */
+static int op_theme_set(cursor *c)
+{
+    uint32_t primary = rd_u32(c);
+    uint32_t secondary = rd_u32(c);
+    uint8_t dark = rd_u8(c);
+    uint8_t font_size = rd_u8(c);
+    (void)rd_u16(c); /* pad */
+    if (c->bad) return -4;
+    const lv_font_t *f = lvjb_style_font(font_size);
+    if (!f) {
+        fprintf(stderr, "lvjb: THEME_SET unsupported font size %u\n", font_size);
+        return -4;
+    }
+    lv_display_t *disp = lv_display_get_default();
+    if (!disp) return -4;
+    if (!lv_theme_default_init(disp, argb_to_color(primary),
+                               argb_to_color(secondary), dark != 0, f))
+        return -4;
+    /* components.c:122 — the screen itself also carries font_normal so
+     * nodes above/outside the tabview inherit it too. */
+    lv_obj_set_style_text_font(lv_screen_active(), f, LV_PART_MAIN);
+    return 0;
+}
+
 int lvjb_apply_batch(const void *buf, uint32_t len)
 {
     if (!buf || len < sizeof(lvjb_batch_header)) return -1;
@@ -546,6 +581,7 @@ int lvjb_apply_batch(const void *buf, uint32_t len)
             case LVJB_OP_DELETE:   rc = op_delete(&c); break;
             case LVJB_OP_REPARENT: rc = op_reparent(&c); break;
             case LVJB_OP_REORDER:  rc = op_reorder(&c); break;
+            case LVJB_OP_THEME_SET: rc = op_theme_set(&c); break;
             default:
                 fprintf(stderr, "lvjb: unknown op %u\n", op);
                 lvjb_events_suppress_pop();

@@ -36,6 +36,97 @@ class StateStoreTest {
         return out;
     }
 
+    /** THEME_SET (op 6) is not node-scoped: no id field. Parse it separately. */
+    private static int[] themeOps(ByteBuffer b) {
+        java.util.List<Integer> seen = new java.util.ArrayList<>();
+        int pos = 16;
+        b.position(16);
+        while (b.hasRemaining()) {
+            int op = b.get();
+            if (op == 6) {
+                seen.add(b.position() - 1);
+                seen.add(b.getInt()); seen.add(b.getInt());
+                seen.add((int) b.get()); seen.add((int) b.get());
+                b.getShort();
+            } else if (op == 1) { b.getInt(); b.getInt(); b.getShort(); b.getInt(); }
+            else if (op == 2) {
+                b.getInt(); int n = b.getShort();
+                for (int i = 0; i < n; i++) {
+                    b.getShort(); int vt = b.get();
+                    if (vt == 1 || vt == 2 || vt == 3) b.getInt();
+                    else if (vt == 4) { int len = b.getShort(); b.position(b.position() + len); }
+                    else if (vt == 5) { int len = b.getInt(); b.position(b.position() + len); }
+                }
+            }
+            else if (op == 3) { b.getInt(); }
+            else if (op == 4) { b.getInt(); b.getInt(); b.getShort(); }
+            else if (op == 5) { b.getInt(); b.getShort(); }
+            else fail("bad op " + op);
+        }
+        int[] a = new int[seen.size()];
+        for (int i = 0; i < a.length; i++) a[i] = seen.get(i);
+        pos = a.length > 0 ? a[0] : -1;
+        return a;
+    }
+
+    @Test
+    void themeSetEmittedFirstAndIdempotentByValue() {
+        StateStore s = new StateStore();
+        Node root = s.create(WidgetType.OBJ, null);
+        s.setTheme(0xFF00FF00, 0xFFFF8000, false, 16);
+        ByteBuffer b = s.collectDiff();
+        assertNotNull(b);
+        int[] t = themeOps(b);
+        // THEME_SET occupies byte offset 16 => strictly before the CREATE.
+        assertEquals(16, t[0], "theme op must be the first op in the frame");
+        assertEquals(0xFF00FF00, t[1]);
+        assertEquals(0xFFFF8000, t[2]);
+        assertEquals(0, t[3]);
+        assertEquals(16, t[4]);
+        // one THEME_SET + one CREATE
+        assertEquals(1, opsIgnoringTheme(b).size());
+
+        // re-declaring the SAME values must emit nothing at all
+        s.setTheme(0xFF00FF00, 0xFFFF8000, false, 16);
+        assertFalse(s.hasPendingChanges(), "same theme value must be a no-op");
+        assertNull(s.collectDiff());
+
+        // a real change costs exactly one op, and no per-node UPDATE
+        s.setTheme(0xFF00FF00, 0xFFFF8000, true, 16);
+        ByteBuffer b2 = s.collectDiff();
+        assertNotNull(b2);
+        int[] t2 = themeOps(b2);
+        assertEquals(16, t2[0]);
+        assertEquals(1, t2[3], "dark flag flipped");
+        assertEquals(0, opsIgnoringTheme(b2).size(), "re-skin must not emit per-node ops");
+        assertNotNull(root);
+    }
+
+    /** ops() cannot parse op 6; count non-theme ops by scanning ids only. */
+    private static java.util.List<Integer> opsIgnoringTheme(ByteBuffer b) {
+        java.util.List<Integer> out = new java.util.ArrayList<>();
+        b.position(16);
+        while (b.hasRemaining()) {
+            int op = b.get();
+            if (op == 6) { b.position(b.position() + 12); continue; }
+            out.add(op);
+            if (op == 1) { b.getInt(); b.getInt(); b.getShort(); b.getInt(); }
+            else if (op == 2) {
+                b.getInt(); int n = b.getShort();
+                for (int i = 0; i < n; i++) {
+                    b.getShort(); int vt = b.get();
+                    if (vt == 1 || vt == 2 || vt == 3) b.getInt();
+                    else if (vt == 4) { int len = b.getShort(); b.position(b.position() + len); }
+                    else if (vt == 5) { int len = b.getInt(); b.position(b.position() + len); }
+                }
+            }
+            else if (op == 3) { b.getInt(); }
+            else if (op == 4) { b.getInt(); b.getInt(); b.getShort(); }
+            else if (op == 5) { b.getInt(); b.getShort(); }
+        }
+        return out;
+    }
+
     @Test
     void createParentBeforeChildWithProps() {
         StateStore s = new StateStore();

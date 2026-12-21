@@ -4,6 +4,35 @@ Status: **REVIEW** (design pinned here before any implementation, per A1′ prec
 Scope decision after review: **A3a theme + shared styles**, **A3b input group**.
 Naive "theme commands / focus RPC" designs REJECTED below.
 
+## 0. Progress
+
+- **S2 theme control — DONE** (`OP_THEME_SET` = op 6, append-only). Pulled
+  ahead of S1 because W5d pixel-parity work proved the uncontrollable
+  auto-theme was the root of every remaining delta. One 12-byte op
+  re-bakes palette + dark + base font and refreshes all existing nodes
+  via `lv_obj_report_style_change(NULL)`; zero per-node ops. Emitted
+  frame-first, idempotent by value. Gates: `test_theme_set`,
+  `StateStoreTest.themeSetEmittedFirstAndIdempotentByValue`.
+- **S1 shared styles (`lv_style_t` sheet) — NEXT.** Review of the proposed
+  design found three corrections, all source-verified:
+  1. *create-or-replace via `lv_style_reset` is UAF-prone* —
+     `remove_style_core` (`lv_obj_style.c:1659`) resets+frees anything it
+     deems local. Overwrite in place with `lv_style_set_prop` instead;
+     never reset a live shared style.
+  2. *full re-bind of `PROP_STYLES` kills transitions* —
+     `lv_obj_add_style` calls `remove_trans_styles` (`:130`) and
+     `lv_obj_remove_style` (`:133`) first. Diff by (style_id, selector)
+     and add/remove only the delta.
+  3. *the `lv_grad_dsc_t` lifetime worry does not apply* —
+     `LV_STYLE_BG_GRAD` has flag 0 and `lv_obj_draw.c:83-88` reads the
+     scalar `bg_grad_dir` / `bg_grad_color` / `bg_main_stop` props, never
+     the pointer. Reuse existing STYLE_EXT 26–29; no embedded grad, no
+     extra lifetime management.
+  Also unguarded upstream: `lv_obj_add_style` silently returns past
+  `style_cnt == 63` (6-bit field). The sheet must check and report.
+- **S3 demo migration** — after S1; replace hand-copied theme constants
+  with `setTheme` + shared slots, and measure re-skin batch size.
+
 ## 1. Current-state audit (what exists, what it implies)
 
 Three style layers today, all state-driven already:

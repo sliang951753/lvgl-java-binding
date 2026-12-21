@@ -4163,6 +4163,69 @@ static void test_scroll_props(void)
     port->deinit();
 }
 
+/* S2: OP_THEME_SET re-bakes the default theme (palette + font) and
+ * refreshes EXISTING nodes without any per-node op. */
+static void test_theme_set(void)
+{
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {1280, 720, "theme"};
+    CHECK(port->init(&cfg) == 0);
+
+    /* A tabview + page + label created under the AUTO theme (font 14). */
+    uint8_t b[256] = {0};
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=3;
+    b[16]=LVJB_OP_CREATE; b[17]=1; b[25]=LVJB_WIDGET_TABVIEW;
+    b[31]=LVJB_OP_CREATE; b[32]=2; b[36]=1; b[40]=LVJB_WIDGET_TAB_PAGE;
+    b[46]=LVJB_OP_CREATE; b[47]=3; b[51]=2; b[55]=LVJB_WIDGET_LABEL;
+    CHECK(lvjb_apply_batch(b, 61) == 0);
+    lv_obj_t *tv = lvjb_registry_get(1);
+    lv_obj_t *lab = lvjb_registry_get(3);
+    CHECK(tv && lab);
+    /* the theme attaches styles.scr to the tabview => font 14 truncates
+     * inheritance (design lesson 76a) */
+    CHECK(lv_obj_get_style_text_font(tv, LV_PART_MAIN) == &lv_font_montserrat_14);
+    CHECK(lv_obj_get_style_text_font(lab, LV_PART_MAIN) == &lv_font_montserrat_14);
+
+    /* THEME_SET: primary green, secondary orange, light, font 16.
+     * 13 bytes total: op u8 | primary u32 | secondary u32 | dark u8 |
+     * font u8 | pad u16  => header 16 + 13 = 29 */
+    uint8_t t[64] = {0};
+    t[0]='L'; t[1]='J'; t[2]='B'; t[3]='1'; t[4]=1; t[6]=1;
+    t[16]=LVJB_OP_THEME_SET;
+    /* little-endian u32: FF00FF00 = 00 FF 00 FF */
+    t[17]=0x00; t[18]=0xFF; t[19]=0x00; t[20]=0xFF;   /* FF00FF00 green */
+    t[21]=0x00; t[22]=0x80; t[23]=0xFF; t[24]=0xFF;   /* FFFF8000 orange */
+    t[25]=0; t[26]=16;
+    CHECK(lvjb_apply_batch(t, 29) == 0);
+
+    /* existing nodes refreshed with NO per-node op */
+    CHECK(lv_obj_get_style_text_font(tv, LV_PART_MAIN) == &lv_font_montserrat_16);
+    CHECK(lv_obj_get_style_text_font(lab, LV_PART_MAIN) == &lv_font_montserrat_16);
+    lv_color_t pri = lv_theme_get_color_primary(tv);
+    CHECK(pri.red == 0x00 && pri.green == 0xFF && pri.blue == 0x00);
+    /* screen carries font_normal too (components.c:122) */
+    CHECK(lv_obj_get_style_text_font(lv_screen_active(), LV_PART_MAIN)
+          == &lv_font_montserrat_16);
+
+    /* a NEW node created afterwards is themed with the new font */
+    uint8_t n[64] = {0};
+    n[0]='L'; n[1]='J'; n[2]='B'; n[3]='1'; n[4]=1; n[6]=1;
+    n[16]=LVJB_OP_CREATE; n[17]=4; n[21]=2; n[25]=LVJB_WIDGET_LABEL;
+    CHECK(lvjb_apply_batch(n, 31) == 0);
+    CHECK(lv_obj_get_style_text_font(lvjb_registry_get(4), LV_PART_MAIN)
+          == &lv_font_montserrat_16);
+
+    /* invalid font size is rejected, batch fails cleanly (no crash) */
+    t[26]=99;
+    CHECK(lvjb_apply_batch(t, 29) != 0);
+    /* truncated payload rejected */
+    CHECK(lvjb_apply_batch(t, 25) != 0);
+
+    lvjb_core_deinit();
+    port->deinit();
+}
+
 static void test_d0_scope_transform(void)
 {
 #if LVJB_PORT_HEADLESS
@@ -4561,6 +4624,7 @@ int main(int argc, char **argv)
     test_w5c_parity();
     printf("RUN W5d completion (scroll family, sections replace, subgrid, oscillate)\n");
     test_w5d_completion();
+    test_theme_set();
 
     if (argc > 1) {
         fprintf(stderr, "W4 step 18-pre: entering wire block\n"); fflush(stderr);

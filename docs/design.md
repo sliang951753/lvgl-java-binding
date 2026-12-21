@@ -797,3 +797,23 @@ wire IDs; per-type C vtable; facades stay state-only).
     this session were briefly wrong because of it. Always check the
     screenshot's colour count / a known pixel before diffing, and kill
     stale PIDs so only one window matches the title.
+80. **A theme op is worth more than a hundred local-style ops**: the
+    default theme is auto-inited at display create with `LV_FONT_DEFAULT`
+    (14) and BLUE/RED. Every "mystery" pixel delta in W5d traced back to
+    that uncontrollable theme. `OP_THEME_SET` (op 6, 12-byte payload)
+    re-bakes it via `lv_theme_default_init`, which internally calls
+    `lv_obj_report_style_change(NULL)` — so a full re-skin costs ONE op
+    and zero per-node UPDATEs. It must be emitted FIRST in the frame so
+    every CREATE below is themed with the new values, and it must be
+    idempotent BY VALUE or a declarative frame re-sends it every tick.
+    Also set font_normal on the active screen: nodes outside the tabview
+    inherit from there (`components.c:122`).
+81. **Hand-written wire fixtures are little-endian — write the bytes
+    backwards**: `0xFF00FF00` on the wire is `00 FF 00 FF`, not
+    `FF 00 FF 00`. Two "implementation bugs" this session (a truncated
+    batch and a wrong palette) were both fixture-authoring bugs: the
+    length must count the op byte (13 payload + 16 header = 29), and the
+    u32s must be byte-reversed. When a C assertion on a fresh op fails,
+    decode the fixture by hand BEFORE touching the implementation —
+    and prefer a Java-written fixture (`BatchWriter`) over hand bytes.
+

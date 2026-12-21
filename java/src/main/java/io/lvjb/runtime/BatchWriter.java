@@ -21,6 +21,7 @@ public final class BatchWriter {
     public static final int OP_DELETE = 3;
     public static final int OP_REPARENT = 4;
     public static final int OP_REORDER = 5;
+    public static final int OP_THEME_SET = 6;
 
     public static final int VT_I32 = 1;
     public static final int VT_U32 = 2;
@@ -64,6 +65,16 @@ public final class BatchWriter {
         nb.put(buf);
         nb.position(pos);
         buf = nb;
+    }
+
+    /** S2: re-init the LVGL default theme (not node-scoped).
+     *  Emitted FIRST in a batch so every CREATE in the same batch is
+     *  themed with the new palette/font. 12 bytes incl. opcode. */
+    public void themeSet(int primaryArgb, int secondaryArgb, boolean dark, int fontSize) {
+        ensure(12);
+        buf.put((byte) OP_THEME_SET).putInt(primaryArgb).putInt(secondaryArgb)
+           .put((byte) (dark ? 1 : 0)).put((byte) fontSize).putShort((short) 0);
+        opCount++;
     }
 
     public void create(int id, int parentId, WidgetType type, int eventMask) {
