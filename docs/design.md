@@ -746,3 +746,54 @@ wire IDs; per-type C vtable; facades stay state-only).
     not 0; STYLE_CLEAR shares the STYLE_EXT selector decode so a
     non-zero stateMask clears exactly that state (mask 0 keeps the
     LV_STATE_ANY fan-out that theme clearing needs).
+
+76. **The default theme is ALWAYS active — the binding just can't
+    steer it (W5d parity)**: `lv_display_create` auto-inits the default
+    theme (`lv_display.c:132-139`, BLUE/RED + `LV_FONT_DEFAULT`). So
+    every widget already carries theme styles; "no theme in the
+    binding" is wrong — the gap is that `lv_theme_default_init` is not
+    exposed. The C widgets demo calls it with `font_normal`
+    (`components.c:116`), re-baking EVERY theme style at 16px. Three
+    consequences cost a full debugging session:
+    (a) **tabview truncates font inheritance.** The theme attaches
+        `styles.scr` to the tabview itself (`lv_theme_default.c:1215`)
+        and scr SETS `text_font`. `get_selector_style_prop`
+        (`lv_obj_style.c:1577`) stops the parent walk as soon as an
+        ancestor has the prop set — so a font declared on the demo
+        root never reaches the pages. Re-declare it on the tabview.
+    (b) **A plain box is NOT transparent.** `lv_obj_create` gets
+        `styles.card` (`:808`): opaque white bg + border + radius +
+        PAD_DEF. `borderWidth(0).padAll(0)` overrides two fields and
+        leaves the white background painting over the page. Layout
+        wrappers need `STYLE_CLEAR(SELECTOR_ALL)` first — the C demo
+        either lays out directly on the tab page or calls
+        `lv_obj_remove_style(wrapper, NULL, LV_PART_MAIN)`
+        (`analytics.c:559`). This one wrapper bug accounted for 86% of
+        the residual pixel diff.
+    (c) **Grid gaps come from the container that owns the grid.** The
+        source sets grid_main on the TAB PAGE (`profile.c:184`), so the
+        row gap is the page's `pad_normal` = PAD_DEF (20). Wrapping it
+        in an extra box inherits the card's PAD_SMALL (11) and loses
+        9px per gap.
+77. **DPX is dpi 130, and LV_OPA_50 is 127 (W5d parity)**: no lv_conf
+    overrides `LV_DPI_DEF`, so `LV_DPX_CALC(130, n) = (130*n+80)/160`
+    — not the 160-dpi mental math the demo first used. All card pads /
+    radii / FAB sizes were off until a `dpx()` helper replaced the
+    hardcoded numbers. Separately `LV_OPA_50 = 127` (`lv_color.h:47`),
+    not 128: using 128 shifts every blended muted-text pixel by one
+    level (145 -> 144) across the whole page.
+78. **align_to uses the object box, not the ink bbox (W5d parity)**:
+    the header title/subtitle are positioned with
+    `align_to(label, logo, OUT_RIGHT_TOP/BOTTOM, 10, 0)`
+    (`lv_demo_widgets.c:92,98`). The logo OBJECT is 42x42 at (25,16) so
+    its right/bottom edges are 67/58, while the rendered ink is inset
+    1px. Deriving coordinates from a screenshot's ink bbox lands 1-2px
+    off. Also: a symbol drawn via `bg_image_src` renders at
+    `bg_image_symbol_font` == the theme's font_normal (16), NOT
+    font_large (24) — the FAB tint glyph is 16px.
+79. **Verify the window is alive before trusting a pixel diff**: killed
+    demo processes leave their X11 windows mapped, and `import` on a
+    dead window returns an all-black or stale image. Two conclusions
+    this session were briefly wrong because of it. Always check the
+    screenshot's colour count / a known pixel before diffing, and kill
+    stale PIDs so only one window matches the title.

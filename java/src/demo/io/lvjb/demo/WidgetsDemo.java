@@ -53,6 +53,15 @@ public final class WidgetsDemo {
     static final int BLUE_GREY = 0xFF607D8B;
     static final int[] PALETTES = {BLUE, GREEN, BLUE_GREY, ORANGE, RED, PURPLE, TEAL};
 
+    /** LV_DPX parity (lv_display.h:815): LV_DPX_CALC(dpi, n) =
+     *  (dpi*n + 80) / 160, min 1. Both this demo and the reference run at
+     *  LV_DPI_DEF = 130 (lv_conf_internal.h:394; no lv_conf override, no
+     *  lv_display_set_dpi call anywhere) — NOT 160. Every LV_DPX() literal
+     *  in the original demo must go through this helper. */
+    private static int dpx(int n) {
+        return n == 0 ? 0 : Math.max((130 * n + 80) / 160, 1);
+    }
+
     /** Review follow-up: first-class refs replace host.node(key) escapes.
      *  The Host hands the runtime Node over on mount; handlers use these. */
     private static final Node[] usernameRef = new Node[1];
@@ -80,7 +89,7 @@ public final class WidgetsDemo {
 
         State<Integer> primaryIdx = State.of(0);
         State<Integer> activeTab = State.of(0);
-        State<Integer> experience = State.of(40);
+        State<Integer> experience = State.of(0);   // source: slider default 0
         State<Boolean> teamPlayer = State.of(false);
         State<Boolean> hardWorking = State.of(false);
         State<Integer> gender = State.of(0);
@@ -111,9 +120,22 @@ public final class WidgetsDemo {
                     .prop(PropId.TAB_BAR_POS, LvDir.TOP)
                     .prop(PropId.TAB_BAR_SIZE, barSize)
                     .prop(PropId.ACTIVE, activeTab.get())
+                    // The default theme attaches styles.scr (which SETS
+                    // text_font = LV_FONT_DEFAULT) to the tabview itself
+                    // (lv_theme_default.c:1215). A set font on an ancestor
+                    // STOPS the inheritance walk, so the root's font_normal
+                    // never reaches the pages. Re-declare it here — the C
+                    // demo gets it for free because components_init sets the
+                    // font on the SCREEN, above the tabview.
+                    .prop(PropId.TEXT_STYLE, StyleDescriptor.text(fontNormal, 0, 0, 0))
+                    // Theme styles.scr also paints the screen background:
+                    // color_scr = lv_palette_lighten(GREY, 4) = 0xF5F5F5
+                    // (lv_theme_default.c:30,213,248). Without it the pages
+                    // render white instead of the demo's light grey.
+                    .bgColor(0xFFF5F5F5)
                     .onValueChanged(activeTab::set)
-                    .children(page("Profile", profile), page("Analytics", analytics),
-                              page("Shop", shop));
+                    .children(page("Profile", profile, vw), page("Analytics", analytics, vw),
+                              page("Shop", shop, vw));
             if (vw >= 720) tabs = tabs.prop(PropId.TAB_BAR_PAD_LEFT, vw / 2);
             List<El> rootKids = new ArrayList<>();
             rootKids.add(tabs);
@@ -125,15 +147,34 @@ public final class WidgetsDemo {
                         .width(42).height(42).prop(PropId.IMG_SRC, logo)
                         .prop(PropId.FLOATING, 1)
                         .prop(PropId.ALIGN, LvAlign.TOP_LEFT).x(25).y(16));
+                // Source aligns these TO THE LOGO, not to fixed coords:
+                //   align_to(label, logo, OUT_RIGHT_TOP,    10, 0)  (:92)
+                //   align_to(label, logo, OUT_RIGHT_BOTTOM, 10, 0)  (:98)
+                // logo box = (25,16)-(66,57), so OUT_RIGHT_TOP y = 16 and
+                // OUT_RIGHT_BOTTOM y = 57 - textHeight. Hardcoding 14/44
+                // put the title 2px high and the subtitle 4px low.
+                // Logo OBJECT box is 42x42 at (25,16) -> right edge 67,
+                // bottom 58 (the rendered ink is 1px inset on each side).
+                // align_to uses the object box, not the ink bbox.
+                int logoRight = 67, logoTop = 16, logoBottom = 58;
+                int subH = 18;   // label CONTENT height for montserrat_14
                 rootKids.add(title("LVGL v9.6.1", fontLarge).key("bar-title")
                         .prop(PropId.FLOATING, 1)
-                        .prop(PropId.ALIGN, LvAlign.TOP_LEFT).x(77).y(14));
+                        .prop(PropId.ALIGN, LvAlign.TOP_LEFT)
+                        .x(logoRight + 10).y(logoTop));
                 rootKids.add(muted("Widgets demo").key("bar-sub")
                         .prop(PropId.FLOATING, 1)
-                        .prop(PropId.ALIGN, LvAlign.TOP_LEFT).x(77).y(44));
+                        .prop(PropId.ALIGN, LvAlign.TOP_LEFT)
+                        .x(logoRight + 10).y(logoBottom - subH));
             }
-            rootKids.add(colorChanger(primaryIdx, expanded));
+            rootKids.addAll(colorChanger(primaryIdx, expanded, vw));
             return El.box().width(vw).height(vh).borderWidth(0).padAll(0)
+                    // original components_init sets font_normal on the
+                    // SCREEN (theme default is LV_FONT_DEFAULT=14); text
+                    // font is an inherited style — declaring it on the
+                    // demo root gives every plain label/button the same
+                    // 16/14/12 the C demo renders with.
+                    .prop(PropId.TEXT_STYLE, StyleDescriptor.text(fontNormal, 0, 0, 0))
                     .scrollable(false).scrollbarMode(0)
                     .children(rootKids.toArray(new El[0]));
         });
@@ -261,8 +302,17 @@ public final class WidgetsDemo {
         if (host.submitCount() <= before) throw new AssertionError("gauge batch");
     }
 
-    private static El page(String name, El content) {
+    private static El page(String name, El content, int vw) {
+        // theme pad_normal on tabview pages (lv_theme_default.c:776,313-315):
+        // pad_all / pad_row / pad_column = PAD_DEF = DPX(24|20|16)
+        int pad = dpx(vw <= 320 ? 16 : vw < 720 ? 20 : 24);
         return El.of(WidgetType.TAB_PAGE.wire).text(name)
+                .padAll(pad)
+                .prop(PropId.STYLE_EXT, StyleDescriptor.ext()
+                        .num(StyleDescriptor.selector(0, 0),
+                             StyleDescriptor.STYLE_PAD_ROW, pad)
+                        .num(StyleDescriptor.selector(0, 0),
+                             StyleDescriptor.STYLE_PAD_COLUMN, pad).build())
                 .scrollMode(LvDir.TOP | LvDir.BOTTOM).scrollbarMode(3)
                 .children(content);
     }
@@ -287,17 +337,40 @@ public final class WidgetsDemo {
                 .prop(PropId.LABEL_LONG_MODE, 0)
                 .prop(PropId.STYLE_EXT, StyleDescriptor.ext()
                         .num(StyleDescriptor.selector(0, 0),
-                             StyleDescriptor.STYLE_TEXT_OPA, 128).build());
+                             StyleDescriptor.STYLE_TEXT_OPA, LV_OPA_50).build());
         El emailIcn = El.label().key("p1-email-icn").text("\uF0E0").textColor(primary)
                 .prop(PropId.TEXT_STYLE, StyleDescriptor.text(fontLarge, 0, 0, 0));
         El emailLbl = El.label().key("p1-email-lbl").text("elena@smith.com");
         El callIcn = El.label().key("p1-call-icn").text("\uF095").textColor(primary)
                 .prop(PropId.TEXT_STYLE, StyleDescriptor.text(fontLarge, 0, 0, 0));
         El callLbl = El.label().key("p1-call-lbl").text("+79 246 123 4567");
+        // theme styles.btn: pad_ver = PAD_SMALL, pad_hor = PAD_DEF,
+        // radius DPX(16|12|8) — Java buttons have no theme, declare it
+        int btnPadV = dpx(vw <= 320 ? 10 : vw < 720 ? 12 : 14);
+        int btnPadH = dpx(vw <= 320 ? 16 : vw < 720 ? 20 : 24);
+        int btnRad = dpx(vw <= 320 || vw < 720 ? 8 : 16);
         El logoutBtn = El.button().key("p1-logout").text("Log out")
-                .height(Layout.contentSize());
+                .height(Layout.contentSize()).radius(btnRad)
+                .prop(PropId.STYLE_EXT, StyleDescriptor.ext()
+                        .num(StyleDescriptor.selector(0, 0),
+                             StyleDescriptor.STYLE_PAD_TOP, btnPadV)
+                        .num(StyleDescriptor.selector(0, 0),
+                             StyleDescriptor.STYLE_PAD_BOTTOM, btnPadV)
+                        .num(StyleDescriptor.selector(0, 0),
+                             StyleDescriptor.STYLE_PAD_LEFT, btnPadH)
+                        .num(StyleDescriptor.selector(0, 0),
+                             StyleDescriptor.STYLE_PAD_RIGHT, btnPadH).build());
         El inviteBtn = El.button().key("p1-invite").text("Invite")
-                .height(Layout.contentSize()).disabled(true);
+                .height(Layout.contentSize()).disabled(true).radius(btnRad)
+                .prop(PropId.STYLE_EXT, StyleDescriptor.ext()
+                        .num(StyleDescriptor.selector(0, 0),
+                             StyleDescriptor.STYLE_PAD_TOP, btnPadV)
+                        .num(StyleDescriptor.selector(0, 0),
+                             StyleDescriptor.STYLE_PAD_BOTTOM, btnPadV)
+                        .num(StyleDescriptor.selector(0, 0),
+                             StyleDescriptor.STYLE_PAD_LEFT, btnPadH)
+                        .num(StyleDescriptor.selector(0, 0),
+                             StyleDescriptor.STYLE_PAD_RIGHT, btnPadH).build());
         if (!large) {
             logoutBtn = logoutBtn.width(Layout.pct(48));
             inviteBtn = inviteBtn.width(Layout.pct(48));
@@ -305,7 +378,7 @@ public final class WidgetsDemo {
         El panel1;
         if (large) {
             // source grid_1: cols {CONTENT,5,CONTENT,FR2,FR1,FR1}
-            panel1 = card().key("p1").width(Layout.pct(100)).height(Layout.contentSize())
+            panel1 = card(vw).key("p1").width(Layout.pct(100)).height(Layout.contentSize())
                     .prop(PropId.FLEX, Layout.flexClear())
                     .prop(PropId.GRID, Layout.gridContainer(
                             new int[]{Layout.GRID_CONTENT, 5, Layout.GRID_CONTENT,
@@ -332,7 +405,7 @@ public final class WidgetsDemo {
                             inviteBtn.prop(PropId.GRID_CELL, Layout.gridCell(5, 1, 3, 2,
                                     LvGridAlign.ALIGN_STRETCH, LvGridAlign.ALIGN_CENTER)));
         } else {
-            panel1 = card().key("p1").width(Layout.pct(100)).height(Layout.contentSize())
+            panel1 = card(vw).key("p1").width(Layout.pct(100)).height(Layout.contentSize())
                     .children(avatarImg, nameLbl, dscLbl,
                             row(emailIcn, emailLbl).key("p1-email"),
                             row(callIcn, callLbl).key("p1-call"),
@@ -373,7 +446,7 @@ public final class WidgetsDemo {
                 .width(Layout.pct(100))
                 .prop(PropId.ONE_LINE, 1)
                 .text(birthday.get())
-                .prop(PropId.PLACEHOLDER, "DD.MM.YYYY")
+                // source has NO placeholder on the birthday textarea
                 .onFocused(() -> calOpen.set(true));
         if (!large) {
             userNameTa = userNameTa.height(44);
@@ -389,7 +462,7 @@ public final class WidgetsDemo {
         int[] g2rows = {Layout.GRID_CONTENT, 5, Layout.GRID_CONTENT, 30,
                         5, Layout.GRID_CONTENT, 30};
         if (large) {
-            panel2 = card().key("p2").width(Layout.pct(100)).height(Layout.contentSize())
+            panel2 = card(vw).key("p2").width(Layout.pct(100)).height(Layout.contentSize())
                     .prop(PropId.FLEX, Layout.flexClear())
                     .prop(PropId.GRID, Layout.gridContainer(
                             new int[]{Layout.gridFr(1), Layout.gridFr(1)}, g2rows))
@@ -413,7 +486,7 @@ public final class WidgetsDemo {
                             birthdayTa.prop(PropId.GRID_CELL, Layout.gridCell(1, 1, 6, 1,
                                     LvGridAlign.ALIGN_STRETCH, LvGridAlign.ALIGN_CENTER)));
         } else {
-            panel2 = card().key("p2").width(Layout.pct(100)).height(Layout.contentSize())
+            panel2 = card(vw).key("p2").width(Layout.pct(100)).height(Layout.contentSize())
                     .children(p2Title, unLbl, userNameTa, pwLbl, passwordTa,
                               gdLbl, genderDd, bdLbl, birthdayTa);
         }
@@ -436,8 +509,10 @@ public final class WidgetsDemo {
         El hwLbl = muted("Hard-working").key("p3-hw-lbl");
         El panel3;
         if (large) {
-            // source: sw1 (Team player) LEFT, sw2 (Hard-working) RIGHT
-            panel3 = card().key("p3").width(Layout.pct(100)).height(Layout.contentSize())
+            // source LARGE: hard_working_label col0 / sw2 col1 (row5-6),
+            // team_player_label col1 / sw1 col0 — labels sit DIAGONALLY
+            // opposite their switches (lv_demo_widgets_profile.c:214-219)
+            panel3 = card(vw).key("p3").width(Layout.pct(100)).height(Layout.contentSize())
                     .prop(PropId.FLEX, Layout.flexClear())
                     .prop(PropId.GRID, Layout.gridContainer(
                             new int[]{Layout.gridFr(1), Layout.gridFr(1)}, g2rows))
@@ -448,26 +523,33 @@ public final class WidgetsDemo {
                                     LvGridAlign.ALIGN_START, LvGridAlign.ALIGN_START)),
                             slider.prop(PropId.GRID_CELL, Layout.gridCell(0, 2, 3, 1,
                                     LvGridAlign.ALIGN_CENTER, LvGridAlign.ALIGN_CENTER)),
-                            tpLbl.prop(PropId.GRID_CELL, Layout.gridCell(0, 1, 5, 1,
-                                    LvGridAlign.ALIGN_START, LvGridAlign.ALIGN_START)),
-                            swTeam.prop(PropId.GRID_CELL, Layout.gridCell(0, 1, 6, 1,
-                                    LvGridAlign.ALIGN_START, LvGridAlign.ALIGN_CENTER)),
-                            hwLbl.prop(PropId.GRID_CELL, Layout.gridCell(1, 1, 5, 1,
+                            hwLbl.prop(PropId.GRID_CELL, Layout.gridCell(0, 1, 5, 1,
                                     LvGridAlign.ALIGN_START, LvGridAlign.ALIGN_START)),
                             swHard.prop(PropId.GRID_CELL, Layout.gridCell(1, 1, 6, 1,
+                                    LvGridAlign.ALIGN_START, LvGridAlign.ALIGN_CENTER)),
+                            tpLbl.prop(PropId.GRID_CELL, Layout.gridCell(1, 1, 5, 1,
+                                    LvGridAlign.ALIGN_START, LvGridAlign.ALIGN_START)),
+                            swTeam.prop(PropId.GRID_CELL, Layout.gridCell(0, 1, 6, 1,
                                     LvGridAlign.ALIGN_START, LvGridAlign.ALIGN_CENTER)));
         } else {
-            panel3 = card().key("p3").width(Layout.pct(100)).height(Layout.contentSize())
+            panel3 = card(vw).key("p3").width(Layout.pct(100)).height(Layout.contentSize())
                     .children(p3Title, expLbl, slider,
                             row(tpLbl, swTeam).key("p3-tp-row"),
                             row(hwLbl, swHard).key("p3-hw-row"));
         }
         List<El> kids = new ArrayList<>();
         if (large) {
-            kids.add(El.box().key("profile-col")
-                    .width(Layout.pct(100)).height(Layout.contentSize())
-                    .borderWidth(0).padAll(0).scrollable(false).scrollbarMode(0)
+            // Source puts grid_main directly on the TAB PAGE (profile.c:184,
+            // `parent` == t1), so the row gap comes from the page's theme
+            // pad_normal (PAD_DEF = 20), NOT from a card's PAD_SMALL (11).
+            // An extra wrapper box here inherited 11 and lost 9px per gap.
+            kids.add(wrap().key("profile-col")
                     .prop(PropId.FLEX, Layout.flexClear())
+                    .prop(PropId.STYLE_EXT, StyleDescriptor.ext()
+                            .num(StyleDescriptor.selector(0, 0),
+                                 StyleDescriptor.STYLE_PAD_ROW, dpx(24))
+                            .num(StyleDescriptor.selector(0, 0),
+                                 StyleDescriptor.STYLE_PAD_COLUMN, dpx(24)).build())
                     .prop(PropId.GRID, Layout.gridContainer(
                             new int[]{Layout.gridFr(1), Layout.gridFr(1)},
                             new int[]{Layout.GRID_CONTENT, Layout.GRID_CONTENT}))
@@ -479,7 +561,7 @@ public final class WidgetsDemo {
                             panel3.prop(PropId.GRID_CELL, Layout.gridCell(1, 1, 1, 1,
                                     LvGridAlign.ALIGN_STRETCH, LvGridAlign.ALIGN_STRETCH))));
         } else {
-            kids.add(column(panel1, panel2, panel3).key("profile-col"));
+            kids.add(column(vw, panel1, panel2, panel3).key("profile-col"));
         }
         if (kbOpen.get() && kbTarget.get() != 0) {
             kids.add(El.of(WidgetType.KEYBOARD.wire).key("kb")
@@ -512,8 +594,7 @@ public final class WidgetsDemo {
                         calOpen.set(false);
                     }));
         }
-        return El.box().width(Layout.pct(100)).height(Layout.contentSize())
-                .borderWidth(0).padAll(0).scrollable(false).scrollbarMode(0)
+        return wrap()
                 .prop(PropId.FLEX, Layout.flexContainer(LvFlexFlow.FLOW_COLUMN,
                         LvFlexAlign.ALIGN_START, LvFlexAlign.ALIGN_START,
                         LvFlexAlign.ALIGN_START, 10, 0))
@@ -540,7 +621,7 @@ public final class WidgetsDemo {
                         .prop(PropId.DIV_LINES, Display.divLines(0, 12))
                         .prop(PropId.SERIES, Display.series(LvChartAxis.AXIS_PRIMARY_Y, primary, vis)),
                 new String[]{"Jan", "Feb", "March", "April", "May", "Jun",
-                             "July", "Aug", "Sept", "Oct", "Nov", "Dec"});
+                             "July", "Aug", "Sept", "Oct", "Nov", "Dec"}, vw);
         int[] rev = new int[12], rev2 = new int[12];
         for (int i = 0; i < 12; i++) {
             rev[i] = 10 + ((i * 23 + 5) % 70);
@@ -558,11 +639,14 @@ public final class WidgetsDemo {
                                 new int[]{LvChartAxis.AXIS_PRIMARY_Y, LvChartAxis.AXIS_PRIMARY_Y},
                                 new int[]{GREY, primary}, new int[][]{rev, rev2})),
                 new String[]{"I", "II", "III", "IV", "V", "VI",
-                             "VII", "VIII", "IX", "X", "XI", "XII"});
+                             "VII", "VIII", "IX", "X", "XI", "XII"}, vw);
 
         // source LARGE: scale width pct(100), height = resolved width
         // (card inner width). Fixed px would not track flex stretch.
-        int innerW = (large ? (vw - 28 - 28) / 3 : (vw - 28) / 2) - 24;
+        int pagePad = dpx(vw <= 320 ? 16 : vw < 720 ? 20 : 24);
+        int cardPad = dpx(vw <= 320 ? 16 : vw < 720 ? 20 : 24);
+        int innerW = (large ? (vw - 2 * pagePad - 2 * pagePad) / 3
+                            : (vw - 2 * pagePad - pagePad) / 2) - 2 * cardPad;
         int gside = large ? innerW : 200;
         El g1scale = El.of(WidgetType.SCALE.wire).key("g1-scale")
                 .width(Layout.pct(100)).height(gside)
@@ -574,7 +658,7 @@ public final class WidgetsDemo {
                 .children(gaugeArc("g1-a1", 0, BLUE, 15, 20, gaugesMounted.get(), 100, 4100, 2700),
                           gaugeArc("g1-a2", 20, RED, 15, 20, gaugesMounted.get(), 100, 2600, 3200),
                           gaugeArc("g1-a3", 40, GREEN, 15, 20, gaugesMounted.get(), 100, 2800, 1800));
-        El gauge1 = gaugeCard("Monthly Target", fontLarge, g1scale,
+        El gauge1 = gaugeCard(vw, "Monthly Target", fontLarge, g1scale,
                 bullet(RED, "Revenue: " + revenue.get() + " %"),
                 bullet(BLUE, "Sales: " + sales.get() + " %"),
                 bullet(GREEN, "Costs: " + costs.get() + " %"));
@@ -595,7 +679,7 @@ public final class WidgetsDemo {
                 .children(segmentArc("g2-a1", 10, BLUE, 10, 0, a1),
                           segmentArc("g2-a2", 5, RED, 20, a1 + 2, a1 + 2 + a2),
                           segmentArc("g2-a3", 0, GREEN, 30, a1 + a2 + 4, 358));
-        El gauge2 = gaugeCard("Sessions", fontLarge, g2scale,
+        El gauge2 = gaugeCard(vw, "Sessions", fontLarge, g2scale,
                 bullet(RED, "Desktop: " + desktop.get()),
                 bullet(BLUE, "Tablet: " + tablet.get()),
                 bullet(GREEN, "Mobile: " + mobile.get()));
@@ -629,7 +713,7 @@ public final class WidgetsDemo {
                         El.label().key("g3-unit").text("Mbps")
                                 .prop(PropId.ALIGN, LvAlign.TOP_MID)
                                 .x(34).y(gside * 55 / 100 + fontLarge - fontNormalOf(fontLarge)));
-        El gauge3 = gaugeCard("Network Speed", fontLarge, g3scale,
+        El gauge3 = gaugeCard(vw, "Network Speed", fontLarge, g3scale,
                 bullet(RED, "Low speed"), bullet(BLUE, "Normal Speed"),
                 bullet(GREEN, "High Speed"));
 
@@ -642,11 +726,14 @@ public final class WidgetsDemo {
         gauge1 = gauge1.prop(PropId.FLEX_ITEM, Layout.flexItem(1, true));
         gauge2 = gauge2.prop(PropId.FLEX_ITEM, Layout.flexItem(1, !large));
         gauge3 = gauge3.prop(PropId.FLEX_ITEM, Layout.flexItem(1, !large));
-        return El.box().width(Layout.pct(100)).height(Layout.contentSize())
-                .borderWidth(0).padAll(0).scrollable(false).scrollbarMode(0)
+        // source page gets theme pad_normal: pad_row/col = PAD_DEF (20 at
+        // dpi 130 LARGE) — the page itself carries the inter-card gaps
+        return wrap()
                 .prop(PropId.FLEX, Layout.flexContainer(LvFlexFlow.FLOW_ROW,
                         LvFlexAlign.ALIGN_START, LvFlexAlign.ALIGN_START,
-                        LvFlexAlign.ALIGN_START, 14, 14))
+                        LvFlexAlign.ALIGN_START,
+                        dpx(vw <= 320 ? 16 : vw < 720 ? 20 : 24),
+                        dpx(vw <= 320 ? 16 : vw < 720 ? 20 : 24)))
                 .children(keyAll("an-", chart1, chart2, gauge1, gauge2, gauge3));
     }
 
@@ -704,7 +791,7 @@ public final class WidgetsDemo {
     }
 
     private static El chartCard(String key, String title, int fontLarge,
-                                El chart, String[] horLabels) {
+                                El chart, String[] horLabels, int vw) {
         El verScale = El.of(WidgetType.SCALE.wire).key(key + "-vscale")
                 .prop(PropId.SCALE_MODE, LvScaleMode.MODE_VERTICAL_LEFT)
                 .prop(PropId.TICK_COUNT, 11).prop(PropId.MAJOR_EVERY, 2)
@@ -741,7 +828,7 @@ public final class WidgetsDemo {
                 .children(chart.prop(PropId.GRID_CELL, Layout.gridCell(0, 1, 0, 1,
                                 LvGridAlign.ALIGN_START, LvGridAlign.ALIGN_STRETCH)),
                           horScale);
-        return card().key(key).width(Layout.pct(100)).height(Layout.contentSize())
+        return card(vw).key(key).width(Layout.pct(100)).height(Layout.contentSize())
                 .prop(PropId.FLEX, Layout.flexClear())
                 .prop(PropId.STYLE_EXT, StyleDescriptor.ext()
                         .num(StyleDescriptor.selector(0, 0),
@@ -773,7 +860,7 @@ public final class WidgetsDemo {
         El sumDate = title("8-15 July, 2021", fontLarge).key("sum-date")
                 .prop(PropId.STYLE_EXT, StyleDescriptor.ext()
                         .num(StyleDescriptor.selector(0, 0),
-                             StyleDescriptor.STYLE_TEXT_OPA, 128).build());
+                             StyleDescriptor.STYLE_TEXT_OPA, LV_OPA_50).build());
         El sumAmount = title("$27,123.25", fontLarge).key("sum-amt");
         El sumHint = El.label().key("sum-hint")
                 .text("\uF077 17% growth this week").textColor(GREEN);
@@ -784,13 +871,13 @@ public final class WidgetsDemo {
                 .prop(PropId.DIV_LINES, Display.divLines(6, 0))
                 .prop(PropId.STYLE_EXT, StyleDescriptor.ext()
                         .num(StyleDescriptor.selector(0, 0),
-                             StyleDescriptor.STYLE_PAD_COLUMN, 30).build())
+                             StyleDescriptor.STYLE_PAD_COLUMN, dpx(30)).build())
                 .prop(PropId.SERIES, Display.seriesMulti(
                         new int[]{0, 0, 0},
                         new int[]{GREEN, BLUE, RED}, stack));
         El summary;
         if (large) {
-            summary = card().key("shop-summary").width(Layout.pct(100))
+            summary = card(vw).key("shop-summary").width(Layout.pct(100))
                     .height(Layout.contentSize())
                     .prop(PropId.STYLE_EXT, StyleDescriptor.ext()
                             .num(StyleDescriptor.selector(0, 0),
@@ -813,7 +900,7 @@ public final class WidgetsDemo {
                                     .prop(PropId.GRID_CELL, Layout.gridCell(1, 1, 0, 5,
                                             LvGridAlign.ALIGN_STRETCH, LvGridAlign.ALIGN_STRETCH)));
         } else {
-            summary = card().key("shop-summary").width(Layout.pct(100))
+            summary = card(vw).key("shop-summary").width(Layout.pct(100))
                     .height(Layout.contentSize())
                     .children(sumTitle, sumDate, sumAmount, sumHint, shopChart);
         }
@@ -843,14 +930,14 @@ public final class WidgetsDemo {
                                     .prop(PropId.GRID_CELL, Layout.gridCell(3, 1, 0, 1,
                                             LvGridAlign.ALIGN_END, LvGridAlign.ALIGN_END))));
         }
-        El products = card().key("shop-products").width(Layout.pct(100))
+        El products = card(vw).key("shop-products").width(Layout.pct(100))
                 .height(300)
                 .prop(PropId.STYLE_EXT, StyleDescriptor.ext()
                         .num(StyleDescriptor.selector(0, 0),
                              StyleDescriptor.STYLE_MAX_HEIGHT, 300).build())
                 .children(keyAll("prod-list-", items.toArray(new El[0])));
 
-        El notifications = card().key("shop-notif").width(Layout.pct(100))
+        El notifications = card(vw).key("shop-notif").width(Layout.pct(100))
                 .height(300)
                 .prop(PropId.STYLE_EXT, StyleDescriptor.ext()
                         .num(StyleDescriptor.selector(0, 0),
@@ -867,16 +954,24 @@ public final class WidgetsDemo {
 
         products = products.prop(PropId.FLEX_ITEM, Layout.flexItem(1, true));
         notifications = notifications.prop(PropId.FLEX_ITEM, Layout.flexItem(1, vw <= 320));
-        return El.box().width(Layout.pct(100)).height(Layout.contentSize())
-                .borderWidth(0).padAll(0).scrollable(false).scrollbarMode(0)
+        return wrap()
                 .prop(PropId.FLEX, Layout.flexContainer(LvFlexFlow.FLOW_ROW_WRAP,
                         LvFlexAlign.ALIGN_START, LvFlexAlign.ALIGN_START,
                         LvFlexAlign.ALIGN_START, 14, 14))
                 .children(keyAll("sh-", summary, products, notifications));
     }
 
-    private static El colorChanger(State<Integer> primaryIdx, State<Boolean> expanded) {
+    private static List<El> colorChanger(State<Integer> primaryIdx, State<Boolean> expanded, int vw) {
         boolean open = expanded.get();
+        int primary = PALETTES[primaryIdx.get()];
+        boolean small = vw <= 320;
+        // source (lv_demo_widgets.c color_changer_create): the pill is
+        // DPX(60) collapsed / DPX(52) small, aligned -DPX(10); the round
+        // toggle BUTTON is a separate floating object, DPX(50)/DPX(42),
+        // aligned -DPX(15), pad 10, NO shadow, tint symbol as bg image
+        // (inherits theme primary text color on white bg).
+        int pill = dpx(small ? 52 : 60);
+        int btn = dpx(small ? 42 : 50);
         List<El> dots = new ArrayList<>();
         for (int i = 0; i < PALETTES.length; i++) {
             final int idx = i;
@@ -886,32 +981,66 @@ public final class WidgetsDemo {
                     .prop(PropId.CLICKABLE, open ? 1 : 0)
                     .onClicked(() -> { primaryIdx.set(idx); expanded.set(false); }));
         }
-        return El.box().key("color-changer")
-                .width(open ? 260 : 50).height(50)
-                .prop(PropId.ALIGN, LvAlign.BOTTOM_RIGHT).x(-10).y(-10)
-                .bgColor(0xFFFFFFFF).radius(25).borderWidth(0).padAll(8)
+        El pillEl = El.box().key("color-changer")
+                .width(open ? 260 : pill).height(pill)
+                .prop(PropId.FLOATING, 1)
+                .prop(PropId.ALIGN, LvAlign.BOTTOM_RIGHT).x(-dpx(10)).y(-dpx(10))
+                .bgColor(0xFFFFFFFF).radius(pill / 2).borderWidth(0)
+                .padAll(0)
+                .prop(PropId.STYLE_EXT, io.lvjb.runtime.StyleDescriptor.ext()
+                        .num(io.lvjb.runtime.StyleDescriptor.selector(0, 0),
+                             io.lvjb.runtime.StyleDescriptor.STYLE_PAD_RIGHT,
+                             small ? dpx(47) : dpx(55)).build())
                 .scrollable(false).scrollbarMode(0)
-                .prop(PropId.SHADOW, io.lvjb.runtime.StyleDescriptor.shadow(
-                        12, 0, 3, 0, Color.of(0xFF000000), 60))
                 .prop(PropId.FLEX, Layout.flexContainer(LvFlexFlow.FLOW_ROW,
                         LvFlexAlign.ALIGN_SPACE_EVENLY, LvFlexAlign.ALIGN_CENTER,
-                        LvFlexAlign.ALIGN_CENTER, 0, 6))
+                        LvFlexAlign.ALIGN_CENTER, 0, 0))
                 .transition(io.lvjb.runtime.Transition.of(PropId.WIDTH, 200,
                         io.lvjb.runtime.Transition.Curve.EASE_OUT))
-                .children(keyAll("cc-", dots.toArray(new El[0]),
-                        El.label().key("cc-toggle").text("\uF043")
-                                .textColor(PALETTES[primaryIdx.get()])
-                                .width(24).height(24)
-                                .prop(PropId.TEXT_STYLE,
-                                      io.lvjb.runtime.StyleDescriptor.text(20, 1, 0, 0))))
-                .onClicked(() -> expanded.set(!expanded.get()));
+                .children(keyAll("cc-", dots.toArray(new El[0])));
+        // source (lv_demo_widgets.c:168-185): btn is a plain themed button
+        // — theme default paints primary bg + white text; bg WHITE applies
+        // only in LV_STATE_CHECKED (never set here). pad 10, NO shadow,
+        // tint symbol as bg image (white via theme text color).
+        El toggle = El.button().key("cc-toggle")
+                .width(btn).height(btn).radius(btn / 2)
+                .bgColor(primary).padAll(10).borderWidth(0)
+                .prop(PropId.SHADOW, io.lvjb.runtime.StyleDescriptor.shadow(
+                        0, 0, 0, 0, Color.of(0xFF000000), 0))
+                .prop(PropId.FLOATING, 1)
+                .prop(PropId.ALIGN, LvAlign.BOTTOM_RIGHT).x(-dpx(15)).y(-dpx(15))
+                .onClicked(() -> expanded.set(!expanded.get()))
+                .children(El.label().key("cc-tint").text("\uF043")
+                        .textColor(0xFFFFFFFF)
+                        .prop(PropId.ALIGN, LvAlign.CENTER)
+                        // Source draws the tint via bg_image_src, which
+                        // renders at bg_image_symbol_font == the theme's
+                        // font_normal (16 at LARGE), NOT font_large.
+                        .prop(PropId.TEXT_STYLE,
+                              io.lvjb.runtime.StyleDescriptor.text(
+                                      vw <= 320 ? 12 : vw < 720 ? 14 : 16,
+                                      1, 0, 0)));
+        // floating siblings directly under root — source parents both to
+        // the tabview (full-screen); any smaller wrapper would mis-anchor
+        // BOTTOM_RIGHT
+        return List.of(pillEl, toggle);
     }
 
     private static El card() {
-        return El.box().padAll(12).radius(8)
+        return card(Integer.MAX_VALUE);
+    }
+
+    /** Size-aware card — theme picks the DPX arguments by disp_size
+     *  (lv_theme_default.c PAD_DEF / PAD_SMALL / RADIUS_DEFAULT). */
+    private static El card(int vw) {
+        boolean small = vw <= 320, medium = vw < 720;
+        int padDef = dpx(small ? 16 : medium ? 20 : 24);
+        int padSmall = dpx(small ? 10 : medium ? 12 : 14);
+        int radius = dpx(small || medium ? 8 : 12);
+        return El.box().padAll(padDef).radius(radius)
                 .prop(PropId.FLEX, Layout.flexContainer(LvFlexFlow.FLOW_COLUMN,
                         LvFlexAlign.ALIGN_START, LvFlexAlign.ALIGN_START,
-                        LvFlexAlign.ALIGN_START, 8, 0));
+                        LvFlexAlign.ALIGN_START, padSmall, padSmall));
     }
 
     private static El[] keyAll(String prefix, El[] kids, El... tail) {
@@ -928,15 +1057,37 @@ public final class WidgetsDemo {
         return ks;
     }
 
-    private static El column(El... kids) {
+    /** Transparent layout wrapper.
+     *
+     *  A plain El.box() is an lv_obj_t, so the default theme attaches
+     *  styles.card to it (lv_theme_default.c:808): OPAQUE white bg + border +
+     *  radius + PAD_DEF. borderWidth(0)/padAll(0) only override two of those
+     *  — the white background still paints over the page's grey. The C demo
+     *  never has this problem because it puts layouts directly on the tab
+     *  page, or calls lv_obj_remove_style(wrapper, NULL, LV_PART_MAIN)
+     *  (analytics.c:559). STYLE_CLEAR(SELECTOR_ALL) is our equivalent.
+     *
+     *  ORDER MATTERS: STYLE_CLEAR must be declared BEFORE any local prop,
+     *  otherwise it wipes the props declared ahead of it. */
+    /** lv_color.h:47 — LV_OPA_50 is 127, NOT 128. Using 128 shifts every
+     *  blended muted-text pixel by one level (145 -> 144). */
+    private static final int LV_OPA_50 = 127;
+
+    private static El wrap() {
+        return El.box().prop(PropId.STYLE_CLEAR, PropId.SELECTOR_ALL)
+                .width(Layout.pct(100)).height(Layout.contentSize())
+                .borderWidth(0).padAll(0).scrollable(false).scrollbarMode(0);
+    }
+
+    private static El column(int vw, El... kids) {
         El[] ks = new El[kids.length];
         for (int i = 0; i < kids.length; i++)
             ks[i] = kids[i].key == null ? kids[i].key("col-" + i) : kids[i];
-        return El.box().width(Layout.pct(100)).height(Layout.contentSize())
-                .borderWidth(0).padAll(0).scrollable(false).scrollbarMode(0)
+        int gap = dpx(vw <= 320 ? 16 : vw < 720 ? 20 : 24);
+        return wrap()
                 .prop(PropId.FLEX, Layout.flexContainer(LvFlexFlow.FLOW_COLUMN,
                         LvFlexAlign.ALIGN_START, LvFlexAlign.ALIGN_START,
-                        LvFlexAlign.ALIGN_START, 10, 0))
+                        LvFlexAlign.ALIGN_START, gap, gap))
                 .children(ks);
     }
 
@@ -953,24 +1104,23 @@ public final class WidgetsDemo {
         return El.label().text(text)
                 .prop(PropId.STYLE_EXT, StyleDescriptor.ext()
                         .num(StyleDescriptor.selector(0, 0),
-                             StyleDescriptor.STYLE_TEXT_OPA, 128).build());
+                             StyleDescriptor.STYLE_TEXT_OPA, LV_OPA_50).build());
     }
 
     private static El row(El... kids) {
-        return El.box().width(Layout.pct(100)).height(Layout.contentSize())
-                .borderWidth(0).padAll(0).scrollable(false).scrollbarMode(0)
+        return wrap()
                 .prop(PropId.FLEX, Layout.flexContainer(LvFlexFlow.FLOW_ROW,
                         LvFlexAlign.ALIGN_START, LvFlexAlign.ALIGN_CENTER,
                         LvFlexAlign.ALIGN_START, 0, 8))
                 .children(keyAll("row-", kids));
     }
 
-    private static El gaugeCard(String title, int fontLarge, El scale, El... legend) {
+    private static El gaugeCard(int vw, String title, int fontLarge, El scale, El... legend) {
         List<El> kids = new ArrayList<>();
         kids.add(title(title, fontLarge));
         kids.add(scale);
         for (El l : legend) kids.add(l);
-        return card().width(Layout.pct(100)).height(Layout.contentSize())
+        return card(vw).width(Layout.pct(100)).height(Layout.contentSize())
                 .children(keyAll("gc-", kids.toArray(new El[0])));
     }
 
