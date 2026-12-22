@@ -67,12 +67,39 @@ Three new tests: style revert, delete-then-redeclare, theme revert.
   was 128 but PAD_ALL/MARGIN_ALL fan out 1→4 (worst case 512 tracked
   props); overflow escaped stale-removal tracking. Now MAX_TRACKED =
   MAX_PROPS*4 everywhere (array, add guard, stale array).
-- **State.pendingNotify (U1④)** — still NOT reproduced, still untouched;
-  stays on the ledger. Do not "fix" without a failing case.
+- **State.pendingNotify (U1④)** — reproduced and FIXED in review round 3
+  (see below); the "unreproduced" note here is historical.
+
+## Review round 3 addendum — SHIPPED
+
+### B5. STYLES duplicate (style_id, selector) — CONFIRMED, FIXED
+LVGL dedups on add, but the binding table kept duplicates: [A,B,A] then
+shrink to [A,B] keeps prefix [A,B] and the suffix-removal loop strips A
+from the LIVE prefix. Fix: reject duplicates at parse time (C, O(n²),
+n≤63) AND in StyleBinding.Builder.add (Java, loud IllegalArgumentException).
+Same slot at a DIFFERENT selector stays legal (asserted both sides).
+
+### B6. State.pendingNotify stuck with two canvas scopes — REPRODUCED, FIXED
+The round-2 "not reproduced" verdict was wrong — the reviewer's repro
+shape works with one adjustment: the assertion must count DRAWS, not
+assert a null batch (an unrelated frame may legitimately produce ops;
+the bug is the redraw, not the batch). Verified red on the old code
+(draws 3 instead of 2), green after. Root cause exactly as reported:
+flushPendingTo cleared the single boolean only when NO other scope
+dependent remained; two canvases sharing a draw-phase cell each saw
+"someone else pending" forever. Fix: `Set<Dependent> pendingScopes`
+(LinkedHashSet) — notify adds, flushPendingTo removes exactly its own
+target, flushPending drains, removeDependent also clears the pending
+mark (an unsubscribed scope must not stay dirty).
 
 ## Gates at landing
-ctest 2/2 (incl. new test_styles_ordered_cascade: reorder, prefix
+Round 2: ctest 2/2 (incl. new test_styles_ordered_cascade: reorder, prefix
 insert, tail append, shrink, 63→1 replacement, n=64 reject, trailing
 byte reject — all assert NO mutation on rejection), Java 229/229
 (+3 revert tests, +1 slot-handle rework, mount-command assertions),
 examples ALL OK, base-only OK, SDL build clean.
+Round 3: ctest 2/2 (+duplicate reject + different-selector legal),
+Java 231/231 (+duplicateSlotSelectorRejected,
++twoCanvasesSharingStateMustNotRedrawForever — verified RED on the old
+State.java via git stash before landing the fix), examples ALL OK,
+base-only OK, SDL build clean.

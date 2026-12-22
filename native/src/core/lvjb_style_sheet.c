@@ -343,6 +343,21 @@ bool lvjb_style_sheet_bind(lv_obj_t *obj, uint32_t node_id,
         want[i].selector = sel;
     }
     if (c.bad) { free(want); return false; }
+    /* Review round 3: reject duplicate (style_id, selector) pairs. LVGL
+     * dedups on add, but OUR table would hold the duplicate — a later
+     * shrink ([A,B,A] -> [A,B]) keeps prefix [A,B] and the suffix-removal
+     * loop would remove A from the LIVE prefix. n <= 63: O(n^2) is cheap. */
+    for (uint8_t i = 0; i < n; i++) {
+        for (uint8_t j = 0; j < i; j++) {
+            if (want[i].style_id == want[j].style_id &&
+                want[i].selector == want[j].selector) {
+                fprintf(stderr, "lvjb: STYLES duplicate (id=%u sel=%u)\n",
+                        want[i].style_id, want[i].selector);
+                free(want);
+                return false;
+            }
+        }
+    }
 
     bind_slot *bs = bind_find(node_id, true);
     if (!bs) {

@@ -46,7 +46,13 @@ public final class State<T> implements Dependent {
 
     private T value;
     private final List<Dependent> dependents = new ArrayList<>();
-    private boolean pendingNotify;         // scope dirt awaiting frame boundary
+    /** Review round 3: scope dirt awaiting the frame boundary, PER SCOPE.
+     *  The old single boolean was cleared by flushPendingTo only when no
+     *  OTHER scope dependent remained — two canvases sharing a draw-phase
+     *  cell each saw "someone else still pending", the flag never cleared,
+     *  and every subsequent frame redrew both canvases forever. A set
+     *  makes each flush remove exactly its own target. */
+    private final java.util.Set<Dependent> pendingScopes = new java.util.LinkedHashSet<>();
 
     // derived machinery (null for plain cells)
     private final Supplier<T> compute;
@@ -95,32 +101,23 @@ public final class State<T> implements Dependent {
     private void notifyDependents() {
         for (Dependent d : new ArrayList<>(dependents)) {
             if (d instanceof State<?>) d.invalidate();
-            else pendingNotify = true;
+            else pendingScopes.add(d);
         }
     }
 
     /** Host frame boundary: deliver deferred scope notifications. */
     void flushPending() {
-        if (pendingNotify) {
-            pendingNotify = false;
-            for (Dependent d : new ArrayList<>(dependents)) {
-                if (!(d instanceof State<?>)) d.invalidate();
-            }
-        }
+        if (pendingScopes.isEmpty()) return;
+        List<Dependent> todo = new ArrayList<>(pendingScopes);
+        pendingScopes.clear();
+        for (Dependent d : todo) d.invalidate();
     }
 
     /** U1c: flush deferred dirt into ONE specific scope dependent (the
-     *  canvas draw invalidator). The Host flushes per-canvas subscriptions
-     *  at the frame boundary — a draw-phase State change must wake its
-     *  canvas even when no render scope reads the cell. */
+     *  canvas draw invalidator). Removes exactly this target's pending
+     *  mark — other scopes keep theirs until their own flush. */
     void flushPendingTo(Dependent target) {
-        if (pendingNotify && dependents.contains(target)) {
-            boolean others = false;
-            for (Dependent d : dependents)
-                if (d != target && !(d instanceof State<?>)) { others = true; break; }
-            if (!others) pendingNotify = false;
-            target.invalidate();
-        }
+        if (pendingScopes.remove(target)) target.invalidate();
     }
 
     private void recompute() {
@@ -155,6 +152,7 @@ public final class State<T> implements Dependent {
 
     void removeDependent(Dependent d) {
         dependents.remove(d);
+        pendingScopes.remove(d);   // an unsubscribed scope must not stay dirty
     }
 
     @Override public void invalidate() {   // derived cells: push dirt onward
@@ -162,7 +160,7 @@ public final class State<T> implements Dependent {
             dirty = true;
             for (Dependent d : new ArrayList<>(dependents)) {
                 if (d instanceof State<?>) d.invalidate();
-                else pendingNotify = true;
+                else pendingScopes.add(d);
             }
         }
     }

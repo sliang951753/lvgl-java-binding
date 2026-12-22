@@ -77,6 +77,14 @@ Naive "theme commands / focus RPC" designs REJECTED below.
   styles mask shared ones in tests). DEFERRED: ThemeScope/Token
   context (D2, own batch), State.pendingNotify (still unreproduced).
   Gates: ctest 2/2, Java 229/229, examples ALL OK, base-only OK.
+- **Review round 3 — SHIPPED** (review-round2.md addendum): STYLES
+  duplicate (id,selector) rejected on both sides (C parse + Java
+  Builder); State.pendingNotify FINALLY reproduced (two canvases
+  sharing a draw-phase cell redraw forever) and fixed — per-consumer
+  `Set<Dependent> pendingScopes` replaces the single boolean;
+  removeDependent also clears the pending mark. Repro verified RED
+  pre-fix. Lesson 91. Gates: ctest 2/2, Java 231/231, examples ALL OK,
+  base-only OK. U1④ ledger item CLOSED.
 
 ## 1. Current-state audit (what exists, what it implies)
 

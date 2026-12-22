@@ -247,4 +247,18 @@ class SharedStyleTest {
         assertFalse(s.hasPendingChanges(), "reverted theme must be withdrawn");
         assertNull(s.collectDiff());
     }
+
+    @Test
+    void duplicateSlotSelectorRejected() {
+        // Review round 3: [A,B,A] dedups inside LVGL but the C table keeps
+        // 3 entries; shrinking to [A,B] would remove A from the live prefix.
+        StyleSlot a = StyleSlot.of("dup-a");
+        StyleSlot b = StyleSlot.of("dup-b");
+        assertThrows(IllegalArgumentException.class, () ->
+                StyleBinding.builder().add(a).add(b).add(a).build());
+        // same slot at a DIFFERENT selector is fine
+        byte[] ok = StyleBinding.builder().add(a)
+                .add(a, StyleDescriptor.selector(StyleDescriptor.PART_MAIN, 1)).build();
+        assertEquals(4 + 2 * 8, ok.length);
+    }
 }

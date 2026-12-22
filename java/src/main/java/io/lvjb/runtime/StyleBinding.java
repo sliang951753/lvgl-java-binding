@@ -40,9 +40,17 @@ public final class StyleBinding {
             return add(slot, StyleDescriptor.selector(StyleDescriptor.PART_MAIN, 0));
         }
 
-        /** Attach at an explicit part/state selector. */
+        /** Attach at an explicit part/state selector. Duplicate
+         *  (slot, selector) pairs are rejected: LVGL dedups on add but the
+         *  C binding table would keep the duplicate, and a later shrink
+         *  could remove a style still live in the kept prefix. */
         public Builder add(StyleSlot slot, int selector) {
             if (slot == null) throw new IllegalArgumentException("slot");
+            for (Entry e : list) {
+                if (e.slot == slot && e.selector == selector)
+                    throw new IllegalArgumentException(
+                            "duplicate binding: " + slot + " @ selector " + selector);
+            }
             list.add(new Entry(slot, selector));
             return this;
         }

@@ -949,6 +949,31 @@ static void test_styles_ordered_cascade(void)
     CHECK(lvjb_apply_batch(u, nlen + 1) != 0);
     CHECK(lv_obj_get_style_radius(o, LV_PART_MAIN) == 5);
 
+    /* DUPLICATE (style_id, selector) rejected up front (review round 3):
+     * [701,702,701] would dedup inside LVGL but our table keeps 3 entries;
+     * shrinking to [701,702] would then remove 701 from the LIVE prefix. */
+    uint32_t dup[3] = {701, 702, 701};
+    CHECK(lvjb_apply_batch(u, styles_update(u, 240, dup, 3)) != 0);
+    CHECK(lv_obj_get_style_radius(o, LV_PART_MAIN) == 5);  /* unchanged */
+    /* same id at a DIFFERENT selector is legal (not a duplicate):
+     * [701@MAIN, 701@PRESSED] binds, MAIN radius still resolves. */
+    {
+        uint32_t blen = 4 + 2*8;
+        memset(u, 0, 30 + blen);
+        u[0]='L'; u[1]='J'; u[2]='B'; u[3]='1'; u[4]=1; u[6]=1;
+        u[16]=LVJB_OP_UPDATE; u[17]=240;
+        u[21]=1;
+        u[23]=(uint8_t)LVJB_PROP_STYLES; u[24]=(uint8_t)(LVJB_PROP_STYLES>>8);
+        u[25]=LVJB_VT_BLOB;
+        memcpy(u+26, &blen, 4);
+        u[30]=1; u[31]=2;
+        uint32_t sid = 701, sel0 = 0, sel1 = 1;   /* LV_STATE_PRESSED */
+        memcpy(u+34, &sid, 4); memcpy(u+38, &sel0, 4);
+        memcpy(u+42, &sid, 4); memcpy(u+46, &sel1, 4);
+        CHECK(lvjb_apply_batch(u, 30 + blen) == 0);
+        CHECK(lv_obj_get_style_radius(o, LV_PART_MAIN) == 5);
+    }
+
     lvjb_core_deinit();
     port->deinit();
 }

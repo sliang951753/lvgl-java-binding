@@ -289,4 +289,32 @@ class ReviewFixesTest {
         // command never became persistent state
         assertNull(host.node("c").get(PropId.CAL_PICK));
     }
+
+    @Test
+    void twoCanvasesSharingStateMustNotRedrawForever() {
+        // Review round 3: pendingNotify was a single boolean cleared only
+        // when NO other scope dependent remained — two canvases sharing a
+        // draw-phase State each saw "someone else still pending" and the
+        // flag never cleared: every frame redrew both canvases forever.
+        // The canvases live INSIDE a draw scope (the real U1c shape: a
+        // parent canvas's draw lambda reads tick and draws child geometry;
+        // here the two child canvases' draw lambdas read the same cell).
+        State<Integer> tick = State.of(0);
+        int[] draws = {0, 0};
+        StateStore store = new StateStore();
+        Host host = new Host(store, new EventDispatcher(), () -> El.box().children(
+                El.canvas().dynamicLayer((g, sz) -> { tick.get(); draws[0]++; })
+                        .element().key("c1").width(40).height(40),
+                El.canvas().dynamicLayer((g, sz) -> { tick.get(); draws[1]++; })
+                        .element().key("c2").width(40).height(40)));
+        host.frame();                     // mount: draws = [1, 1]
+        tick.set(1);
+        host.frame();                     // legit redraw: draws = [2, 2]
+        assertEquals(2, draws[0]);
+        assertEquals(2, draws[1]);
+        // state unchanged: the next frame must not redraw either canvas
+        host.frame();
+        assertEquals(2, draws[0], "unchanged state must not keep redrawing c1");
+        assertEquals(2, draws[1], "unchanged state must not keep redrawing c2");
+    }
 }

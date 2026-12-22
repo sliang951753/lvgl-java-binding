@@ -919,6 +919,19 @@ wire IDs; per-type C vtable; facades stay state-only).
     value masks every assertion. And a rejected PROP_STYLES must FAIL
     the batch, not log-and-skip: silence makes Java believe a binding C
     never applied (forward-compat skip is for UNKNOWN props only).
+91. **A single "pending" boolean cannot serve multiple consumers**:
+    State.flushPendingTo cleared the flag only when no OTHER scope
+    dependent remained — two canvases sharing a draw-phase cell each
+    saw "someone else still pending" and redrew every frame forever.
+    Per-consumer marks (Set<Dependent>) make each flush remove exactly
+    its own target. Repro lesson: assert the DRAW COUNT, not a null
+    batch — unrelated ops in the same frame are legitimate; the bug is
+    the redraw. And verify the repro is RED on the pre-fix code (git
+    stash the fix, run, pop) before claiming a regression test.
+    Related: STYLES bindings must reject duplicate (id, selector)
+    pairs on BOTH sides — LVGL dedups on add but our diff table would
+    keep the duplicate, and a later prefix-keep shrink would remove a
+    style still live in the kept prefix.
 
 
 
