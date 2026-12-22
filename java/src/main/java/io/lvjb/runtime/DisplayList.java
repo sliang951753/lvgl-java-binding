@@ -371,7 +371,8 @@ public final class DisplayList {
 
         /** lv_draw_triangle: 3 points + solid color or VER/HOR 2-stop gradient.
          * NOTE: LVGL 9.6 SW triangle renderer supports VER/HOR gradients only;
-         * LINEAR/RADIAL fall back to solid (use fillRect for complex grads). */
+         * LINEAR/RADIAL fall back to solid (use fillRect for complex grads).
+         * For PER-STOP opacity use the stops overload (dir 5/6). */
         public Builder triangle(float x1, float y1, float x2, float y2, float x3, float y3,
                                 Color color, int gradDir, Color grad) {
             if (gradDir < 0 || gradDir > 2) throw new IllegalArgumentException("gradDir 0..2");
@@ -380,6 +381,32 @@ public final class DisplayList {
             u32(color.argb);
             out.write(gradDir);
             u32(grad != null ? grad.argb : 0);
+            return this;
+        }
+
+        /** Triangle gradient dirs with a per-stop stops array (append-only
+         *  wire dirs 5/6). Unlike the legacy 2-stop form, each stop carries
+         *  its OWN opacity in the Color alpha byte — the SwiftUI
+         *  LinearGradient / Compose Brush.verticalGradient shape. */
+        public static final int TRI_GRAD_VER_STOPS = 5, TRI_GRAD_HOR_STOPS = 6;
+
+        /** lv_draw_triangle with 2..4 stops, per-stop opa. gradDir must be
+         *  TRI_GRAD_VER_STOPS or TRI_GRAD_HOR_STOPS. The base color's alpha
+         *  still multiplies the whole gradient (LVGL dsc.opa semantics).
+         *  Named distinctly (not an overload): a null/varargs last argument
+         *  would be ambiguous against the legacy Color form. */
+        public Builder triangleStops(float x1, float y1, float x2, float y2, float x3, float y3,
+                                     Color color, int gradDir, Stop[] stops) {
+            if (gradDir != TRI_GRAD_VER_STOPS && gradDir != TRI_GRAD_HOR_STOPS)
+                throw new IllegalArgumentException("gradDir must be 5 (VER_STOPS) or 6 (HOR_STOPS)");
+            if (stops == null || stops.length < 2 || stops.length > 4)
+                throw new IllegalArgumentException("2..4 stops");
+            cmd(CMD_TRIANGLE);
+            f32(x1); f32(y1); f32(x2); f32(y2); f32(x3); f32(y3);
+            u32(color.argb);
+            out.write(gradDir);
+            u32(0);                          // argb2 unused in the stops form
+            stops(stops);
             return this;
         }
 

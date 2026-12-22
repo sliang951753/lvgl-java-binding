@@ -161,6 +161,35 @@ public final class DrawScope {
         b.text(x, y, fontId, style.align, style.color, text);
     }
 
+    // --- native draw family (absolute coords, no scope matrix) ------------
+
+    /** Filled triangle with a vertical/horizontal gradient whose stops
+     *  carry PER-STOP opacity (SwiftUI LinearGradient shape). Native op:
+     *  object-local absolute coords, NOT transformed by withTransform.
+     *  gradDir: DisplayList.Builder.TRI_GRAD_VER_STOPS / HOR_STOPS. */
+    public void fillTriangle(float x1, float y1, float x2, float y2, float x3, float y3,
+                             int gradDir, DisplayList.Stop... stops) {
+        b.triangleStops(x1, y1, x2, y2, x3, y3, io.lvjb.runtime.Color.of(0xFF000000),
+                gradDir, stops);
+    }
+
+    /** Solid triangle (native op, absolute coords). */
+    public void fillTriangle(float x1, float y1, float x2, float y2, float x3, float y3,
+                             io.lvjb.runtime.Color color) {
+        b.triangle(x1, y1, x2, y2, x3, y3, color, 0, null);
+    }
+
+    /** Gradient rect fill (native lv_draw_fill): per-stop opa honored for
+     *  LINEAR/RADIAL (dir 3/4); VER/HOR use the simple 2-stop form. */
+    public void fillRectNative(float x, float y, float w, float h, int radius,
+                               io.lvjb.runtime.Color bg, int gradDir,
+                               io.lvjb.runtime.Color grad,
+                               float gx1, float gy1, float gx2, float gy2,
+                               int gradRadius, DisplayList.Stop... stops) {
+        b.fillRect(x, y, w, h, radius, bg, gradDir, grad,
+                gx1, gy1, gx2, gy2, gradRadius, stops);
+    }
+
     // --- raw escape hatches --------------------------------------------------
 
     public void save() { b.save(); }

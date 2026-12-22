@@ -411,14 +411,25 @@ static compiled_dl *compile(const uint8_t *bytes, uint32_t len)
                 cmd->b0 = c_u8(&c);
                 break;
             case LVJB_DL_TRIANGLE:
-                /* x1 y1 x2 y2 x3 y3 f32 | argb u32 | dir u8 (0..2) | argb2 u32.
-                 * LVGL 9.6 SW triangle supports VER/HOR 2-stop grads only;
-                 * complex dirs are rejected here (use FILL_RECT for those). */
+                /* x1 y1 x2 y2 x3 y3 f32 | argb u32 | dir u8 | argb2 u32.
+                 * dir: 0 none, 1 VER, 2 HOR (simple 2-stop from argb/argb2,
+                 * both LV_OPA_COVER — legacy v1 shape, unchanged),
+                 * 5 VER_STOPS, 6 HOR_STOPS (append-only): followed by
+                 * stops(u8 n | n x (argb u32, frac u8)) with PER-STOP opa
+                 * in the argb alpha byte — the SwiftUI LinearGradient /
+                 * Compose Brush.verticalGradient shape. The 9.6 SW
+                 * triangle renderer honors VER/HOR grad maps incl. opa;
+                 * LINEAR/RADIAL stay rejected (use FILL_RECT). */
                 for (int k = 0; k < 6; k++) cmd->f[k] = c_f32(&c);
                 cmd->argb = c_u32(&c);
                 cmd->b0 = c_u8(&c);
                 cmd->argb2 = c_u32(&c);
-                if (cmd->b0 > 2) c.bad = true;
+                if (cmd->b0 == 5 || cmd->b0 == 6) {
+                    cmd->stops = c_stops(&c, &cmd->stop_count);
+                    if (!cmd->stops || cmd->stop_count < 2) c.bad = true;
+                } else if (cmd->b0 > 2) {
+                    c.bad = true;
+                }
                 break;
             case LVJB_DL_BLUR:
                 /* x y w h f32 | blur_radius i32 | corner_radius i32 | quality u8 */
@@ -1301,14 +1312,25 @@ static void native_draw(const dl_cmd *cmd, lv_layer_t *layer, lv_obj_t *obj,
                                       (cmd->argb >> 8) & 0xFF, cmd->argb & 0xFF);
             dsc.opa = (cmd->argb >> 24) & 0xFF;
             if (cmd->b0) {
-                /* VER/HOR 2-stop gradient (the only dirs the 9.6 SW triangle
-                 * renderer implements); bbox size for the grad map */
+                /* VER/HOR grad map over the triangle bbox (the only dirs
+                 * the 9.6 SW triangle renderer implements). dir 1/2:
+                 * simple 2-stop; dir 5/6: per-stop opa from the stops
+                 * array (grad_from_cmd complex path, dir remapped). */
                 int32_t minx = (int32_t)LV_MIN3(cmd->f[0], cmd->f[2], cmd->f[4]);
                 int32_t miny = (int32_t)LV_MIN3(cmd->f[1], cmd->f[3], cmd->f[5]);
                 int32_t maxx = (int32_t)LV_MAX3(cmd->f[0], cmd->f[2], cmd->f[4]);
                 int32_t maxy = (int32_t)LV_MAX3(cmd->f[1], cmd->f[3], cmd->f[5]);
-                grad_from_cmd(&dsc.grad, cmd, 0, 0, 0, 0, 0,
-                              maxx - minx + 1, maxy - miny + 1);
+                if (cmd->b0 >= 5) {
+                    /* stops path: fill g directly (VER=1/HOR=2 semantics,
+                     * per-stop opa preserved — no linear/radial init). */
+                    dsc.grad.dir = cmd->b0 == 5 ? LV_GRAD_DIR_VER : LV_GRAD_DIR_HOR;
+                    dsc.grad.stops_count = cmd->stop_count;
+                    for (uint8_t k = 0; k < cmd->stop_count; k++)
+                        dsc.grad.stops[k] = cmd->stops[k];
+                } else {
+                    grad_from_cmd(&dsc.grad, cmd, 0, 0, 0, 0, 0,
+                                  maxx - minx + 1, maxy - miny + 1);
+                }
             }
             lv_draw_triangle(layer, &dsc);
             break;
