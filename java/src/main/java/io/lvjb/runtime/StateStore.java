@@ -16,6 +16,11 @@ import java.util.Map;
 public final class StateStore {
     private final Map<Integer, Node> nodes = new LinkedHashMap<>();
     private final Deque<Node> pendingDeletes = new ArrayDeque<>();
+    /** Perf review item 3: incremental dirty registry. Insertion order ==
+     *  first-dirty order; ids are monotonic and create() registers at once,
+     *  so for created nodes that equals id order (parent-first contract
+     *  preserved). collectDiff drains THIS set — O(dirty), not O(nodes). */
+    private final java.util.LinkedHashSet<Node> dirtyNodes = new java.util.LinkedHashSet<>();
     private int nextId = 1;
     private int seq;
     /** H1: optional listener cleanup hook (set by RuntimePump). */
@@ -43,10 +48,23 @@ public final class StateStore {
         }
         Node n = new Node(nextId++, type);
         n.created = true;
+        n.owner = this;
         n.parent = parent;
         if (parent != null) parent.children.add(n);
         nodes.put(n.id, n);
+        registerDirty(n);
         return n;
+    }
+
+    /** Node-side hook: register into the incremental dirty set. */
+    void registerDirty(Node n) {
+        n.inDirtySet = true;
+        dirtyNodes.add(n);
+    }
+
+    private void clearDirty(Node n) {
+        n.inDirtySet = false;
+        dirtyNodes.remove(n);
     }
 
     public Node get(int id) { return nodes.get(id); }
@@ -67,6 +85,7 @@ public final class StateStore {
             /* H1: never sent on the wire — elide entirely instead of
              * emitting a DELETE for an id C has never seen. */
             nodes.remove(n.id);
+            clearDirty(n);
             return;
         }
         pendingDeletes.add(n); // post-order => children enqueued before parent
@@ -127,7 +146,9 @@ public final class StateStore {
         if (pendingTheme != null) return true;
         if (!pendingStyles.isEmpty() || !pendingStyleDels.isEmpty()) return true;
         if (!pendingDeletes.isEmpty()) return true;
-        for (Node n : nodes.values()) {
+        // O(dirty): membership means a flag WAS set; it may have been
+        // withdrawn since (syncFromNative), so re-check flags per node.
+        for (Node n : dirtyNodes) {
             if (n.created || n.dirtyStructure || n.dirtyReorder || !n.dirtyProps.isEmpty()) return true;
         }
         return false;
@@ -165,8 +186,11 @@ public final class StateStore {
             pendingStyles.clear();
         }
 
-        // 1) creates in id order (creation order guarantees parent-first)
-        for (Node n : nodes.values()) {
+        // 1) creates in id order (creation order guarantees parent-first).
+        // Perf item 3: iterate the dirty registry. create() registers at
+        // once and ids are monotonic, so first-dirty order == id order for
+        // created nodes — the parent-first contract holds without a sort.
+        for (Node n : dirtyNodes) {
             if (n.created && !n.deleted) {
                 w.create(n.id, n.parentId(), n.type, n.eventMask);
                 if (!n.props.isEmpty()) w.update(n.id, n.props);
@@ -198,18 +222,23 @@ public final class StateStore {
         // exact. Descending order displaces finished high slots; skipping
         // "already in place" nodes leaves unmarked squatters below i.
         // lv_obj_move_to_index no-ops when the index already matches.
+        // Perf item 3: the registry iterates in FIRST-DIRTY order, not id
+        // order — sort structural nodes by id to keep the wire byte-exact
+        // with the old full-scan schedule (only O(structural) nodes).
+        List<Node> structural = new ArrayList<>();
         List<Node> reorders = new ArrayList<>();
-        for (Node n : nodes.values()) {
-            if (!n.created && !n.deleted && n.dirtyStructure) {
-                int idx = n.pendingIndex >= 0 ? n.pendingIndex : n.parent == null
-                        ? -1 : n.parent.children.indexOf(n);
-                w.reparent(n.id, n.parentId(), idx);
-                n.dirtyStructure = false;
-                n.dirtyReorder = false;      // reparent subsumes the move
-                n.pendingIndex = -1;
-            } else if (!n.created && !n.deleted && n.dirtyReorder) {
-                reorders.add(n);
-            }
+        for (Node n : dirtyNodes) {
+            if (!n.created && !n.deleted && n.dirtyStructure) structural.add(n);
+            else if (!n.created && !n.deleted && n.dirtyReorder) reorders.add(n);
+        }
+        structural.sort((x, y) -> Integer.compare(x.id, y.id));
+        for (Node n : structural) {
+            int idx = n.pendingIndex >= 0 ? n.pendingIndex : n.parent == null
+                    ? -1 : n.parent.children.indexOf(n);
+            w.reparent(n.id, n.parentId(), idx);
+            n.dirtyStructure = false;
+            n.dirtyReorder = false;      // reparent subsumes the move
+            n.pendingIndex = -1;
         }
         reorders.sort((x, y) -> Integer.compare(
                 x.pendingIndex >= 0 ? x.pendingIndex : Integer.MAX_VALUE,
@@ -221,18 +250,26 @@ public final class StateStore {
             n.dirtyReorder = false;
             n.pendingIndex = -1;
         }
-        // 3) property updates on existing nodes
-        for (Node n : nodes.values()) {
-            if (!n.created && !n.deleted && !n.dirtyProps.isEmpty()) {
-                w.update(n.id, n.dirtyProps);
-                n.dirtyProps.clear();
-            }
+        // 3) property updates on existing nodes. Same byte-exactness rule
+        // as pass 2: sort by id (old schedule scanned nodes in id order).
+        List<Node> updates = new ArrayList<>();
+        for (Node n : dirtyNodes) {
+            if (!n.created && !n.deleted && !n.dirtyProps.isEmpty()) updates.add(n);
         }
+        updates.sort((x, y) -> Integer.compare(x.id, y.id));
+        for (Node n : updates) {
+            w.update(n.id, n.dirtyProps);
+            n.dirtyProps.clear();
+        }
+        // drain the registry: all dirty flags consumed by the passes above
+        for (Node n : dirtyNodes) n.inDirtySet = false;
+        dirtyNodes.clear();
         // 4) deletes, children-first
         while (!pendingDeletes.isEmpty()) {
             Node n = pendingDeletes.poll();
             w.delete(n.id);
             nodes.remove(n.id);
+            clearDirty(n);
         }
         // 5) shared-style frees LAST: C unbinds the style from every node
         // before resetting it, so node deletes above must land first (a

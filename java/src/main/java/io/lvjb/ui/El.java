@@ -3,7 +3,7 @@ package io.lvjb.ui;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.LinkedHashMap;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -14,12 +14,17 @@ import java.util.Objects;
  * reconciles them into the runtime StateStore tree (docs/plan-declarative.md
  * §5, contracts §5.1).
  *
- * U1a scope: positional reconcile only. `key` is carried and validated
- * (duplicate/mixed keys within one sibling list throw) but key-based
- * matching lands in U1b.
+ * Builder methods are copy-on-SHARE (perf review item 1): while an El is
+ * exclusively owned by the current builder chain (fresh factory result,
+ * or a private intermediate nobody else has seen) the builder mutates it
+ * in place — zero Map copies. The moment an El becomes observable (handed
+ * to children(), applyIf, or a scope supplier) it is frozen; any builder
+ * call on a frozen El copies first. Public semantics are unchanged: an El
+ * handed to a parent is never mutated afterwards, render functions stay
+ * pure. A 10-prop chain used to allocate 10 maps + 10 Els; now it is 1.
  *
- * Builder methods return NEW instances (copy-on-write): an El handed to
- * a parent is never mutated afterwards, so render functions stay pure.
+ * Keyed reconcile (U1b) and scoped sub-rendering ({@link #scope}, perf
+ * review item 2) are both supported; see Host.
  */
 public final class El {
     /** Functional handler for value-less events (CLICKED, PRESSED, …). */
@@ -34,46 +39,70 @@ public final class El {
     public interface PointHandler { void onPoint(int x, int y); }
 
     public final int type;                 // WidgetType.wire
-    public final String key;               // null = positional
-    final Map<Integer, Object> props;      // PropId -> value (immutable copy)
-    final Map<Integer, Object> handlers;   // EventMask bit -> Handler|IntHandler
-    final List<El> children;
+    public String key;                     // null = positional (builder-set;
+                                           // treat as read-only outside El)
+    Map<Integer, Object> props;            // PropId -> value
+    Map<Integer, Object> handlers;         // EventMask bit -> Handler|IntHandler
+    List<El> children;
     /** U1c: canvas draw metadata (null for ordinary elements). */
-    final CanvasEl canvas;
-    /** Review follow-up: first-class ref callback — the Host hands the
-     *  runtime Node to the app on mount/update (null on unmount). Replaces
-     *  the hostRef[] + host.node(key) imperative escape pattern. */
-    final java.util.function.Consumer<io.lvjb.runtime.Node> ref;
-    /** Review follow-up: one-shot command queue (CAL_PICK, SCROLL_TO…).
-     *  Commands are triggers, not state: the Host applies them AFTER props
-     *  on mount/update, every render re-fires the declared ones. */
-    final List<int[]> commands;            // [propId, intValue]
-    final List<Object[]> blobCommands;     // [propId, byte[]]
-
-    private El(int type, String key, Map<Integer, Object> props,
-               Map<Integer, Object> handlers, List<El> children, CanvasEl canvas) {
-        this(type, key, props, handlers, children, canvas, null,
-             Collections.emptyList(), Collections.emptyList());
-    }
-
-    private El(int type, String key, Map<Integer, Object> props,
-               Map<Integer, Object> handlers, List<El> children, CanvasEl canvas,
-               java.util.function.Consumer<io.lvjb.runtime.Node> ref,
-               List<int[]> commands, List<Object[]> blobCommands) {
-        this.type = type;
-        this.key = key;
-        this.props = props;
-        this.handlers = handlers;
-        this.children = children;
-        this.canvas = canvas;
-        this.ref = ref;
-        this.commands = commands;
-        this.blobCommands = blobCommands;
-    }
+    CanvasEl canvas;
+    /** First-class ref callback — the Host hands the runtime Node to the
+     *  app on mount/update (null on unmount). */
+    java.util.function.Consumer<io.lvjb.runtime.Node> ref;
+    /** One-shot command queue (CAL_PICK, SCROLL_TO…). Commands are
+     *  triggers, not state: applied AFTER props, re-fired every render
+     *  that includes this element. */
+    List<int[]> commands;                  // [propId, intValue]
+    List<Object[]> blobCommands;           // [propId, byte[]]
+    /** Perf review item 2: scoped sub-rendering boundary. Non-null =>
+     *  this element is a PLACEHOLDER whose subtree (type included) is
+     *  produced by the supplier in its OWN tracking scope; the parent
+     *  render does not read the states the supplier reads. The placeholder
+     *  itself never mounts a node — Host keeps its Entry as a scope shell.
+     *  Children/canvas on the placeholder are ignored (supplier is the
+     *  single source of the subtree). */
+    java.util.function.Supplier<El> scopeFn;
+    /** Copy-on-share bookkeeping: true while this instance is still the
+     *  exclusive tip of a builder chain (no external reference exists).
+     *  Freezing happens in children()/applyIf()/scope() capture. */
+    private boolean owned = true;
 
     private El(int type) {
-        this(type, null, Collections.emptyMap(), Collections.emptyMap(),
-             Collections.emptyList(), null);
+        this.type = type;
+        this.key = null;
+        this.props = Collections.emptyMap();
+        this.handlers = Collections.emptyMap();
+        this.children = Collections.emptyList();
+        this.commands = Collections.emptyList();
+        this.blobCommands = Collections.emptyList();
+    }
+
+    /** Private full copy (only taken when mutating a FROZEN instance). */
+    private El(El src) {
+        this.type = src.type;
+        this.key = src.key;
+        this.props = src.props;
+        this.handlers = src.handlers;
+        this.children = src.children;
+        this.canvas = src.canvas;
+        this.ref = src.ref;
+        this.commands = src.commands;
+        this.blobCommands = src.blobCommands;
+        this.scopeFn = src.scopeFn;
+    }
+
+    /** Return a mutable target: this when still exclusively owned,
+     *  otherwise a fresh copy. Maps/lists are lazily upgraded from the
+     *  shared empty singletons on first write (a read-only El allocates
+     *  nothing beyond the El itself). */
+    private El mut() {
+        if (owned) return this;
+        El c = new El(this);
+        c.props = props.isEmpty() ? Collections.emptyMap() : new HashMap<>(props);
+        c.handlers = handlers.isEmpty() ? Collections.emptyMap() : new HashMap<>(handlers);
+        c.commands = commands.isEmpty() ? Collections.emptyList() : new ArrayList<>(commands);
+        c.blobCommands = blobCommands.isEmpty() ? Collections.emptyList() : new ArrayList<>(blobCommands);
+        return c;
     }
 
     // --- factories (the common widgets; extend freely, wire ids are stable) ---
@@ -89,63 +118,127 @@ public final class El {
     /** Escape hatch for widget kinds without sugar yet. */
     public static El of(int widgetTypeWire) { return new El(widgetTypeWire); }
 
-    // --- copy-on-write builders ---
+    // --- copy-on-share builders ---
     private El withProp(int propId, Object value) {
         Objects.requireNonNull(value, "value");
-        Map<Integer, Object> p = new LinkedHashMap<>(props);
-        p.put(propId, value);
-        return new El(type, key, p, handlers, children, canvas, ref, commands, blobCommands);
+        El t = mut();
+        if (t.props.isEmpty()) t.props = new HashMap<>();
+        t.props.put(propId, value);
+        return t;
     }
 
     private El withHandler(int bit, Object handler) {
-        Map<Integer, Object> h = new LinkedHashMap<>(handlers);
-        h.put(bit, handler);
-        return new El(type, key, props, h, children, canvas, ref, commands, blobCommands);
+        El t = mut();
+        if (t.handlers.isEmpty()) t.handlers = new HashMap<>();
+        t.handlers.put(bit, handler);
+        return t;
     }
 
     public El key(String k) {
         Objects.requireNonNull(k, "key");
-        return new El(type, k, props, handlers, children, canvas, ref, commands, blobCommands);
+        El t = mut();
+        t.key = k;
+        return t;
     }
 
     public El children(El... kids) {
+        El t = mut();
+        // The kids escape into the parent's observable state: freeze them
+        // (and their whole subtrees — an unfrozen grandchild could still
+        // be mutated through a stale chain tip) so any later builder call
+        // copies instead.
+        for (El k : kids) k.freezeTree();
         List<El> list = Collections.unmodifiableList(new ArrayList<>(Arrays.asList(kids)));
         validateKeys(list);
-        return new El(type, key, props, handlers, list, canvas, ref, commands, blobCommands);
+        t.children = list;
+        return t;
+    }
+
+    /** Children variant for CanvasEl kids (their wrapper is immutable;
+     *  the underlying El is frozen exactly like a plain child). */
+    public El children(CanvasEl... kids) {
+        El[] els = new El[kids.length];
+        for (int i = 0; i < kids.length; i++) els[i] = kids[i].element();
+        return children(els);
+    }
+
+    /** Mixed El / CanvasEl sibling list (CanvasEl is not an El). */
+    public El children(Object... kids) {
+        El[] els = new El[kids.length];
+        for (int i = 0; i < kids.length; i++) {
+            Object k = kids[i];
+            if (k instanceof El) els[i] = (El) k;
+            else if (k instanceof CanvasEl) els[i] = ((CanvasEl) k).element();
+            else throw new IllegalArgumentException("child must be El or CanvasEl: " + k);
+        }
+        return children(els);
+    }
+
+    /** Freeze this element and its subtree: builder calls after this
+     *  point copy instead of mutating in place. */
+    private void freezeTree() {
+        owned = false;
+        for (El c : children) c.freezeTree();
     }
 
     /** U1c: attach canvas draw metadata (CanvasEl.element() path). */
     El withCanvas(CanvasEl c) {
-        return new El(type, key, props, handlers, children, c, ref, commands, blobCommands);
+        El t = mut();
+        t.canvas = c;
+        return t;
     }
 
     /** First-class node ref: called with the runtime Node after mount and
-     *  after every update of this element, and with null on unmount. The
-     *  declarative replacement for host.node(key) escapes — store the Node
-     *  (or derive ids) in the callback instead of a global Host[] array. */
+     *  after every update of this element, and with null on unmount. */
     public El ref(java.util.function.Consumer<io.lvjb.runtime.Node> cb) {
-        return new El(type, key, props, handlers, children, canvas,
-                Objects.requireNonNull(cb, "ref"), commands, blobCommands);
+        El t = mut();
+        t.ref = Objects.requireNonNull(cb, "ref");
+        return t;
     }
 
     /** Declare a command trigger (CAL_PICK etc.). Commands are NOT state:
      *  they ride dirtyProps only and fire after props on every render that
-     *  includes this element. For event-driven one-shots prefer ref +
-     *  Node.command inside the handler; use this for state-derived
-     *  triggers (e.g. scrollIntoView while a keyboard is open). */
+     *  includes this element. mut() guarantees the lists are private and
+     *  mutable, so append in place. */
     public El command(int propId, int value) {
-        List<int[]> cs = new ArrayList<>(commands);
-        cs.add(new int[]{propId, value});
-        return new El(type, key, props, handlers, children, canvas, ref,
-                Collections.unmodifiableList(cs), blobCommands);
+        El t = mut();
+        if (t.commands.isEmpty()) t.commands = new ArrayList<>();
+        t.commands.add(new int[]{propId, value});
+        return t;
     }
 
     /** Blob-valued command trigger (SCROLL_TO etc.). */
     public El command(int propId, byte[] value) {
-        List<Object[]> cs = new ArrayList<>(blobCommands);
-        cs.add(new Object[]{propId, value.clone()});
-        return new El(type, key, props, handlers, children, canvas, ref,
-                commands, Collections.unmodifiableList(cs));
+        El t = mut();
+        if (t.blobCommands.isEmpty()) t.blobCommands = new ArrayList<>();
+        t.blobCommands.add(new Object[]{propId, value.clone()});
+        return t;
+    }
+
+    /**
+     * Scoped sub-rendering boundary (perf review item 2). The subtree is
+     * produced by {@code fn} in its OWN tracking scope: States read inside
+     * fn dirty ONLY this boundary, not the root render. A 20Hz gauge
+     * reading re-runs its own supplier + reconcile while the other 95% of
+     * the tree is skipped entirely.
+     *
+     * <p>Semantics (Compose RecompositionScope shape, simplified):
+     * <ul>
+     * <li>fn runs on mount, then again whenever a State it read changes
+     *     (delivered at the frame boundary, same as render-phase dirt).</li>
+     * <li>The boundary's own props (width, style, …) are applied by the
+     *     PARENT reconcile as usual; fn supplies children/canvas below it.</li>
+     * <li>fn must not mutate state (it is a render function). Reads of
+     *     cells the parent also reads subscribe BOTH scopes — correct,
+     *     just less isolated.</li>
+     * <li>Nesting is allowed: an inner scope isolates from the outer one.</li>
+     * </ul>
+     */
+    public El scope(java.util.function.Supplier<El> fn) {
+        Objects.requireNonNull(fn, "scope supplier");
+        El t = mut();
+        t.scopeFn = fn;
+        return t;
     }
 
     /** U1b precondition, enforced NOW: within one sibling list either all
@@ -229,11 +322,12 @@ public final class El {
     public El transition(byte[] policyBlob) { return withProp(io.lvjb.runtime.PropId.TRANSITION, policyBlob); }
 
     /** Conditional props, Compose Modifier.then-style: apply only when
-     *  cond holds. Removal semantics on cond flip follow contract C2
-     *  (defaults table for zero-valued props; theme styles need explicit
-     *  ternaries). */
+     *  cond holds. Removal semantics on cond flip follow contract C2.
+     *  The receiver may escape into fn, so freeze it before applying. */
     public El applyIf(boolean cond, java.util.function.UnaryOperator<El> fn) {
-        return cond ? Objects.requireNonNull(fn.apply(this), "applyIf result") : this;
+        if (!cond) return this;
+        owned = false;                     // fn can capture and reuse `this`
+        return Objects.requireNonNull(fn.apply(this), "applyIf result");
     }
 
     // --- events (stable-proxy registration happens in the Host, C3) ---

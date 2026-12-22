@@ -932,6 +932,28 @@ wire IDs; per-type C vtable; facades stay state-only).
     pairs on BOTH sides — LVGL dedups on add but our diff table would
     keep the duplicate, and a later prefix-keep shrink would remove a
     style still live in the kept prefix.
+92. **Copy-on-write builders can be copy-on-SHARE without API change**:
+    an El freshly returned by a factory is exclusively owned by the
+    builder chain — nobody else can observe it — so builder calls may
+    mutate in place; only ESCAPE (children(), applyIf handing `this`
+    to user code) needs to freeze. Two traps: freezing must be
+    RECURSIVE through the subtree (a grandchild stays reachable through
+    a stale chain tip otherwise), and the frozen-copy path must upgrade
+    ALL mutable containers (props, handlers, commands, blobCommands),
+    not just the one being written — appending a command to a frozen
+    El would otherwise mutate the shared list. 10-prop chain: 10 maps
+    + 10 Els → 1 El + 1 map.
+93. **Incremental dirty registries must preserve the old emission
+    ORDER, not just the op set**: switching collectDiff from a full
+    nodes.values() scan to a first-dirty-ordered set changes wire byte
+    order whenever nodes are dirtied out of id order (e.g. reverse).
+    The wire contract is byte-pinned by tests, so the structural and
+    update passes sort their (small) candidate lists by id; creates
+    need no sort because create() registers immediately and ids are
+    monotonic. Also: a scope/subscription re-run whose read set SHRINKS
+    must unsubscribe through the same removeDependent path that clears
+    pending marks — otherwise a stale pending entry on a dropped cell
+    re-dirties the scope forever (same family as lesson 91).
 
 
 

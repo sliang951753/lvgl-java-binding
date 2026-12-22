@@ -118,6 +118,33 @@ El.of(WidgetType.CALENDAR.wire).key("cal")
 `El.command` queues triggers that Host applies after the node's props
 in the same update.
 
+## 6b. High-frequency values: put them behind El.scope
+
+By default any State read in the root render lambda re-renders the
+WHOLE tree when it changes. For a 10–20Hz gauge/counter that is wasted
+work on small ARM boards. Wrap the hot subtree in a scope:
+
+```java
+El.box().children(
+    staticHeader(),                                  // rebuilt only on root dirt
+    El.box().key("rpm").scope(() ->                  // own tracking scope
+        El.label().text(rpm.get() + " RPM")));
+```
+
+Rules:
+- States read INSIDE the supplier dirty only that scope; the root
+  render counter does not move. Delivery is at the frame boundary,
+  same as everything else — one frame(), one batch.
+- The supplier is a render function: no state mutation inside.
+- A root re-render re-runs the scope too (the supplier lambda may
+  capture new locals) — isolation is one-way, inner dirt stays inner.
+- The placeholder El never mounts a node; the produced subtree roots
+  directly under the same parent. Keyed shuffle, refs and canvas
+  lookups all work through the boundary.
+- El builders are copy-on-share: chaining is allocation-free until an
+  El is handed to children()/applyIf; after that, builder calls copy.
+  Semantics are the old immutable ones — reuse of a shared El is safe.
+
 ## 7. Quick checklist
 
 | Situation | Rule |

@@ -31,10 +31,23 @@ public final class Node {
     boolean dirtyStructure;            // reparent/reorder pending
     boolean dirtyReorder;              // U1b: same-parent move -> OP_REORDER
     int pendingIndex = -1;
+    /** Perf review item 3: StateStore.dirtyNodes membership. Every path
+     *  that sets a dirty flag registers the node; collectDiff drains the
+     *  set instead of scanning all nodes. Store-owned, never app-facing. */
+    boolean inDirtySet;
+    StateStore owner;                  // set by StateStore.create
 
     Node(int id, WidgetType type) {
         this.id = id;
         this.type = type;
+    }
+
+    /** Register with the owning store's incremental dirty set. */
+    private void markDirty() {
+        if (owner != null && !inDirtySet) {
+            inDirtySet = true;
+            owner.registerDirty(this);
+        }
     }
 
     public int id() { return id; }
@@ -58,6 +71,7 @@ public final class Node {
         if (equal) return this;
         props.put(propId, value);
         dirtyProps.put(propId, value);
+        markDirty();
         return this;
     }
 
@@ -77,6 +91,7 @@ public final class Node {
     public Node command(int propId, int value) {
         checkAlive();
         dirtyProps.put(propId, value);
+        markDirty();
         return this;
     }
 
@@ -84,6 +99,7 @@ public final class Node {
     public Node command(int propId, byte[] value) {
         checkAlive();
         dirtyProps.put(propId, value.clone());
+        markDirty();
         return this;
     }
 
@@ -100,6 +116,8 @@ public final class Node {
         if (deleted) return;
         props.put(propId, value);
         dirtyProps.remove(propId);   // reported truth supersedes a stale pending write
+        // membership may stay while dirtyProps is now empty — collectDiff
+        // re-checks flags per node, an empty visit is a no-op.
     }
 
     public int getInt(int propId, int def) {
@@ -122,6 +140,7 @@ public final class Node {
                 // existing node: re-subscribe via a regular property update
                 props.put(PropId.EVENT_MASK, mask);
                 dirtyProps.put(PropId.EVENT_MASK, mask);
+                markDirty();
             }
         }
         return this;
@@ -145,6 +164,7 @@ public final class Node {
             pendingIndex = index;
         }
         dirtyStructure = true;
+        markDirty();
     }
 
     /** U1b: move within the CURRENT parent (keyed reconcile shuffle).
@@ -163,6 +183,7 @@ public final class Node {
             pendingIndex = index;
         }
         dirtyReorder = true;
+        markDirty();
     }
 
     void checkAlive() {

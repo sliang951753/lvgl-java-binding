@@ -61,9 +61,11 @@ public final class Host {
         DEFAULTS.put(PropId.SCROLLBAR_MODE, 3);    // LV_SCROLLBAR_MODE_AUTO
     }
 
-    /** One mounted element: runtime node + current handlers + last El. */
+    /** One mounted element: runtime node + current handlers + last El.
+     *  A SCOPE SHELL (perf item 2) has node == null: the placeholder El
+     *  never mounts; `child` holds the produced subtree's entry. */
     private static final class Entry {
-        final Node node;
+        final Node node;               // null => scope shell
         El el;
         final Map<Integer, Object> handlers = new LinkedHashMap<>();
         final List<Entry> children = new ArrayList<>();
@@ -81,7 +83,25 @@ public final class Host {
          *  node stays alive (hidden from reconcile) until ANIM_READY /
          *  ANIM_CANCEL arrives, then hard-deletes. */
         boolean exiting;
-        Entry(Node node, El el) { this.node = node; this.el = el; }
+        /** Perf item 2: scope-shell runtime (non-null iff el.scopeFn set).
+         *  Marker object; subscriptions live on the shell itself. */
+        Object scope;
+        Entry child;                   // produced subtree root
+        Node scopeParent;              // runtime parent of the subtree
+        final List<State<?>> scopeSubs = new ArrayList<>();
+        boolean scopeDirty;
+        final Dependent scopeInvalidator;
+        Entry(Node node, El el, Host host) {
+            this.node = node;
+            this.el = el;
+            // identity-scoped invalidator: a scope re-run re-collects its
+            // reads, and removeDependent clears pendingScopes — without
+            // this marker a re-run whose reads SHRANK would leave a stale
+            // pending entry on a no-longer-subscribed cell, re-dirtying
+            // this shell forever (same failure family as review round 3).
+            this.scopeInvalidator = () -> { scopeDirty = true; host.scopeDirty.add(this); };
+            if (el.scopeFn != null) this.scope = this.scopeInvalidator;
+        }
     }
 
     /** U1d: entries removed from the El tree but kept alive so their exit
@@ -109,6 +129,8 @@ public final class Host {
 
     /** Canvases needing a draw-only pass this frame (C4b fast path). */
     private final java.util.LinkedHashSet<CanvasState> drawDirty = new java.util.LinkedHashSet<>();
+    /** Perf item 2: scope shells needing a local re-render this frame. */
+    private final java.util.LinkedHashSet<Entry> scopeDirty = new java.util.LinkedHashSet<>();
 
     private final StateStore store;
     private final EventDispatcher dispatcher;
@@ -122,6 +144,8 @@ public final class Host {
 
     /** Diagnostics: renders executed / batches submitted (test asserts). */
     private int renderCount, submitCount;
+    /** Perf item 2 diagnostics: scope-local re-renders executed. */
+    private int scopeRenderCount;
 
     public Host(StateStore store, EventDispatcher dispatcher, Supplier<El> renderFn) {
         this.store = store;
@@ -132,9 +156,11 @@ public final class Host {
     public StateStore store() { return store; }
     public int renderCount() { return renderCount; }
     public int submitCount() { return submitCount; }
+    /** Perf item 2: scope-local re-render counter (root renders excluded). */
+    public int scopeRenderCount() { return scopeRenderCount; }
 
     /** Escape hatch (§5): runtime node of the current root element. */
-    public Node rootNode() { return root == null ? null : root.node; }
+    public Node rootNode() { return root == null ? null : topNode(root); }
 
     /** U1b escape hatch: runtime Node for a keyed element (depth-first
      *  search; keys are unique per sibling list, first match wins across
@@ -146,6 +172,7 @@ public final class Host {
     }
 
     private static Node findKey(Entry e, String key) {
+        if (e.scope != null) return e.child == null ? null : findKey(e.child, key);
         if (key.equals(e.el.key)) return e.node;
         for (Entry c : e.children) {
             Node n = findKey(c, key);
@@ -167,9 +194,20 @@ public final class Host {
         sweepExiting();
         // deliver deferred plain-cell notifications at the frame boundary
         for (State<?> s : renderSubs) s.flushPending();
+        // perf item 2: scope dirt delivered at the same boundary
+        flushScopeSubs(root);
         // U1c: draw-phase subscriptions flush into their canvas invalidators
         flushCanvasSubs(root);
         if (renderDirty) render();
+        // perf item 2: scope-local re-renders — only the dirty subtrees
+        // run, the rest of the tree is untouched (no root render).
+        if (!scopeDirty.isEmpty()) {
+            List<Entry> todo = new ArrayList<>(scopeDirty);
+            scopeDirty.clear();
+            for (Entry shell : todo) {
+                if (shell.child != null || shell.scope != null) updateScope(shell);
+            }
+        }
         // C4b draw-only fast path: re-run dirty canvas lambdas WITHOUT a
         // tree reconcile (render() already re-ran canvases it touched).
         if (!drawDirty.isEmpty()) {
@@ -190,6 +228,7 @@ public final class Host {
     private Entry findEntry(int nodeId) { return root == null ? null : find(root, nodeId); }
 
     private static Entry find(Entry e, int nodeId) {
+        if (e.scope != null) return e.child == null ? null : find(e.child, nodeId);
         if (e.node.id() == nodeId) return e;
         for (Entry c : e.children) {
             Entry r = find(c, nodeId);
@@ -246,7 +285,7 @@ public final class Host {
         renderDirty = false;
         if (root == null) {
             root = mount(newRoot, null);
-        } else if (root.el.type != newRoot.type) {
+        } else if (!slotMatches(root, newRoot)) {
             unmount(root);
             root = mount(newRoot, null);
         } else {
@@ -254,9 +293,69 @@ public final class Host {
         }
     }
 
+    // --- perf item 2: scoped sub-rendering -------------------------------
+
+    /** Run a scope supplier in its own tracking scope; returns the El. */
+    private El runScope(Entry shell) {
+        for (State<?> s : shell.scopeSubs) s.removeDependent(shell.scopeInvalidator);
+        shell.scopeSubs.clear();
+        El produced = State.track(s -> {
+            shell.scopeSubs.add(s);
+            s.addDependent(shell.scopeInvalidator);
+        }, shell.el.scopeFn);
+        shell.scopeDirty = false;
+        scopeRenderCount++;
+        return produced;
+    }
+
+    /** Frame-boundary delivery for scope dirt (mirror of flushCanvasSubs).
+     *  Shells hang off Entry.child, NOT Entry.children — walk both. */
+    private void flushScopeSubs(Entry e) {
+        if (e == null) return;
+        if (e.scope != null) {
+            for (State<?> s : e.scopeSubs) s.flushPendingTo(e.scopeInvalidator);
+            flushScopeSubs(e.child);
+            return;
+        }
+        for (Entry c : e.children) flushScopeSubs(c);
+    }
+
+    /** Mount the produced subtree under a scope shell. */
+    private void mountScopeChild(Entry shell, Node parent) {
+        El produced = runScope(shell);
+        shell.child = mount(produced, parent);
+    }
+
+    /** Re-run a dirty scope and reconcile ONLY its subtree. The shell's
+     *  position among siblings is untouched; type change remounts the
+     *  child under the same parent (Node ids below change, as usual). */
+    private void updateScope(Entry shell) {
+        El produced = runScope(shell);
+        Entry c = shell.child;
+        if (c == null) {
+            shell.child = mount(produced, shell.scopeParent);
+        } else if (c.el.type != produced.type) {
+            int idx = c.node.parent() == null ? -1
+                    : c.node.parent().children().indexOf(c.node);
+            unmount(c);
+            shell.child = mount(produced, shell.scopeParent);
+            if (idx >= 0) shell.child.node.reorder(idx);
+        } else {
+            update(c, produced);
+        }
+    }
+
     private Entry mount(El el, Node parent) {
+        if (el.scopeFn != null) {
+            // scope shell: no node of its own; run the supplier in its
+            // own tracking scope and mount the produced subtree.
+            Entry shell = new Entry(null, el, this);
+            shell.scopeParent = parent;
+            mountScopeChild(shell, parent);
+            return shell;
+        }
         Node n = store.create(widgetType(el.type), parent);
-        Entry e = new Entry(n, el);
+        Entry e = new Entry(n, el, this);
         applyProps(e, el, true);
         installHandlers(e, el);
         if (el.canvas != null) mountCanvas(e, el.canvas);
@@ -267,6 +366,15 @@ public final class Host {
     }
 
     private void update(Entry e, El el) {
+        if (e.scope != null) {
+            // scope shell: parent reconcile swaps the placeholder (the
+            // supplier may be a NEW lambda capturing new render locals),
+            // then the subtree updates locally — never a root-driven
+            // rebuild of the scope's contents.
+            e.el = el;
+            updateScope(e);
+            return;
+        }
         applyProps(e, el, false);
         installHandlers(e, el);
         El oldEl = e.el;
@@ -293,6 +401,14 @@ public final class Host {
         }
     }
 
+    /** Reconcile slot i: scope shells match by MARKER (their placeholder
+     *  type is meaningless), ordinary elements by wire type. A scope
+     *  appearing/disappearing at a slot remounts that slot only. */
+    private static boolean slotMatches(Entry c, El k) {
+        if ((c.scope != null) != (k.scopeFn != null)) return false;
+        return c.scope != null || c.el.type == k.type;
+    }
+
     /** U1b keyed reconcile: match by key (type must also match, else the
      *  entry remounts under the same key), reuse Node ids, emit REORDER
      *  for moved survivors. New keys mount at their target index; gone
@@ -303,7 +419,7 @@ public final class Host {
         List<Entry> next = new ArrayList<>(el.children.size());
         for (El k : el.children) {
             Entry c = byKey.remove(k.key);
-            if (c != null && c.el.type == k.type) {
+            if (c != null && slotMatches(c, k)) {
                 update(c, k);
                 next.add(c);
             } else {
@@ -335,13 +451,19 @@ public final class Host {
         List<Node> toMove = new ArrayList<>();
         for (int i = 0; i < next.size(); i++) {
             Entry c = next.get(i);
-            if (before.indexOf(c.node) != i) toMove.add(c.node);
+            if (before.indexOf(topNode(c)) != i) toMove.add(topNode(c));
         }
         if (!toMove.isEmpty()) {
-            for (int i = 0; i < next.size(); i++) next.get(i).node.reorder(i);
+            for (int i = 0; i < next.size(); i++) topNode(next.get(i)).reorder(i);
         }
         e.children.clear();
         e.children.addAll(next);
+    }
+
+    /** The runtime node an entry occupies in its parent's child list —
+     *  a scope shell itself has no node; its produced subtree root does. */
+    private static Node topNode(Entry e) {
+        return e.scope != null ? e.child.node : e.node;
     }
 
     private void updatePositional(Entry e, El el) {
@@ -350,7 +472,7 @@ public final class Host {
         for (int i = 0; i < common; i++) {
             Entry c = e.children.get(i);
             El k = el.children.get(i);
-            if (c.el.type == k.type) {
+            if (slotMatches(c, k)) {
                 update(c, k);
             } else {
                 unmount(c);
@@ -383,6 +505,7 @@ public final class Host {
      *  The exiting node is also made non-clickable so it cannot eat input
      *  while invisible-but-alive. */
     private boolean beginExit(Entry e) {
+        if (e.scope != null) return false;   // shells have no node to fade
         Object policy = e.el.props.get(PropId.TRANSITION);
         if (!(policy instanceof byte[]) || !exitAnimates((byte[]) policy)) return false;
         e.exiting = true;
@@ -434,6 +557,14 @@ public final class Host {
     }
 
     private void hardUnmount(Entry e) {
+        if (e.scope != null) {
+            for (State<?> s : e.scopeSubs) s.removeDependent(e.scopeInvalidator);
+            scopeDirty.remove(e);
+            if (e.child != null) hardUnmount(e.child);
+            e.child = null;
+            e.scope = null;
+            return;
+        }
         for (Entry c : e.children) hardUnmount(c);
         if (e.canvas != null) unmountCanvas(e);
         if (e.el.ref != null) e.el.ref.accept(null);
@@ -457,6 +588,7 @@ public final class Host {
 
     private void flushCanvasSubs(Entry e) {
         if (e == null) return;
+        if (e.scope != null) { flushCanvasSubs(e.child); return; }
         CanvasState cs = e.canvas;
         if (cs != null) {
             for (State<?> s : cs.dynSubs) s.flushPendingTo(cs.dynInvalidator);
@@ -466,6 +598,7 @@ public final class Host {
     }
 
     private CanvasState findCanvasIn(Entry e, int nodeId) {
+        if (e.scope != null) return e.child == null ? null : findCanvasIn(e.child, nodeId);
         CanvasState cs = e.canvas;
         if (cs != null && (cs.owner.node.id() == nodeId
                 || (cs.staticNode != null && cs.staticNode.id() == nodeId)

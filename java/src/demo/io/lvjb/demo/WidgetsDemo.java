@@ -366,6 +366,22 @@ public final class WidgetsDemo {
         submit(host.frame(null));
         pumpFor(host, eventBuf, 10);
         if (host.submitCount() <= before) throw new AssertionError("gauge batch");
+
+        // perf item 2 dogfood gate: a lone mbps tick must re-render ONLY
+        // the g3-val scope — the root render counter must not move.
+        int rootBefore = host.renderCount();
+        int scopeBefore = host.scopeRenderCount();
+        mbps.set(49);
+        submit(host.frame(null));
+        pumpFor(host, eventBuf, 4);
+        if (host.renderCount() != rootBefore)
+            throw new AssertionError("mbps tick leaked into root render: "
+                    + rootBefore + " -> " + host.renderCount());
+        if (host.scopeRenderCount() <= scopeBefore)
+            throw new AssertionError("mbps tick did not re-render its scope");
+        System.out.println("PERF scope gate OK: mbps tick -> root renders +"
+                + (host.renderCount() - rootBefore) + ", scope renders +"
+                + (host.scopeRenderCount() - scopeBefore));
     }
 
     private static El page(String name, El content, int vw) {
@@ -768,9 +784,13 @@ public final class WidgetsDemo {
                                 4100, 800, Transition.Curve.EASE_IN_OUT))
                         .prop(PropId.SCALE_NEEDLE_VALUE, 60))
                 .children(
-                        title(String.valueOf(mbps.get()), fontLarge).key("g3-val")
-                                .prop(PropId.ALIGN, LvAlign.TOP_MID)
-                                .x(0).y(gside * 55 / 100),
+                        // perf item 2 dogfood: the live Mbps readout is a
+                        // scope — a 20Hz mbps tick re-renders ONLY this
+                        // label, not the 150-node demo tree.
+                        El.box().key("g3-val").scope(() ->
+                                title(String.valueOf(mbps.get()), fontLarge)
+                                        .prop(PropId.ALIGN, LvAlign.TOP_MID)
+                                        .x(0).y(gside * 55 / 100)),
                         El.label().key("g3-unit").text("Mbps")
                                 .prop(PropId.ALIGN, LvAlign.TOP_MID)
                                 .x(34).y(gside * 55 / 100 + fontLarge - fontNormalOf(fontLarge)));

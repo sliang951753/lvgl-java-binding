@@ -85,6 +85,18 @@ Naive "theme commands / focus RPC" designs REJECTED below.
   removeDependent also clears the pending mark. Repro verified RED
   pre-fix. Lesson 91. Gates: ctest 2/2, Java 231/231, examples ALL OK,
   base-only OK. U1④ ledger item CLOSED.
+- **Perf review batch — SHIPPED** (docs/review-perf.md): pure-Java
+  items 1–3 of the embedded-Linux performance review. El builders are
+  copy-on-SHARE (owned flag, recursive freeze on escape; 10-prop chain
+  = 1 El + 1 map, was 10+10); `El.scope()` recomposition boundaries
+  (shell Entry, own tracking scope, frame-boundary delivery, keyed
+  shuffle + canvas walks integrated; dogfooded on the demo Mbps gauge,
+  selftest asserts root renders +0 per tick); StateStore collects via
+  an incremental dirtyNodes registry, O(dirty) with byte-exact wire
+  (id-sorted structural/update passes). Lessons 92–93. DEFERRED to
+  C-side batches: RGB565/blob pool (item 4), blocking pollEvents
+  (item 5), GraalVM smoke. Gates: ctest 2/2, Java 246/246, examples
+  ALL OK (PERF scope gate OK), base-only OK, SDL smoke OK.
 
 ## 1. Current-state audit (what exists, what it implies)
 
