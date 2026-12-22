@@ -22,6 +22,15 @@ public final class EventRecord {
     /** D0: layout size feedback (EventMask.SIZE_CHANGED).
      *  payload0 = current width, payload1 = current height. */
     public static final int TYPE_SIZE = 7;
+    /** Chart primitives (append-only): CHART_GET_POINTS pull result.
+     *  eventCode 0 = header (p0 pointCount, p1 content width),
+     *  1 = geometry (p0 content height, p1 chart type),
+     *  2+idx = series (p0 packed y-range bias 32768, p1 ARGB color). */
+    public static final int TYPE_CHART_POINTS = 8;
+    /** Chart primitives: pressed-point feedback (CHART_PRESSED prop).
+     *  payload0 = data-domain point index (-1 = released/none),
+     *  payload1 = first-series value at that index. */
+    public static final int TYPE_CHART_PRESSED = 9;
 
     /** TYPE_ANIM codes: reached declared target / timeline end. */
     public static final int ANIM_READY = 1;

@@ -230,6 +230,15 @@ public final class PropId {
     public static final int SCROLL_TO       = 147;
     /** I32 0/1: LV_OBJ_FLAG_SCROLL_ON_FOCUS (default true). */
     public static final int SCROLL_ON_FOCUS = 148;
+    // --- Chart primitives (append-only): data-domain readback ---
+    /** I32 1: command-shaped pull (Node.command). C emits TYPE_CHART_POINTS
+     *  records describing layout + data domain; assemble a ChartProxy from
+     *  them. Generic for any chart — not demo-specific. */
+    public static final int CHART_GET_POINTS = 150;
+    /** I32 0/1: subscribe pressed-point feedback (TYPE_CHART_PRESSED
+     *  records: data-domain index + first-series value; -1 on release).
+     *  The chart version of VALUE_CHANGED — SwiftUI chartXSelection shape. */
+    public static final int CHART_PRESSED = 151;
 
     /** Scroll-by descriptor: raw pixel offsets, optional animation. */
     public static byte[] scrollTo(int dx, int dy, boolean anim) {

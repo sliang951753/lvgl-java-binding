@@ -4,6 +4,8 @@
  */
 #include "lvjb/lvjb_display.h"
 #include "lvjb/lvjb_registry.h"
+#include "lvjb/lvjb_bridge.h"
+#include "lvjb/lvjb_batch.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -45,6 +47,14 @@ typedef struct {
     uint32_t node_id;               /* 0 = empty */
     lv_chart_series_t *series[CHART_SER_CAP];
     uint8_t nser;
+    /* Chart primitives: per-axis declared y range (public LVGL has no
+     * range getter; CHART_AXIS is the only writer, mirror it here).
+     * Default matches lv_chart constructor: 0..100. */
+    int32_t ymin[2], ymax[2];
+    bool range_set[2];
+    /* CHART_PRESSED subscription state */
+    bool pressed_on;
+    int32_t last_pressed;           /* dedupe; -2 = never reported */
 } chart_ent;
 
 #define CHART_CAP 32
@@ -60,6 +70,9 @@ static chart_ent *chart_slot(uint32_t node_id, bool alloc)
     if (alloc && free_slot) {
         memset(free_slot, 0, sizeof *free_slot);
         free_slot->node_id = node_id;
+        free_slot->ymax[0] = 100;   /* lv_chart constructor defaults */
+        free_slot->ymax[1] = 100;
+        free_slot->last_pressed = -2;
         return free_slot;
     }
     return NULL;
@@ -150,10 +163,128 @@ bool lvjb_display_chart_axis(lv_obj_t *chart, const uint8_t *blob, uint32_t len)
     uint8_t axis = d_u8(&c);
     d_u8(&c);
     d_u16(&c);
-    int32_t mn = (int32_t)d_u32(&c);
-    int32_t mx = (int32_t)d_u32(&c);
+    /* explicit LE assembly from the original blob pointer: cursor-chained
+     * reads of these two i32s miscompiled on clang 21 -O2 Termux (lesson 14
+     * redux — same failure mode as the SERIES fill loop above). Bounds are
+     * prechecked (len == 12), offsets fixed by the CHART_AXIS wire format. */
+    int32_t mn = rd_i32_at(blob + 4);
+    int32_t mx = rd_i32_at(blob + 8);
     if (c.bad || axis > LV_CHART_AXIS_SECONDARY_X) return false;
     lv_chart_set_axis_range(chart, (lv_chart_axis_t)axis, mn, mx);
+    /* mirror the declared range: public LVGL has no range getter and the
+     * ChartProxy readback needs the data domain (CHART_AXIS is the only
+     * writer of y ranges in this binding). */
+    if (axis == LV_CHART_AXIS_PRIMARY_Y || axis == LV_CHART_AXIS_SECONDARY_Y) {
+        chart_ent *e = chart_slot(lvjb_registry_id_of(chart), true);
+        if (e) {
+            int a = axis == LV_CHART_AXIS_SECONDARY_Y ? 1 : 0;
+            e->ymin[a] = mn; e->ymax[a] = mx; e->range_set[a] = true;
+        }
+    }
+    return true;
+}
+
+/* --- Chart primitives: data-domain readback (ChartProxy shape) ------------
+ * SwiftUI chartXSelection / Vico ChartLayoutContext equivalent: C reports
+ * layout + domain parameters, Java converts value<->pixel both ways. No
+ * per-point pixel dump — the mapping is linear and public LVGL getters
+ * cover everything except the y range (mirrored above). */
+
+static void chart_emit(uint32_t node_id, uint16_t code, int32_t p0, int32_t p1,
+                       uint16_t rec_type)
+{
+    lvjb_event_rec rec;
+    memset(&rec, 0, sizeof rec);
+    rec.record_type = rec_type;
+    rec.event_code = code;
+    rec.node_id = node_id;
+    rec.payload0 = p0;
+    rec.payload1 = p1;
+    rec.timestamp_ms = lv_tick_get();
+    lvjb_bridge_emit_event(&rec, false);
+}
+
+bool lvjb_display_chart_get_points(lv_obj_t *chart, uint32_t node_id)
+{
+    if (!lv_obj_has_class(chart, &lv_chart_class)) return false;
+    lv_obj_update_layout(chart);
+    chart_ent *e = chart_slot(node_id, true);
+    if (!e) return false;
+    uint32_t cnt = lv_chart_get_point_count(chart);
+    int32_t w = lv_obj_get_content_width(chart);
+    int32_t h = lv_obj_get_content_height(chart);
+    /* header: point count + content width */
+    chart_emit(node_id, 0, (int32_t)cnt, w, LVJB_REC_CHART_POINTS);
+    /* geometry: content height + chart type */
+    chart_emit(node_id, 1, h, (int32_t)lv_chart_get_type(chart), LVJB_REC_CHART_POINTS);
+    /* per series: y domain (packed, bias 32768) + ARGB color */
+    lv_chart_series_t *ser = NULL;
+    uint32_t idx = 0;
+    while ((ser = lv_chart_get_series_next(chart, ser)) != NULL && idx < CHART_SER_CAP) {
+        lv_color_t c = lv_chart_get_series_color(chart, ser);
+        uint32_t argb = 0xFF000000u | ((uint32_t)c.red << 16)
+                      | ((uint32_t)c.green << 8) | (uint32_t)c.blue;
+        int a = 0;   /* primary y; secondary-axis series: read via axis sec */
+        int32_t mn = e->ymin[a], mx = e->ymax[a];
+        if (mn < -32768 || mn > 32767 || mx < -32768 || mx > 32767) return false;
+        /* u32 assembly then one cast: the signed-shift chain miscompiled on
+         * clang 21 -O2 Termux (lesson 14 family — high half came out 0). */
+        uint32_t packed = (((uint32_t)(mn + 32768)) << 16)
+                        | ((uint32_t)(mx + 32768) & 0xFFFFu);
+        chart_emit(node_id, (uint16_t)(2 + idx), (int32_t)packed, (int32_t)argb,
+                   LVJB_REC_CHART_POINTS);
+        idx++;
+    }
+    return true;
+}
+
+/* Pressed-point feedback: ONE ALL-codes cb per subscribed chart. LVGL's
+ * chart already computes pressed_point_id on PRESSED/PRESSING and clears
+ * it on RELEASED (lv_chart.c:938-952); we read it back AFTER the class
+ * handler ran (event cb order: class constructor cb first, then added
+ * cbs) and emit the DATA-DOMAIN index. Pixel positions are Java's job
+ * (ChartProxy.xOf). Dedupe on index; RELEASE always emits -1 once. */
+static void chart_pressed_cb(lv_event_t *e)
+{
+    lv_obj_t *obj = lv_event_get_current_target(e);
+    lv_event_code_t code = lv_event_get_code(e);
+    if (code != LV_EVENT_PRESSED && code != LV_EVENT_PRESSING
+            && code != LV_EVENT_RELEASED && code != LV_EVENT_VALUE_CHANGED)
+        return;
+    uint32_t id = lvjb_registry_id_of(obj);
+    chart_ent *ent = chart_slot(id, false);
+    if (!ent || ent->node_id != id || !ent->pressed_on) return;
+    int32_t idx;
+    if (code == LV_EVENT_RELEASED) {
+        idx = -1;
+    } else {
+        uint32_t p = lv_chart_get_pressed_point(obj);
+        idx = (p == LV_CHART_POINT_NONE) ? -1 : (int32_t)p;
+    }
+    if (idx == ent->last_pressed) return;
+    ent->last_pressed = idx;
+    int32_t value = 0;
+    if (idx >= 0 && ent->nser > 0 && ent->series[0]) {
+        int32_t *ys = lv_chart_get_series_y_array(obj, ent->series[0]);
+        uint32_t cnt = lv_chart_get_point_count(obj);
+        if (ys && (uint32_t)idx < cnt) value = ys[idx];
+    }
+    chart_emit(id, 0, idx, value, LVJB_REC_CHART_PRESSED);
+}
+
+bool lvjb_display_chart_pressed(lv_obj_t *chart, uint32_t node_id, bool on)
+{
+    if (!lv_obj_has_class(chart, &lv_chart_class)) return false;
+    chart_ent *e = chart_slot(node_id, true);
+    if (!e) return false;
+    if (on && !e->pressed_on) {
+        lv_obj_add_event_cb(chart, chart_pressed_cb, LV_EVENT_ALL, NULL);
+        e->last_pressed = -2;
+    }
+    /* off: keep the cb installed (cheap, gated by pressed_on) — removing
+     * by fn pointer would also strip unrelated ALL-codes cbs. */
+    e->pressed_on = on;
+    if (!on) e->last_pressed = -2;
     return true;
 }
 

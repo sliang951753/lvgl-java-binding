@@ -50,6 +50,9 @@ public final class EventDispatcher {
     /** A1': TYPE_ANIM routing table (synthetic codes 1/2 collide with
      *  LvEventCode.PRESSED/PRESS_LOST numerically — separate space). */
     private final Map<Integer, Map<Integer, List<Listener>>> byNodeAnim = new java.util.HashMap<>();
+    /** Chart primitives: TYPE_CHART_POINTS / TYPE_CHART_PRESSED routing
+     *  (synthetic codes 0/1/2+ collide with the LvEventCode space). */
+    private final Map<Integer, Map<Integer, List<Listener>>> byNodeChart = new java.util.HashMap<>();
     private final Deque<Failure> failures = new ArrayDeque<>();
     private static final int MAX_FAILURES = 256;
 
@@ -82,16 +85,59 @@ public final class EventDispatcher {
         if (m.isEmpty()) table.remove(nodeId);
     }
 
-    /** H1: drop ALL listeners for a deleted node (both routing tables).
+    /** H1: drop ALL listeners for a deleted node (all routing tables).
      *  Call from the delete path (StateStore.delete does it automatically
      *  when wired via setDispatcher; reconcilers must call it too). */
     public void forgetNode(int nodeId) {
         byNode.remove(nodeId);
         byNodeAnim.remove(nodeId);
+        byNodeChart.remove(nodeId);
+    }
+
+    /** Chart primitives: subscribe to TYPE_CHART_POINTS / TYPE_CHART_PRESSED
+     *  records for a node (synthetic code space, separate from LvEventCode).
+     *  The listener sees EVERY chart record of that type for the node;
+     *  filter on eventCode/payload as needed. */
+    public void onChart(int nodeId, int recordType, Listener l) {
+        if (recordType != EventRecord.TYPE_CHART_POINTS
+                && recordType != EventRecord.TYPE_CHART_PRESSED)
+            throw new IllegalArgumentException("not a chart record type: " + recordType);
+        byNodeChart.computeIfAbsent(nodeId, k -> new java.util.HashMap<>())
+                   .computeIfAbsent(recordType, k -> new ArrayList<>())
+                   .add(l);
+    }
+
+    public void offChart(int nodeId, int recordType, Listener l) {
+        Map<Integer, List<Listener>> m = byNodeChart.get(nodeId);
+        if (m == null) return;
+        List<Listener> ls = m.get(recordType);
+        if (ls == null) return;
+        ls.remove(l);
+        if (ls.isEmpty()) m.remove(recordType);
+        if (m.isEmpty()) byNodeChart.remove(nodeId);
     }
 
     public void dispatch(EventRecord[] records) {
         for (EventRecord r : records) {
+            if (r.recordType == EventRecord.TYPE_CHART_POINTS
+                    || r.recordType == EventRecord.TYPE_CHART_PRESSED) {
+                Map<Integer, List<Listener>> cm = byNodeChart.get(r.nodeId);
+                if (cm != null) {
+                    List<Listener> cls = cm.get(r.recordType);
+                    if (cls != null) {
+                        Event ce = new Event(r);
+                        for (Listener l : cls) {
+                            try {
+                                l.onEvent(ce);
+                            } catch (Throwable t) {
+                                if (failures.size() == MAX_FAILURES) failures.poll();
+                                failures.add(new Failure(r.nodeId, r.eventCode, t));
+                            }
+                        }
+                    }
+                }
+                continue;
+            }
             Map<Integer, Map<Integer, List<Listener>>> table =
                     r.recordType == EventRecord.TYPE_ANIM ? byNodeAnim : byNode;
             Map<Integer, List<Listener>> m = table.get(r.nodeId);

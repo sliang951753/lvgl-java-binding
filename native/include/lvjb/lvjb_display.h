@@ -48,6 +48,19 @@ bool lvjb_display_spans(lv_obj_t *group, const uint8_t *blob, uint32_t len);
 /** Free per-node series bookkeeping (registry remove hook). */
 void lvjb_display_forget(uint32_t node_id);
 
+/* --- Chart primitives (append-only): data-domain readback ---------------- */
+
+/** CHART_GET_POINTS (150) pull: emit REC_CHART_POINTS records describing
+ *  the layout + data domain (ChartProxy shape). Header code 0 (point_cnt,
+ *  content w), geometry code 1 (content h, type), series code 2+idx
+ *  (packed y-range, ARGB color). Returns false for non-charts. */
+bool lvjb_display_chart_get_points(lv_obj_t *chart, uint32_t node_id);
+
+/** CHART_PRESSED (151) subscription switch. While on, the chart's press
+ *  events emit REC_CHART_PRESSED (index, first-series value); release
+ *  emits index -1. Installs ONE event cb per chart (idempotent). */
+bool lvjb_display_chart_pressed(lv_obj_t *chart, uint32_t node_id, bool on);
+
 /* --- W5: scale content (append-only) --- */
 
 /** SCALE_TEXT_SRC: "\n"-joined labels -> heap-owned NULL-terminated array

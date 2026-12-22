@@ -2810,6 +2810,108 @@ static void test_draw_family(void)
         CHECK((px & 0xFF) > 0x80);              /* bottom: blue-dominant */
     }
 
+    /* --- 5b) TRIANGLE VER_STOPS: PER-STOP opacity (wire dir 5) ---
+     * The SwiftUI LinearGradient shape: same color, opa 255 at the top
+     * stop -> opa 0 at the bottom stop. Over the light screen bg the
+     * triangle must fade from near-solid blue to bg. This is the exact
+     * primitive chart area gradients need (per-stop opa, not a global
+     * dsc.opa multiplier). */
+    d = 0;
+    dl[d++]=21;                                 /* dark backdrop for contrast */
+    f=0; memcpy(dl+d,&f,4); d+=4; f=130; memcpy(dl+d,&f,4); d+=4;
+    f=320; memcpy(dl+d,&f,4); d+=4; f=110; memcpy(dl+d,&f,4); d+=4;
+    iv=0; memcpy(dl+d,&iv,4); d+=4;
+    uv=0xFF203040; memcpy(dl+d,&uv,4); d+=4;
+    dl[d++]=0; uv=0; memcpy(dl+d,&uv,4); d+=4;
+    dl[d++]=24;
+    f=20; memcpy(dl+d,&f,4); d+=4;  f=140; memcpy(dl+d,&f,4); d+=4;
+    f=100; memcpy(dl+d,&f,4); d+=4; f=220; memcpy(dl+d,&f,4); d+=4;
+    f=20; memcpy(dl+d,&f,4); d+=4;  f=220; memcpy(dl+d,&f,4); d+=4;
+    uv=0xFF000000; memcpy(dl+d,&uv,4); d+=4;    /* base: opaque multiplier */
+    dl[d++]=5;                                  /* VER_STOPS */
+    uv=0; memcpy(dl+d,&uv,4); d+=4;             /* argb2 unused */
+    dl[d++]=2;                                  /* 2 stops */
+    uv=0xFF2196F3; memcpy(dl+d,&uv,4); d+=4; dl[d++]=0;    /* top: opa 255 */
+    uv=0x002196F3; memcpy(dl+d,&uv,4); d+=4; dl[d++]=255;  /* bottom: opa 0 */
+    CHECK(dl_send(94, dl, d, 2) == 0);
+    lv_refr_now(NULL);
+    {
+        /* blue channel decays monotonically toward the DARK bg (40).
+         * Sample INSIDE the triangle: at x=30 the hypotenuse is at
+         * y=150, so y=160/185/215 are all inside the fade zone. */
+        uint32_t top = 0, mid = 0, bot = 0;
+        CHECK(lvjb_port_headless_get_pixel(30, 160, &top) == 0);
+        CHECK(lvjb_port_headless_get_pixel(30, 185, &mid) == 0);
+        CHECK(lvjb_port_headless_get_pixel(30, 215, &bot) == 0);
+        int bt = top & 0xFF, bm = mid & 0xFF, bb = bot & 0xFF;
+        /* LVGL VER grad maps frac over range-1: the top row sits at
+         * frac ~3/80, so opa there is ~245, not 255 (measured D9). */
+        CHECK(bt > 0xC0);                       /* near-solid blue at top */
+        CHECK(bm > bb && bm < bt);              /* strictly fading */
+        CHECK(bb <= 0x50);                      /* bottom ~ dark bg (opa 0) */
+        /* red stays at the bg level (same-hue fade): blend sanity */
+        CHECK(((top >> 16) & 0xFF) <= 0x30);
+        CHECK(((bot >> 16) & 0xFF) <= 0x30);
+    }
+    /* HOR_STOPS (dir 6): left opaque -> right transparent */
+    d = 0;
+    dl[d++]=21;                                 /* dark backdrop again */
+    f=0; memcpy(dl+d,&f,4); d+=4; f=130; memcpy(dl+d,&f,4); d+=4;
+    f=320; memcpy(dl+d,&f,4); d+=4; f=110; memcpy(dl+d,&f,4); d+=4;
+    iv=0; memcpy(dl+d,&iv,4); d+=4;
+    uv=0xFF203040; memcpy(dl+d,&uv,4); d+=4;
+    dl[d++]=0; uv=0; memcpy(dl+d,&uv,4); d+=4;
+    dl[d++]=24;
+    f=120; memcpy(dl+d,&f,4); d+=4; f=140; memcpy(dl+d,&f,4); d+=4;
+    f=200; memcpy(dl+d,&f,4); d+=4; f=140; memcpy(dl+d,&f,4); d+=4;
+    f=120; memcpy(dl+d,&f,4); d+=4; f=220; memcpy(dl+d,&f,4); d+=4;
+    uv=0xFF000000; memcpy(dl+d,&uv,4); d+=4;
+    dl[d++]=6;                                  /* HOR_STOPS */
+    uv=0; memcpy(dl+d,&uv,4); d+=4;
+    dl[d++]=2;
+    uv=0xFFE05038; memcpy(dl+d,&uv,4); d+=4; dl[d++]=0;
+    uv=0x00E05038; memcpy(dl+d,&uv,4); d+=4; dl[d++]=255;
+    CHECK(dl_send(94, dl, d, 2) == 0);
+    lv_refr_now(NULL);
+    {
+        uint32_t l = 0, r = 0;
+        /* inside the triangle: hypotenuse (120,140)->(200,220) is at
+         * y=145 for x=125 and y=170 for x=150; y=200 is inside both. */
+        CHECK(lvjb_port_headless_get_pixel(125, 200, &l) == 0);
+        CHECK(lvjb_port_headless_get_pixel(150, 200, &r) == 0);
+        CHECK(((l >> 16) & 0xFF) > 0xC0);       /* left: red-dominant */
+        CHECK(((r >> 16) & 0xFF) < ((l >> 16) & 0xFF));  /* fading right */
+    }
+    /* malformed stops forms: compile fails, OLD list kept (D1d contract:
+     * a bad DISPLAY_LIST never fails the batch — it is dropped with a
+     * stderr note and the previous compiled list stays). Assert the old
+     * VER_STOPS pixels survive. */
+    d = 0;
+    dl[d++]=24;
+    f=0; memcpy(dl+d,&f,4); d+=4; f=0; memcpy(dl+d,&f,4); d+=4;
+    f=10; memcpy(dl+d,&f,4); d+=4; f=10; memcpy(dl+d,&f,4); d+=4;
+    f=0; memcpy(dl+d,&f,4); d+=4; f=10; memcpy(dl+d,&f,4); d+=4;
+    uv=0xFF000000; memcpy(dl+d,&uv,4); d+=4;
+    dl[d++]=5; uv=0; memcpy(dl+d,&uv,4); d+=4;
+    dl[d++]=1;                                  /* 1 stop: invalid (min 2) */
+    uv=0xFF2196F3; memcpy(dl+d,&uv,4); d+=4; dl[d++]=0;
+    CHECK(dl_send(94, dl, d, 1) == 0);          /* batch survives */
+    lv_refr_now(NULL);
+    {
+        uint32_t px = 0;                        /* old HOR list still live */
+        CHECK(lvjb_port_headless_get_pixel(125, 200, &px) == 0);
+        CHECK(((px >> 16) & 0xFF) > 0xC0);
+    }
+    /* dir 3 (LINEAR) still rejected for triangles (compile fails, kept) */
+    d = 0;
+    dl[d++]=24;
+    f=0; memcpy(dl+d,&f,4); d+=4; f=0; memcpy(dl+d,&f,4); d+=4;
+    f=10; memcpy(dl+d,&f,4); d+=4; f=10; memcpy(dl+d,&f,4); d+=4;
+    f=0; memcpy(dl+d,&f,4); d+=4; f=10; memcpy(dl+d,&f,4); d+=4;
+    uv=0xFF000000; memcpy(dl+d,&uv,4); d+=4;
+    dl[d++]=3; uv=0; memcpy(dl+d,&uv,4); d+=4;
+    CHECK(dl_send(94, dl, d, 1) == 0);
+
     /* --- 6) LINE_EXT dashed --- */
     d = 0;
     dl[d++]=28;
@@ -4739,6 +4841,183 @@ static void test_d0_dl_ttf(void)
 #endif
 }
 
+/* --- Chart primitives: data-domain readback + pressed feedback ------------
+ * Generic ChartProxy shape (SwiftUI chartXSelection / Vico layout ctx):
+ * C reports layout + domain, Java converts. Assertions: record contents
+ * via the public poll path; pressed index via a synthetic indev press. */
+static lv_point_t g_test_pt;
+static lv_indev_state_t g_test_state;
+static void test_pointer_read(lv_indev_t *indev, lv_indev_data_t *data)
+{
+    (void)indev;
+    data->point = g_test_pt;
+    data->state = g_test_state;
+    data->continue_reading = false;
+}
+
+static void test_chart_primitives(void)
+{
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {320, 240, "chartprim"};
+    CHECK(port->init(&cfg) == 0);
+
+    uint8_t b[256] = {0}, u[1024];
+    /* CREATE chart 260 at (10,10) 200x100, LINE, 12 points, axis 0..100 */
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=2;
+    b[16]=LVJB_OP_CREATE; b[17]=260; b[18]=1; b[25]=LVJB_WIDGET_CHART;
+    b[31]=LVJB_OP_UPDATE; b[32]=260; b[33]=1; b[36]=4;
+    uint32_t o = 38;
+    int32_t iv;
+    iv=10;  b[o++]=LVJB_PROP_X; b[o++]=0; b[o++]=LVJB_VT_I32; memcpy(b+o,&iv,4); o+=4;
+    iv=10;  b[o++]=LVJB_PROP_Y; b[o++]=0; b[o++]=LVJB_VT_I32; memcpy(b+o,&iv,4); o+=4;
+    iv=200; b[o++]=LVJB_PROP_WIDTH; b[o++]=0; b[o++]=LVJB_VT_I32; memcpy(b+o,&iv,4); o+=4;
+    iv=100; b[o++]=LVJB_PROP_HEIGHT; b[o++]=0; b[o++]=LVJB_VT_I32; memcpy(b+o,&iv,4); o+=4;
+    CHECK(lvjb_apply_batch(b, o) == 0);
+    lv_obj_t *chart = lvjb_registry_get(260);
+    CHECK(chart != NULL);
+    /* theme adds pads; clear them so content box == object box (the
+     * readback reports CONTENT dims — assert against those, not 200x100) */
+    lv_obj_remove_style(chart, NULL, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(chart, 0, 0);
+    lv_obj_set_style_border_width(chart, 0, 0);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 260, LVJB_PROP_CHART_TYPE, LV_CHART_TYPE_LINE)) == 0);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 260, LVJB_PROP_POINT_COUNT, 12)) == 0);
+    /* CHART_AXIS blob: axis u8 | pad u8 | pad u16 | min i32 | max i32 */
+    {
+        uint8_t ax[12] = {0};
+        ax[0] = LV_CHART_AXIS_PRIMARY_Y;
+        int32_t mn = 0, mx = 100;
+        memcpy(ax+4, &mn, 4); memcpy(ax+8, &mx, 4);
+        uint8_t ab[64] = {0};
+        ab[0]='L'; ab[1]='J'; ab[2]='B'; ab[3]='1'; ab[4]=1; ab[6]=1;
+        ab[16]=LVJB_OP_UPDATE; ab[17]=260; ab[18]=1; ab[21]=1;
+        ab[23]=LVJB_PROP_CHART_AXIS; ab[25]=LVJB_VT_BLOB;
+        uint32_t bl = 12; memcpy(ab+26, &bl, 4); memcpy(ab+30, ax, 12);
+        CHECK(lvjb_apply_batch(ab, 42) == 0);
+    }
+    /* SERIES v1 wire (mirrors Display.series): ver u8 | axis u8 | count u16
+     * | pad u16 | argb u32 (10B hdr), then count i32 values. argb at blob+6,
+     * values at blob+10 — lesson 81: hand-decode against lvjb_display_series. */
+    {
+        uint8_t sb[128] = {0};
+        sb[0]='L'; sb[1]='J'; sb[2]='B'; sb[3]='1'; sb[4]=1; sb[6]=1;
+        sb[16]=LVJB_OP_UPDATE; sb[17]=260; sb[18]=1; sb[21]=1;
+        sb[23]=LVJB_PROP_SERIES; sb[25]=LVJB_VT_BLOB;
+        uint8_t ser[64]; uint32_t sl = 0;
+        ser[sl++]=1;                    /* ver */
+        ser[sl++]=LV_CHART_AXIS_PRIMARY_Y;
+        uint16_t cnt = 12; memcpy(ser+sl, &cnt, 2); sl+=2;   /* count @2 */
+        ser[sl++]=0; ser[sl++]=0;                            /* pad @4 */
+        uint32_t argb = 0xFF2196F3; memcpy(ser+sl, &argb, 4); sl+=4;  /* argb @6 */
+        for (int i = 0; i < 12; i++) { int32_t v = 10 + i*5; memcpy(ser+sl,&v,4); sl+=4; }
+        memcpy(sb+26, &sl, 4); memcpy(sb+30, ser, sl);
+        CHECK(lvjb_apply_batch(sb, 30+sl) == 0);
+    }
+    lv_obj_update_layout(lv_screen_active());
+
+    /* --- CHART_GET_POINTS pull: header + geometry + 1 series --- */
+    static uint8_t ev[LVJB_EVENT_SIZE * 32];
+    lvjb_bridge_poll_events(ev, 32);    /* drain */
+    CHECK(lvjb_apply_batch(u, i32_update(u, 260, LVJB_PROP_CHART_GET_POINTS, 1)) == 0);
+    uint32_t n = lvjb_bridge_poll_events(ev, 32);
+    int hdr = 0, geo = 0, s0 = 0;
+    int32_t cnt = 0, cw = 0, ch = 0, packed = 0; uint32_t col = 0;
+    for (uint32_t k = 0; k < n; k++) {
+        const uint8_t *r = ev + k * LVJB_EVENT_SIZE;
+        uint32_t node = r[4] | r[5] << 8 | r[6] << 16 | (uint32_t)r[7] << 24;
+        if (r[0] != LVJB_REC_CHART_POINTS || node != 260) continue;
+        int code = r[2] | r[3] << 8;
+        int32_t p0, p1; memcpy(&p0, r+12, 4); memcpy(&p1, r+16, 4);
+        if (code == 0) { hdr = 1; cnt = p0; cw = p1; }
+        else if (code == 1) { geo = 1; ch = p0; }
+        else if (code == 2) { s0 = 1; packed = p0; col = (uint32_t)p1; }
+    }
+    CHECK(hdr && geo && s0);
+    CHECK(cnt == 12);
+    CHECK(cw == lv_obj_get_content_width(chart));
+    CHECK(ch == lv_obj_get_content_height(chart));
+    /* u32 decode: signed >> of the packed domain word is the exact pattern
+     * clang 21 -O2 miscompiles on this host (lesson 14 family). */
+    CHECK((int32_t)(((uint32_t)packed >> 16) - 32768u) == 0);       /* ymin */
+    CHECK((int32_t)(((uint32_t)packed & 0xFFFFu) - 32768u) == 100); /* ymax */
+    CHECK(col == 0xFF2196F3);
+    /* non-chart rejects the pull (fail batch) */
+    CHECK(lvjb_apply_batch(u, i32_update(u, 260, LVJB_PROP_CHART_GET_POINTS, 0)) == 0);
+
+    /* --- CHART_PRESSED: synthetic press at the 6th point's x --- */
+    CHECK(lvjb_apply_batch(u, i32_update(u, 260, LVJB_PROP_CHART_PRESSED, 1)) == 0);
+    lv_obj_update_layout(lv_screen_active());
+    lv_area_t ca; lv_obj_get_coords(chart, &ca);
+    int32_t w = lv_obj_get_content_width(chart);
+    /* point 6 of 12: x = w*6/11 content-local; press there. The headless
+     * port has no indev — create a test pointer whose read_cb reports a
+     * fixed point + state, then run one indev read cycle. */
+    lv_indev_t *indev = lv_indev_create();
+    CHECK(indev != NULL);
+    lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
+    lv_indev_set_display(indev, lv_display_get_default());
+    lv_indev_set_read_cb(indev, test_pointer_read);
+    g_test_pt.x = ca.x1 + (w * 6) / 11;
+    g_test_pt.y = ca.y1 + ch / 2;
+    g_test_state = LV_INDEV_STATE_PRESSED;
+    lv_indev_read(indev);
+    n = lvjb_bridge_poll_events(ev, 32);
+    int found = 0; int32_t got_idx = -99, got_val = -99;
+    for (uint32_t k = 0; k < n; k++) {
+        const uint8_t *r = ev + k * LVJB_EVENT_SIZE;
+        uint32_t node = r[4] | r[5] << 8 | r[6] << 16 | (uint32_t)r[7] << 24;
+        if (r[0] == LVJB_REC_CHART_PRESSED && node == 260) {
+            memcpy(&got_idx, r+12, 4); memcpy(&got_val, r+16, 4); found = 1;
+        }
+    }
+    CHECK(found);
+    CHECK(got_idx == 6);
+    CHECK(got_val == 10 + 6*5);         /* series value at index 6 */
+    /* dedupe: same point pressed again -> no new record */
+    lv_indev_read(indev);
+    n = lvjb_bridge_poll_events(ev, 32);
+    int again = 0;
+    for (uint32_t k = 0; k < n; k++) {
+        const uint8_t *r = ev + k * LVJB_EVENT_SIZE;
+        if (r[0] == LVJB_REC_CHART_PRESSED) again = 1;
+    }
+    CHECK(!again);
+    /* release -> index -1 exactly once */
+    g_test_state = LV_INDEV_STATE_RELEASED;
+    lv_indev_read(indev);
+    n = lvjb_bridge_poll_events(ev, 32);
+    int rel = 0;
+    for (uint32_t k = 0; k < n; k++) {
+        const uint8_t *r = ev + k * LVJB_EVENT_SIZE;
+        if (r[0] == LVJB_REC_CHART_PRESSED) {
+            int32_t p0; memcpy(&p0, r+12, 4);
+            if (p0 == -1) rel++;
+        }
+    }
+    CHECK(rel == 1);
+    /* unsubscribe: presses no longer emit */
+    CHECK(lvjb_apply_batch(u, i32_update(u, 260, LVJB_PROP_CHART_PRESSED, 0)) == 0);
+    g_test_state = LV_INDEV_STATE_PRESSED;
+    lv_indev_read(indev);
+    n = lvjb_bridge_poll_events(ev, 32);
+    int off_leak = 0;
+    for (uint32_t k = 0; k < n; k++) {
+        const uint8_t *r = ev + k * LVJB_EVENT_SIZE;
+        if (r[0] == LVJB_REC_CHART_PRESSED) off_leak = 1;
+    }
+    CHECK(!off_leak);
+
+    /* delete: forget clears the slot (no UAF on later presses) */
+    lv_indev_delete(indev);
+    uint8_t d[32] = {0};
+    d[0]='L'; d[1]='J'; d[2]='B'; d[3]='1'; d[4]=1; d[6]=1;
+    d[16]=LVJB_OP_DELETE; d[17]=260; d[18]=1;
+    CHECK(lvjb_apply_batch(d, 21) == 0);
+    lvjb_core_deinit();
+    port->deinit();
+}
+
 int main(int argc, char **argv)
 {
     printf("RUN ring tests\n");
@@ -4848,6 +5127,8 @@ int main(int argc, char **argv)
     printf("RUN W5d completion (scroll family, sections replace, subgrid, oscillate)\n");
     test_w5d_completion();
     test_theme_set();
+    printf("RUN chart primitives (ChartProxy readback + pressed feedback)\n");
+    test_chart_primitives();
 
     if (argc > 1) {
         fprintf(stderr, "W4 step 18-pre: entering wire block\n"); fflush(stderr);

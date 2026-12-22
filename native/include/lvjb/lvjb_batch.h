@@ -320,6 +320,23 @@ enum lvjb_prop_id {
                                        * untouched bindings keep their running
                                        * transitions. Must be sent AFTER any
                                        * STYLE_CLEAR for the same node. */
+    /* Chart primitives (append-only). Generic data-domain readback —
+     * the ChartProxy shape (SwiftUI chartXSelection / Vico layout ctx):
+     * C reports layout + domain parameters, Java converts both ways. */
+    LVJB_PROP_CHART_GET_POINTS = 150, /* I32 1: command-shaped pull. Emits
+                                       * REC_CHART_POINTS (8) records, event_code
+                                       * 0 = header (p0 = point_count, p1 =
+                                       * content w), 1 = geometry (p0 = content h,
+                                       * p1 = type), 2+idx = series (p0 = y-range
+                                       * packed (min+32768)<<16|(max+32768),
+                                       * p1 = ARGB color). Java ChartProxy maps
+                                       * value<->pixel both ways. */
+    LVJB_PROP_CHART_PRESSED    = 151, /* I32 0/1: subscribe pressed-point
+                                       * feedback. While on, PRESSED/PRESSING
+                                       * emit REC_CHART_PRESSED (9): payload0
+                                       * = point index (data domain x),
+                                       * payload1 = first-series value at it;
+                                       * RELEASED emits index = -1. */
 };
 
 /** Event mask bits (mirrors EventMask.java). */
