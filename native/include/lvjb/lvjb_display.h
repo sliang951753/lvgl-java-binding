@@ -61,6 +61,11 @@ bool lvjb_display_chart_get_points(lv_obj_t *chart, uint32_t node_id);
  *  emits index -1. Installs ONE event cb per chart (idempotent). */
 bool lvjb_display_chart_pressed(lv_obj_t *chart, uint32_t node_id, bool on);
 
+/** CHART_AREA_FILL (prop 152): bitmask, bit i = fade-fill under series i.
+ *  Drawn in the chart's own draw pass (DRAW_TASK_ADDED, official demo shape)
+ *  from the live line points — same frame/coords/scroll as the line. */
+bool lvjb_display_chart_area_fill(lv_obj_t *chart, uint32_t node_id, uint32_t mask);
+
 /* --- W5: scale content (append-only) --- */
 
 /** SCALE_TEXT_SRC: "\n"-joined labels -> heap-owned NULL-terminated array

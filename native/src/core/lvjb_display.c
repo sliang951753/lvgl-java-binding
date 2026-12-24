@@ -56,6 +56,9 @@ typedef struct {
     /* CHART_PRESSED subscription state */
     bool pressed_on;
     int32_t last_pressed;           /* dedupe; -2 = never reported */
+    /* CHART_AREA_FILL: bit i = fade-fill series i (see lvjb_display.c cb) */
+    uint32_t fill_mask;
+    bool fill_on;                   /* DRAW_TASK_ADDED cb installed */
 } chart_ent;
 
 #define CHART_CAP 32
@@ -306,6 +309,105 @@ bool lvjb_display_chart_pressed(lv_obj_t *chart, uint32_t node_id, bool on)
      * by fn pointer would also strip unrelated ALL-codes cbs. */
     e->pressed_on = on;
     if (!on) e->last_pressed = -2;
+    return true;
+}
+
+/* --- CHART_AREA_FILL: fade fill under series lines -------------------------
+ * SwiftUI AreaMark.foregroundStyle(LinearGradient) / Compose drawBehind
+ * equivalent: the fill is a declarative style OF THE SERIES, drawn in the
+ * chart's OWN draw pass via LV_EVENT_DRAW_TASK_ADDED (official widgets-demo
+ * shape, lv_demo_widgets_analytics.c chart_event_cb). It consumes the very
+ * points array the line task consumes, in the same frame with the same
+ * coords/scroll — desync is impossible by construction. Pure C: no upcall,
+ * no Java at draw time, no mirrored state. */
+static void chart_area_fill_cb(lv_event_t *e)
+{
+    lv_obj_t *obj = lv_event_get_target(e);
+    uint32_t id = lvjb_registry_id_of(obj);
+    chart_ent *ent = chart_slot(id, false);
+    if (!ent || ent->node_id != id || !ent->fill_mask) return;
+
+    lv_draw_task_t *task = lv_event_get_param(e);
+    lv_draw_dsc_base_t *base = lv_draw_task_get_draw_dsc(task);
+    lv_draw_line_dsc_t *line = lv_draw_task_get_line_dsc(task);
+    if (base->part != LV_PART_ITEMS || !line || line->point_cnt < 2) return;
+
+    /* id1 counts DOWN over series (lv_chart.c draw_series_line walks
+     * LV_LL_READ_BACK = creation order reversed). Public LVGL has neither
+     * a hidden getter nor a series index; our bookkeeping IS the creation
+     * order and this binding never hides series (SERIES is a full
+     * declarative replace), so index ent->series by id1 directly. */
+    if (base->id1 >= ent->nser || !ent->series[base->id1]) return;
+    uint32_t idx = base->id1;
+    if (!(ent->fill_mask & (1u << idx))) return;
+    lv_color_t col = lv_chart_get_series_color(obj, ent->series[idx]);
+
+    lv_area_t oc; lv_obj_get_coords(obj, &oc);
+    int32_t full_h = lv_obj_get_height(obj);
+    if (full_h <= 0) return;
+
+    for (uint32_t i = 0; i + 1 < line->point_cnt; i++) {
+        lv_point_precise_t p1 = line->points[i], p2 = line->points[i + 1];
+        /* gaps in the data (POINT_NONE) break the fill like they break the line */
+        if (p1.x == LV_DRAW_LINE_POINT_NONE || p1.y == LV_DRAW_LINE_POINT_NONE ||
+            p2.x == LV_DRAW_LINE_POINT_NONE || p2.y == LV_DRAW_LINE_POINT_NONE)
+            continue;
+        int32_t ylo = (int32_t)LV_MIN(p1.y, p2.y);
+        int32_t yhi = (int32_t)LV_MAX(p1.y, p2.y);
+        int32_t fu = (ylo - oc.y1) * 255 / full_h;
+        int32_t fl = (yhi - oc.y1) * 255 / full_h;
+        if (fu < 0) fu = 0; if (fu > 255) fu = 255;
+        if (fl < 0) fl = 0; if (fl > 255) fl = 255;
+
+        /* triangle between the segment and its lower endpoint's horizontal */
+        lv_draw_triangle_dsc_t tri;
+        lv_draw_triangle_dsc_init(&tri);
+        tri.p[0].x = (int32_t)p1.x; tri.p[0].y = (int32_t)p1.y;
+        tri.p[1].x = (int32_t)p2.x; tri.p[1].y = (int32_t)p2.y;
+        tri.p[2].x = (int32_t)(p1.y < p2.y ? p1.x : p2.x);
+        tri.p[2].y = yhi;
+        tri.grad.dir = LV_GRAD_DIR_VER;
+        tri.grad.stops[0].color = col;
+        tri.grad.stops[0].opa = (lv_opa_t)(255 - fu);
+        tri.grad.stops[0].frac = 0;
+        tri.grad.stops[1].color = col;
+        tri.grad.stops[1].opa = (lv_opa_t)(255 - fl);
+        tri.grad.stops[1].frac = 255;
+        lv_draw_triangle(base->layer, &tri);
+
+        /* rect from the lower endpoint down to the object bottom */
+        lv_draw_rect_dsc_t rect;
+        lv_draw_rect_dsc_init(&rect);
+        rect.bg_grad.dir = LV_GRAD_DIR_VER;
+        rect.bg_grad.stops[0].color = col;
+        rect.bg_grad.stops[0].frac = 0;
+        rect.bg_grad.stops[0].opa = (lv_opa_t)(255 - fl);
+        rect.bg_grad.stops[1].color = col;
+        rect.bg_grad.stops[1].frac = 255;
+        rect.bg_grad.stops[1].opa = 0;
+        lv_area_t ra;
+        ra.x1 = (int32_t)LV_MIN(p1.x, p2.x);
+        ra.x2 = (int32_t)LV_MAX(p1.x, p2.x);
+        ra.y1 = yhi;
+        ra.y2 = oc.y2;
+        if (ra.y2 >= ra.y1) lv_draw_rect(base->layer, &rect, &ra);
+    }
+}
+
+bool lvjb_display_chart_area_fill(lv_obj_t *chart, uint32_t node_id, uint32_t mask)
+{
+    if (!lv_obj_has_class(chart, &lv_chart_class)) return false;
+    chart_ent *e = chart_slot(node_id, true);
+    if (!e) return false;
+    e->fill_mask = mask;
+    if (mask && !e->fill_on) {
+        lv_obj_add_event_cb(chart, chart_area_fill_cb, LV_EVENT_DRAW_TASK_ADDED, NULL);
+        lv_obj_set_send_draw_task_events(chart, true);
+        e->fill_on = true;
+    }
+    /* mask=0 keeps the cb installed, gated by fill_mask (same policy as
+     * CHART_PRESSED: removal by fn pointer could strip unrelated cbs). */
+    lv_obj_invalidate(chart);
     return true;
 }
 

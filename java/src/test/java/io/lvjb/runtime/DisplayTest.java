@@ -125,4 +125,11 @@ class DisplayTest {
         assertEquals(70, PropId.CHART_TYPE);
         assertEquals(93, PropId.SPIN_ARC);
     }
+
+    @Test void chartAreaFillPropAppended() {
+        /* append-only wire contract: 152 follows CHART_PRESSED (151) */
+        assertEquals(150, PropId.CHART_GET_POINTS);
+        assertEquals(151, PropId.CHART_PRESSED);
+        assertEquals(152, PropId.CHART_AREA_FILL);
+    }
 }

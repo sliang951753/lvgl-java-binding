@@ -572,6 +572,9 @@ static bool chart_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
             return lvjb_display_chart_get_points(o, lvjb_registry_id_of(o));
         case LVJB_PROP_CHART_PRESSED:
             return lvjb_display_chart_pressed(o, lvjb_registry_id_of(o), v->i32 != 0);
+        case LVJB_PROP_CHART_AREA_FILL:
+            return lvjb_display_chart_area_fill(o, lvjb_registry_id_of(o),
+                                                (uint32_t)v->i32);
         case LVJB_PROP_CHART_AXIS:
             return v->type == LVJB_VT_BLOB &&
                    lvjb_display_chart_axis(o, v->blob, v->blob_len);

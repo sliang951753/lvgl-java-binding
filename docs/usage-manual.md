@@ -145,6 +145,30 @@ Rules:
   El is handed to children()/applyIf; after that, builder calls copy.
   Semantics are the old immutable ones — reuse of a shared El is safe.
 
+## 6c. Chart decorations: style the series, don't mirror geometry
+
+The area gradient under a LINE/CURVE series is a **declarative prop**:
+
+```java
+El.of(WidgetType.CHART.wire)
+  .prop(PropId.SERIES, seriesBlob)
+  .prop(PropId.CHART_AREA_FILL, 0b11);   // bit i = fade-fill series i
+```
+
+C draws the fill in the chart's OWN draw pass from the live line points
+(`DRAW_TASK_ADDED`, the official widgets-demo algorithm): same frame,
+same coords, same scroll as the line — it cannot desync while scrolling
+or animating. Palette switches cost nothing extra: the fill reads the
+series color at draw time. `mask=0` removes the fill.
+
+Do NOT rebuild the fill as a sibling canvas fed by mirrored events
+(CHART_GET_POINTS + REC_SCROLL): the line moves every render frame while
+the mirror updates a beat late and coalescible records drop frames —
+that design desyncs by construction (design.md lesson 97). Sibling
+overlays remain right for *selection* decorations (pressed ring, value
+bubble) driven by CHART_PRESSED + ChartProxy, which tolerate a beat of
+latency because they appear on discrete press events, not every frame.
+
 ## 7. Quick checklist
 
 | Situation | Rule |
@@ -154,4 +178,7 @@ Rules:
 | Diff B depends on diff A | Submit A before collecting B; no pump needed (§3) |
 | Need to observe C's reaction | Pump bounded ticks, then assert (§4) |
 | Periodic data updates | Main loop only; never pump during declaration (§4) |
+| Chart area gradient | `CHART_AREA_FILL` prop, never a mirrored sibling canvas (§6c) |
+| Props order matters (STYLE_CLEAR etc.) | Prop maps are LinkedHashMap — declaration order IS wire order |
+| Assembling children in pieces | One `children()` call — it REPLACES, not appends |
 | Any of the above | State thread only (§5) |

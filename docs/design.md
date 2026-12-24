@@ -954,6 +954,49 @@ wire IDs; per-type C vtable; facades stay state-only).
     must unsubscribe through the same removeDependent path that clears
     pending marks — otherwise a stale pending entry on a dropped cell
     re-dirties the scope forever (same family as lesson 91).
+94. **HashMap silently destroys DECLARATION order in prop maps**: props
+    whose semantics depend on send order (STYLE_CLEAR before STYLE_EXT,
+    TRANSITION policy before its target) break the moment iteration order
+    is hash order. El prop maps must be LinkedHashMap; the perf batch's
+    HashMap swap produced a 79% parity regression that looked like a
+    rendering bug. Byte-level wire diff (first differing offset + node
+    prop sequence) identified it in one pass — measure bytes before
+    theorising about pixels.
+95. **children() REPLACES, it does not append**: two children() calls on
+    the same El silently drop the first list. Compose-style builders
+    differ here; document at the call site when a node's children are
+    assembled in pieces (chart + scale + overlay must ride ONE call).
+96. **A pull that forces layout inside the echo-suppression window eats
+    FIRST-settle SIZE records**: CHART_GET_POINTS calls
+    lv_obj_update_layout while suppression is on; subscribed siblings
+    settle for the first time exactly there, their SIZE_CHANGED records
+    are dropped as "echo", and coords never change again — canvases stay
+    stuck at creation defaults forever. Explicitly-requested layout
+    feedback is NOT an echo: pop/push suppression around the layout pass
+    only. Control assertion: ordinary W/H UPDATE echoes stay suppressed.
+97. **An event-mirrored sibling decoration can never stay in sync with
+    self-drawn content**: lv_chart draws its line from live
+    coords+scroll EVERY frame; a sibling canvas rebuilt from mirrored
+    Java state updates a beat late (and coalescible records drop frames).
+    The fix is architectural, not offset tuning: make the decoration a
+    declarative style of the series (CHART_AREA_FILL, prop 152) drawn in
+    the chart's OWN DRAW_TASK_ADDED pass from the live points array —
+    the official demo's shape, SwiftUI AreaMark / Compose drawBehind
+    equivalent. One geometry source, one clock: desync impossible.
+98. **lv_obj_remove_style(obj, NULL, part) wipes the LOCAL style too**:
+    geometry (x/y/w/h) and part styles (ITEMS line width/opa) set before
+    it are gone; a chart whose ITEMS line width fell to 0 stops emitting
+    line draw tasks entirely (init_draw_line_dsc early-returns), so a
+    DRAW_TASK_ADDED observer sees only MAIN-part tasks and "nothing
+    happens". In fixtures: remove styles FIRST, then set geometry and
+    explicitly restore line width/opa.
+99. **Hand-built wire fixtures: three silent truncation traps** (all
+    cost a debug cycle this round): CREATE id/parent are u32 LE (a u8
+    write truncates 290→34 and the node lands under the wrong id);
+    UPDATE prop count lives at offset 35 (not 36 — 36 is inside the
+    first prop id); SERIES v2 header is SIX bytes (ver|nser|count u16|
+    pad u16) — omitting the pad makes the length precheck reject the
+    blob and the batch logs "unknown prop ignored" while returning 0.
 
 
 

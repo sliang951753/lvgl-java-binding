@@ -5134,6 +5134,167 @@ static void test_chart_primitives(void)
     port->deinit();
 }
 
+/* --- CHART_AREA_FILL (prop 152): same-pass fade fill ------------------------
+ * RED-first contract: the fill is drawn in the chart's OWN draw pass from the
+ * live line points (official demo DRAW_TASK_ADDED shape). Assertions:
+ *   1. tinted pixels below the line, none above, gradient fades with y
+ *   2. after lv_obj_scroll_by the tinted column profile shifts by EXACTLY
+ *      the scroll delta (same-frame sync — the desync bug this replaces)
+ *   3. mask bit selects the series (bit0 only → red fill, no blue fill)
+ *   4. mask=0 removes the fill entirely
+ */
+#if LVJB_PORT_HEADLESS
+static int af_is_bg(int x, int y)   /* white within tolerance */
+{
+    uint32_t got = 0;
+    if (lvjb_port_headless_get_pixel(x, y, &got) != 0) return 0;
+    return ((got >> 16) & 0xFF) >= 250 && ((got >> 8) & 0xFF) >= 250
+           && (got & 0xFF) >= 250;
+}
+/* tint strength: how far the pixel moved from white towards the channel */
+static int af_tint(int x, int y, int shift)
+{
+    uint32_t got = 0;
+    if (lvjb_port_headless_get_pixel(x, y, &got) != 0) return -1;
+    return 255 - (int)((got >> shift) & 0xFF);
+}
+#endif
+
+static void test_chart_area_fill(void)
+{
+#if LVJB_PORT_HEADLESS
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {320, 240, "areafill"};
+    CHECK(port->init(&cfg) == 0);
+
+    uint8_t b[256] = {0}, u[1024];
+    /* CREATE chart 290, then geometry via the shared helpers (u32 LE ids) */
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=1;
+    b[16]=LVJB_OP_CREATE; b[17]=34; b[18]=1; b[25]=LVJB_WIDGET_CHART; /* id 290 LE */
+    CHECK(lvjb_apply_batch(b, 31) == 0);
+    lv_obj_t *chart = lvjb_registry_get(290);
+    CHECK(chart != NULL);
+    /* deterministic canvas FIRST: remove_style(NULL) wipes the local style
+     * too (lesson: it would erase geometry set before it) */
+    lv_obj_remove_style(chart, NULL, LV_PART_MAIN);
+    lv_obj_remove_style(chart, NULL, LV_PART_ITEMS);
+    lv_obj_remove_style(chart, NULL, LV_PART_INDICATOR);
+    lv_obj_set_style_bg_color(chart, lv_color_white(), 0);
+    lv_obj_set_style_bg_opa(chart, LV_OPA_COVER, 0);
+    lv_obj_set_style_pad_all(chart, 0, 0);
+    lv_obj_set_style_border_width(chart, 0, 0);
+    lv_obj_set_style_radius(chart, 0, 0);
+    /* remove_style wiped the theme's ITEMS line width/opa too — the line
+     * task is only created when width>0 && opa>MIN. Restore explicitly. */
+    lv_obj_set_style_line_width(chart, 2, LV_PART_ITEMS);
+    lv_obj_set_style_line_opa(chart, LV_OPA_COVER, LV_PART_ITEMS);
+    lv_obj_set_style_line_color(chart, lv_color_black(), LV_PART_ITEMS);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 290, LVJB_PROP_X, 10)) == 0);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 290, LVJB_PROP_Y, 10)) == 0);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 290, LVJB_PROP_WIDTH, 200)) == 0);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 290, LVJB_PROP_HEIGHT, 100)) == 0);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 290, LVJB_PROP_CHART_TYPE, LV_CHART_TYPE_LINE)) == 0);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 290, LVJB_PROP_POINT_COUNT, 12)) == 0);
+    {
+        uint8_t dl[4] = {0,0,0,0};
+        CHECK(lvjb_apply_batch(u, blob_update(u, 290, LVJB_PROP_DIV_LINES, dl, 4)) == 0);
+    }
+    {   /* axis 0..100 (same fixture as test_chart_primitives) */
+        uint8_t ax[12] = {0};
+        ax[0] = LV_CHART_AXIS_PRIMARY_Y;
+        int32_t mn = 0, mx = 100;
+        memcpy(ax+4, &mn, 4); memcpy(ax+8, &mx, 4);
+        CHECK(lvjb_apply_batch(u, blob_update(u, 290, LVJB_PROP_CHART_AXIS, ax, 12)) == 0);
+    }
+    /* SERIES v2: two series, pure RED (0xFFFF0000) + pure BLUE (0xFF0000FF),
+     * identical rising values 10..65 → line at x=110 (i=5.5) sits y≈52.
+     * Pure colors make channel-tint checks unambiguous. */
+    {
+        uint8_t ser[128]; uint32_t sl = 0;
+        ser[sl++]=2; ser[sl++]=2;                  /* ver, nser */
+        uint16_t cnt = 12; memcpy(ser+sl,&cnt,2); sl+=2;
+        ser[sl++]=0; ser[sl++]=0;                  /* pad u16 (v2 hdr = 6B) */
+        ser[sl++]=LV_CHART_AXIS_PRIMARY_Y; ser[sl++]=0; ser[sl++]=0; ser[sl++]=0;
+        uint32_t red = 0xFFFF0000; memcpy(ser+sl,&red,4); sl+=4;
+        ser[sl++]=LV_CHART_AXIS_PRIMARY_Y; ser[sl++]=0; ser[sl++]=0; ser[sl++]=0;
+        uint32_t blue = 0xFF0000FF; memcpy(ser+sl,&blue,4); sl+=4;
+        for (int s = 0; s < 2; s++)
+            for (int i = 0; i < 12; i++) { int32_t v = 10+i*5; memcpy(ser+sl,&v,4); sl+=4; }
+        CHECK(lvjb_apply_batch(u, blob_update(u, 290, LVJB_PROP_SERIES, ser, sl)) == 0);
+    }
+    /* baseline: no fill yet → below-line pixel is screen bg */
+    lv_obj_update_layout(lv_screen_active());
+    lv_refr_now(NULL);
+    uint32_t bgpix = 0; lvjb_port_headless_get_pixel(5, 200, &bgpix);
+    int bg_r = (bgpix >> 16) & 0xFF, bg_g = (bgpix >> 8) & 0xFF, bg_b = bgpix & 0xFF;
+    CHECK(af_is_bg(110, 95));
+
+    /* --- 1) mask=3: both series fill; below line tinted, above white --- */
+    CHECK(lvjb_apply_batch(u, i32_update(u, 290, LVJB_PROP_CHART_AREA_FILL, 3)) == 0);
+    lv_refr_now(NULL);
+    /* line at x=110 is y≈62 (v≈40 of 0..100 over h=100); sample below it */
+    int r95 = af_tint(110, 95, 8);    /* green channel drops for BOTH red+blue */
+    int b95 = af_tint(110, 95, 0);    /* blue channel drops for red only */
+    int r75 = af_tint(110, 75, 8);
+    CHECK(r95 > 8 && b95 > 8);        /* fill present below the line */
+    CHECK(r75 > r95);                 /* stronger nearer the line (fade) */
+    CHECK(af_is_bg(110, 30));         /* above the line: untouched */
+    /* outside the chart: still the screen bg (no fill leak) */
+    { uint32_t g = 0; lvjb_port_headless_get_pixel(110, 5, &g);
+      CHECK((int)((g>>16)&0xFF) == bg_r && (int)((g>>8)&0xFF) == bg_g
+            && (int)(g&0xFF) == bg_b); }
+
+    /* --- 2) scroll sync: tint profile shifts EXACTLY with the line ---
+     * sample the topmost tinted row per column (fill boundary ≈ line),
+     * scroll the chart, resample: boundary(x) must equal boundary0(x+dx). */
+    lv_obj_set_scroll_dir(chart, LV_DIR_HOR);
+    int before[16];
+    for (int k = 0; k < 16; k++) {
+        int x = 30 + k * 10; before[k] = -1;
+        for (int y = 12; y < 109; y++)
+            if (af_tint(x, y, 8) > 12) { before[k] = y; break; }
+    }
+    lv_obj_scroll_by(chart, -60, 0, LV_ANIM_OFF);
+    lv_refr_now(NULL);
+    int matched = 0, sampled = 0;
+    for (int k = 0; k < 16; k++) {
+        int x = 30 + k * 10;
+        if (x + 60 > 209) continue;           /* scrolled-out region */
+        int k0 = (x + 60 - 30) / 10;
+        if (k0 > 15 || before[k0] < 0) continue;
+        int now = -1;
+        for (int y = 12; y < 109; y++)
+            if (af_tint(x, y, 8) > 12) { now = y; break; }
+        sampled++;
+        if (now >= 0 && (now - before[k0]) <= 2 && (before[k0] - now) <= 2) matched++;
+    }
+    CHECK(sampled >= 8);
+    CHECK(matched == sampled);        /* fill boundary == line, same frame */
+    lv_obj_scroll_to_x(chart, 0, LV_ANIM_OFF);
+    lv_refr_now(NULL);
+
+    /* --- 3) mask bit selects series: bit1 only → blue tint, NO red tint ---
+     * (id1 counts down: series 0 = red drawn LAST/on top; fill bit1 = blue) */
+    CHECK(lvjb_apply_batch(u, i32_update(u, 290, LVJB_PROP_CHART_AREA_FILL, 2)) == 0);
+    lv_refr_now(NULL);
+    CHECK(af_tint(110, 95, 16) > 8);  /* blue present (drops red channel) */
+    CHECK(af_tint(110, 95, 0) <= 3);  /* red absent (blue channel stays 255) */
+
+    /* --- 4) mask=0: fill gone --- */
+    CHECK(lvjb_apply_batch(u, i32_update(u, 290, LVJB_PROP_CHART_AREA_FILL, 0)) == 0);
+    lv_refr_now(NULL);
+    CHECK(af_is_bg(110, 95));
+
+    uint8_t d[32] = {0};
+    d[0]='L'; d[1]='J'; d[2]='B'; d[3]='1'; d[4]=1; d[6]=1;
+    d[16]=LVJB_OP_DELETE; d[17]=34; d[18]=1;
+    CHECK(lvjb_apply_batch(d, 21) == 0);
+    lvjb_core_deinit();
+    port->deinit();
+#endif
+}
+
 int main(int argc, char **argv)
 {
     printf("RUN ring tests\n");
@@ -5245,6 +5406,8 @@ int main(int argc, char **argv)
     test_theme_set();
     printf("RUN chart primitives (ChartProxy readback + pressed feedback)\n");
     test_chart_primitives();
+    printf("RUN chart area fill (prop 152, same-pass sync)\n");
+    test_chart_area_fill();
 
     if (argc > 1) {
         fprintf(stderr, "W4 step 18-pre: entering wire block\n"); fflush(stderr);

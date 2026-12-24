@@ -239,6 +239,14 @@ public final class PropId {
      *  records: data-domain index + first-series value; -1 on release).
      *  The chart version of VALUE_CHANGED — SwiftUI chartXSelection shape. */
     public static final int CHART_PRESSED = 151;
+    /** I32 bitmask: bit i = fade area fill under series i (LINE/CURVE).
+     *  C draws it in the chart's OWN draw pass from the live line points
+     *  (official demo DRAW_TASK_ADDED shape): same frame, same coords and
+     *  scroll as the line — desync impossible by construction. The
+     *  SwiftUI {@code AreaMark.foregroundStyle(LinearGradient)} / Compose
+     *  {@code drawBehind} equivalent: a declarative style of the series,
+     *  NOT a sibling overlay mirroring geometry through events. */
+    public static final int CHART_AREA_FILL = 152;
 
     /** Scroll-by descriptor: raw pixel offsets, optional animation. */
     public static byte[] scrollTo(int dx, int dy, boolean anim) {

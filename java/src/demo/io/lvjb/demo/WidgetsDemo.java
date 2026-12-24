@@ -9,8 +9,10 @@ import io.lvjb.generated.LvFlexFlow;
 import io.lvjb.generated.LvGridAlign;
 import io.lvjb.generated.LvKeyboardMode;
 import io.lvjb.generated.LvScaleMode;
+import io.lvjb.runtime.ChartProxy;
 import io.lvjb.runtime.Color;
 import io.lvjb.runtime.Display;
+import io.lvjb.runtime.DisplayList;
 import io.lvjb.runtime.EventDispatcher;
 import io.lvjb.runtime.EventMask;
 import io.lvjb.runtime.EventRecord;
@@ -31,6 +33,9 @@ import io.lvjb.runtime.WidgetType;
 import io.lvjb.ui.El;
 import io.lvjb.ui.Host;
 import io.lvjb.ui.State;
+import io.lvjb.ui.draw.Brush;
+import io.lvjb.ui.draw.Stroke;
+import io.lvjb.ui.draw.TextStyle;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -72,6 +77,63 @@ public final class WidgetsDemo {
     /** Two-phase gauge mount: frame 1 ships start poses, frame 2 declares
      *  the oscillate policies (must be a LATER record — see gaugeArc). */
     private static final State<Boolean> gaugesMounted = State.of(false);
+
+    /** Chart primitives (batch 2/3 dogfood): selection state is ORDINARY
+     *  Java State — the SwiftUI chartXSelection shape. C reports the
+     *  pressed DATA index (CHART_PRESSED prop -> TYPE_CHART_PRESSED);
+     *  the overlay canvases below convert to pixels via ChartProxy and
+     *  draw the highlight/bubble with generic draw ops. No C-side
+     *  decoration, no private children. */
+    private static final State<Integer> visPressed = State.of(-1);
+    private static final State<Integer> revPressed = State.of(-1);
+    private static final State<ChartProxy> visProxy = State.of(null);
+    private static final State<ChartProxy> revProxy = State.of(null);
+    /** Accumulates the TYPE_CHART_POINTS records of ONE pull; the proxy
+     *  is published when the last series record lands (code 2+nser-1). */
+    private static final List<EventRecord> visPull = new ArrayList<>();
+    private static final List<EventRecord> revPull = new ArrayList<>();
+    private static final Node[] visChartRef = new Node[1];
+    private static final Node[] revChartRef = new Node[1];
+    private static int visChartId = -1, revChartId = -1;
+    private static boolean chartWired = false;
+
+    /** Wire the chart feedback ONCE (ids are stable across reconciles).
+     *  Called after the mount frame; pulls the initial layout proxies. */
+    private static void wireCharts(Host host, EventDispatcher dispatcher) {
+        Node vis = host.node("chart-vis"), rev = host.node("chart-rev");
+        if (vis == null || rev == null) return;
+        visChartRef[0] = vis; revChartRef[0] = rev;
+        visChartId = vis.id(); revChartId = rev.id();
+        vis.set(PropId.CHART_PRESSED, 1);
+        rev.set(PropId.CHART_PRESSED, 1);
+        dispatcher.onChart(visChartId, EventRecord.TYPE_CHART_PRESSED, e ->
+                visPressed.set(e.payload0));
+        dispatcher.onChart(revChartId, EventRecord.TYPE_CHART_PRESSED, e ->
+                revPressed.set(e.payload0));
+        dispatcher.onChart(visChartId, EventRecord.TYPE_CHART_POINTS, e -> {
+            visPull.add(e.record);
+            // series count is known from the SERIES blob we sent (1):
+            // header 0, geometry 1, offsets 2, series0 -> code 3
+            if (e.eventCode == 3) {
+                ChartProxy p = ChartProxy.fromRecords(
+                        visPull.toArray(new EventRecord[0]), visChartId);
+                visPull.clear();
+                if (p != null) visProxy.set(p);
+            }
+        });
+        dispatcher.onChart(revChartId, EventRecord.TYPE_CHART_POINTS, e -> {
+            revPull.add(e.record);
+            if (e.eventCode == 4) {   // 2 series: last record code 3+2-1
+                ChartProxy p = ChartProxy.fromRecords(
+                        revPull.toArray(new EventRecord[0]), revChartId);
+                revPull.clear();
+                if (p != null) revProxy.set(p);
+            }
+        });
+        vis.command(PropId.CHART_GET_POINTS, 1);
+        rev.command(PropId.CHART_GET_POINTS, 1);
+        chartWired = true;
+    }
 
     /** S3: SHARED styles. One lv_style_t per slot serves every node that
      *  binds it, so the ~40 cards/labels of this demo no longer carry ~40
@@ -235,6 +297,11 @@ public final class WidgetsDemo {
         gaugesMounted.set(true);
         submit(host.frame(null));
 
+        // Chart primitives: subscribe pressed feedback + pull the initial
+        // layout proxies (ids exist after the mount frame).
+        wireCharts(host, dispatcher);
+        submit(host.store().collectDiff());
+
         if (selftest) {
             runSelfTest(host, eventBuf, activeTab, experience, birthday, calOpen,
                     primaryIdx, desktop, tablet, mobile, mbps, revenue, sales, costs);
@@ -343,13 +410,17 @@ public final class WidgetsDemo {
             throw new AssertionError("expected exactly 1 STYLE_DEF (primary text), got "
                     + kinds[7]);
         }
-        // The ONLY surviving per-node ops are the two chart SERIES blobs:
-        // a series descriptor carries its colour INSIDE the data payload,
-        // so it is node-scoped data, not a style. Everything else (cards,
-        // pages, muted labels, tinted icons, the FAB) refreshes for free.
+        // The ONLY surviving per-node ops are node-scoped DATA whose colour
+        // rides inside the payload: the two chart SERIES blobs. The area
+        // fill is a declarative series style (CHART_AREA_FILL) — C reads the
+        // series colour at draw time, so a palette switch costs ZERO extra
+        // ops for it (the overlay DL mirror is gone). Both pressed overlays
+        // stay EMPTY (no selection) and send nothing. Everything else
+        // (cards, pages, muted labels, tinted icons, the FAB) refreshes for
+        // free via THEME_SET / STYLE_DEF.
         if (kinds[2] != 2) {
             throw new AssertionError("re-skin emitted " + kinds[2]
-                    + " per-node UPDATEs; expected 2 (chart SERIES data only)");
+                    + " per-node UPDATEs; expected 2 (2 chart SERIES; fill is C-side)");
         }
         System.out.println("S3 re-skin ops: theme=" + kinds[6] + " styleDef=" + kinds[7]
                 + " update=" + kinds[2] + " create=" + kinds[1]);
@@ -688,6 +759,15 @@ public final class WidgetsDemo {
         int tick = visitors.get();
         int[] vis = new int[12];
         for (int i = 0; i < 12; i++) vis[i] = 10 + ((i * 37 + tick * 11) % 70);
+        int[] rev = new int[12], rev2 = new int[12];
+        for (int i = 0; i < 12; i++) {
+            rev[i] = 10 + ((i * 23 + 5) % 70);
+            rev2[i] = 10 + ((i * 41 + 17) % 70);
+        }
+        byte[] revSeries = Display.seriesMulti(
+                new int[]{LvChartAxis.AXIS_PRIMARY_Y, LvChartAxis.AXIS_PRIMARY_Y},
+                new int[]{GREY, primary}, new int[][]{rev, rev2});
+        byte[] visSeries = Display.series(LvChartAxis.AXIS_PRIMARY_Y, primary, vis);
         El chart1 = chartCard("chart1", "Unique visitors", fontLarge,
                 El.of(WidgetType.CHART.wire).key("chart-vis")
                         .width(Layout.pct(200)).height(Layout.pct(100))
@@ -696,14 +776,15 @@ public final class WidgetsDemo {
                         .prop(PropId.POINT_COUNT, 12)
                         .prop(PropId.CHART_AXIS, Display.chartAxis(LvChartAxis.AXIS_PRIMARY_Y, 0, 100))
                         .prop(PropId.DIV_LINES, Display.divLines(0, 12))
-                        .prop(PropId.SERIES, Display.series(LvChartAxis.AXIS_PRIMARY_Y, primary, vis)),
+                        .prop(PropId.SERIES, visSeries)
+                        // Area fill = declarative series style (prop 152):
+                        // C draws it in the chart's OWN pass from the live
+                        // line points — same frame/coords/scroll as the line
+                        // (SwiftUI AreaMark / Compose drawBehind shape).
+                        .prop(PropId.CHART_AREA_FILL, 1),
                 new String[]{"Jan", "Feb", "March", "April", "May", "Jun",
-                             "July", "Aug", "Sept", "Oct", "Nov", "Dec"}, vw);
-        int[] rev = new int[12], rev2 = new int[12];
-        for (int i = 0; i < 12; i++) {
-            rev[i] = 10 + ((i * 23 + 5) % 70);
-            rev2[i] = 10 + ((i * 41 + 17) % 70);
-        }
+                             "July", "Aug", "Sept", "Oct", "Nov", "Dec"}, vw,
+                visOverlay(primary, vis, fontNormalOf(fontLarge)));
         El chart2 = chartCard("chart2", "Monthly revenue", fontLarge,
                 El.of(WidgetType.CHART.wire).key("chart-rev")
                         .width(Layout.pct(200)).height(Layout.pct(100))
@@ -712,11 +793,10 @@ public final class WidgetsDemo {
                         .prop(PropId.POINT_COUNT, 12)
                         .prop(PropId.CHART_AXIS, Display.chartAxis(LvChartAxis.AXIS_PRIMARY_Y, 0, 100))
                         .prop(PropId.DIV_LINES, Display.divLines(0, 12))
-                        .prop(PropId.SERIES, Display.seriesMulti(
-                                new int[]{LvChartAxis.AXIS_PRIMARY_Y, LvChartAxis.AXIS_PRIMARY_Y},
-                                new int[]{GREY, primary}, new int[][]{rev, rev2})),
+                        .prop(PropId.SERIES, revSeries),
                 new String[]{"I", "II", "III", "IV", "V", "VI",
-                             "VII", "VIII", "IX", "X", "XI", "XII"}, vw);
+                             "VII", "VIII", "IX", "X", "XI", "XII"}, vw,
+                revOverlay(primary, rev, rev2, fontNormalOf(fontLarge)));
 
         // source LARGE: scale width pct(100), height = resolved width
         // (card inner width). Fixed px would not track flex stretch.
@@ -871,8 +951,91 @@ public final class WidgetsDemo {
                 .prop(PropId.STYLE_EXT, ext.build());
     }
 
+    // --- Chart overlays (pressed feedback only) ------------------------------
+    // The area gradient is NOT here anymore: it is a declarative series
+    // style (PropId.CHART_AREA_FILL) drawn by C in the chart's own pass —
+    // one geometry source, one clock (SwiftUI AreaMark / Compose drawBehind
+    // shape). What remains is the pressed-point decoration: white ring +
+    // value bubble (LINE) / column shadow + bubble (BAR), painted from
+    // ordinary State (selection index, ChartProxy) with generic draw ops.
+    // Coordinates: ChartProxy is CONTENT-local; the overlay canvas covers
+    // the chart's OBJECT box, so add proxy.ofsX/ofsY (reported by the pull).
+
+    /** Pressed-point ring + value bubble on the visitors LINE chart.
+     *  NOT FLOATING: a floating child is skipped by grid item_repos, so
+     *  it never gets the cell size NOR scrolls with the wrapper. */
+    private static io.lvjb.ui.CanvasEl visOverlay(int primary, int[] vis, int fontSize) {
+        return El.canvas().key("chart-vis-overlay")
+                .width(Layout.pct(200)).height(Layout.pct(100))
+                .prop(PropId.CLICKABLE, 0)
+                .draw((scope, size) -> {
+                    ChartProxy p = visProxy.get();
+                    int pressed = visPressed.get();
+                    if (p == null || p.pointCount != vis.length) return;
+                    if (pressed < 0 || pressed >= vis.length) return;
+                    float ox = p.ofsX, oy = p.ofsY;
+                    float cx = ox + p.xOf(pressed), cy = oy + p.yOf(vis[pressed]);
+                    // white ring on the indicator (original: outline 2px,
+                    // indicator box = LV_DPX(8) square -> r = 4 + 1)
+                    float r = dpx(8) / 2f + 1;
+                    scope.drawCircle(cx, cy, r, new Stroke(2, 0xFFFFFFFF));
+                    valueBubble(scope, String.valueOf(vis[pressed]), cx, cy,
+                            primary, fontSize);
+                });
+    }
+
+    /** BAR chart: pressed column gets a series-colored shadow + bubble.
+     *  Column geometry comes from ChartProxy's BAR helpers (same integer
+     *  math as lv_chart draw_series_bar); gaps are the theme's DPX pads. */
+    private static io.lvjb.ui.CanvasEl revOverlay(int primary, int[] rev, int[] rev2,
+                                                  int fontSize) {
+        return El.canvas().key("chart-rev-overlay")
+                .width(Layout.pct(200)).height(Layout.pct(100))
+                .prop(PropId.CLICKABLE, 0)
+                .draw((scope, size) -> {
+                    ChartProxy p = revProxy.get();
+                    int pressed = revPressed.get();
+                    if (p == null || pressed < 0 || pressed >= p.pointCount) return;
+                    int blockGap = dpx(10), serGap = dpx(2);
+                    int blockW = p.barBlockW(blockGap);
+                    int colW = p.barColW(blockW, serGap, 2);
+                    int[][] data = {rev, rev2};
+                    int[] colors = {GREY, primary};
+                    float ofsX = p.ofsX;
+                    // original: the shadow rides the pressed point of EACH
+                    // series (id1 selects the series); bubble shows series 0
+                    for (int s = 0; s < 2; s++) {
+                        float x = ofsX + p.barColX(pressed, s, blockW, colW, serGap);
+                        float y = p.ofsY + p.yOf(data[s][pressed], s);
+                        float h = p.ofsY + p.contentH - y;
+                        if (h <= 0) continue;
+                        scope.raw().boxShadow(x, y, colW, h, dpx(3), 15, 0, 0, 0,
+                                Color.of(colors[s]), false);
+                    }
+                    float bx = ofsX + p.barColX(pressed, 0, blockW, colW, serGap) + colW / 2f;
+                    float by = p.ofsY + p.yOf(rev[pressed]);
+                    valueBubble(scope, String.valueOf(rev[pressed]), bx, by,
+                            GREY, fontSize);
+                });
+    }
+
+    /** Value bubble: series-colored rounded rect + white text, centered
+     *  above the point (original: 15dp gap, 8dp pad, 5dp radius). */
+    private static void valueBubble(io.lvjb.ui.draw.DrawScope scope, String text,
+                                    float cx, float pointY, int argb, int fontSize) {
+        // montserrat glyph metrics: width ~ 0.6*size per digit, height = size
+        float tw = text.length() * fontSize * 0.6f;
+        float th = fontSize;
+        float pad = dpx(8), gap = dpx(15), rad = dpx(5);
+        float tx = cx - tw / 2, ty = pointY - gap - th;
+        scope.fillRoundRect(tx - pad, ty - pad, tw + 2 * pad, th + 2 * pad,
+                rad, Brush.solid(argb));
+        scope.drawText(text, tx, ty, TextStyle.builtin(fontSize, 0xFFFFFFFF));
+    }
+
     private static El chartCard(String key, String title, int fontLarge,
-                                El chart, String[] horLabels, int vw) {
+                                El chart, String[] horLabels, int vw,
+                                io.lvjb.ui.CanvasEl overlay) {
         El verScale = El.of(WidgetType.SCALE.wire).key(key + "-vscale")
                 .prop(PropId.SCALE_MODE, LvScaleMode.MODE_VERTICAL_LEFT)
                 .prop(PropId.TICK_COUNT, 11).prop(PropId.MAJOR_EVERY, 2)
@@ -896,6 +1059,13 @@ public final class WidgetsDemo {
                              StyleDescriptor.STYLE_PAD_RIGHT, 8).build())
                 .prop(PropId.GRID_CELL, Layout.gridCell(0, 1, 1, 1,
                         LvGridAlign.ALIGN_START, LvGridAlign.ALIGN_START));
+        // Chart + horizontal scale + (optional) overlay share ONE children()
+        // call: children() REPLACES the list, so a second call would drop the
+        // chart and scale. The overlay (SwiftUI chartOverlay shape) is a
+        // FLOATING canvas stacked on the chart's OBJECT box, same grid cell;
+        // it reads selection State + ChartProxy and paints with GENERIC ops.
+        El chartEl = chart.prop(PropId.GRID_CELL, Layout.gridCell(0, 1, 0, 1,
+                LvGridAlign.ALIGN_START, LvGridAlign.ALIGN_STRETCH));
         El wrapper = El.box().key(key + "-wrap")
                 .prop(PropId.STYLE_CLEAR, PropId.SELECTOR_ALL)
                 .scrollMode(LvDir.LEFT | LvDir.RIGHT).scrollbarMode(3)
@@ -905,10 +1075,15 @@ public final class WidgetsDemo {
                 // tracks sliced at this cell (W5d subgrid, v2 wire)
                 .prop(PropId.GRID, Layout.subgrid())
                 .prop(PropId.GRID_CELL, Layout.gridCell(1, 1, 1, 2,
-                        LvGridAlign.ALIGN_STRETCH, LvGridAlign.ALIGN_STRETCH))
-                .children(chart.prop(PropId.GRID_CELL, Layout.gridCell(0, 1, 0, 1,
-                                LvGridAlign.ALIGN_START, LvGridAlign.ALIGN_STRETCH)),
-                          horScale);
+                        LvGridAlign.ALIGN_STRETCH, LvGridAlign.ALIGN_STRETCH));
+        if (overlay != null) {
+            wrapper = wrapper.children(chartEl, horScale, overlay
+                    .prop(PropId.GRID_CELL, Layout.gridCell(0, 1, 0, 1,
+                            LvGridAlign.ALIGN_START, LvGridAlign.ALIGN_STRETCH))
+                    .element());
+        } else {
+            wrapper = wrapper.children(chartEl, horScale);
+        }
         return card(vw).key(key).width(Layout.pct(100)).height(Layout.contentSize())
                 .prop(PropId.FLEX, Layout.flexClear())
                 .prop(PropId.STYLE_EXT, StyleDescriptor.ext()

@@ -340,6 +340,14 @@ enum lvjb_prop_id {
                                        * = point index (data domain x),
                                        * payload1 = first-series value at it;
                                        * RELEASED emits index = -1. */
+    LVJB_PROP_CHART_AREA_FILL  = 152, /* I32 bitmask: bit i = fade area fill
+                                       * under series i (LINE/CURVE). C draws
+                                       * it in the chart's OWN draw pass from
+                                       * the live line points (official demo
+                                       * DRAW_TASK_ADDED shape): same frame,
+                                       * same coords/scroll as the line —
+                                       * desync impossible. SwiftUI AreaMark /
+                                       * Compose drawBehind equivalent. */
 };
 
 /** Event mask bits (mirrors EventMask.java). */
