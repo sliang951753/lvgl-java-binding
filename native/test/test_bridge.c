@@ -2717,6 +2717,49 @@ static void test_draw_family(void)
         CHECK(((px >> 8) & 0xFF) > 0x60);       /* middle: green stop */
     }
 
+    /* --- 2b) FILL_RECT LINEAR VERTICAL fade with PER-STOP opa (RED) ----
+     * The chart area-gradient rect: same hue, opa 255 at the top -> 0 at
+     * the bottom, over a WHITE backdrop. The blue channel must decay
+     * MONOTONICALLY row by row. A flat band = the opa map is not being
+     * applied per row (the demo showed a constant (201,229,252) strip). */
+    d = 0;
+    dl[d++]=21;                                 /* white backdrop */
+    f=0; memcpy(dl+d,&f,4); d+=4; f=60; memcpy(dl+d,&f,4); d+=4;
+    f=120; memcpy(dl+d,&f,4); d+=4; f=100; memcpy(dl+d,&f,4); d+=4;
+    iv=0; memcpy(dl+d,&iv,4); d+=4;
+    uv=0xFFFFFFFF; memcpy(dl+d,&uv,4); d+=4;
+    dl[d++]=0; uv=0; memcpy(dl+d,&uv,4); d+=4;
+    dl[d++]=21;                                 /* FILL_RECT gradient */
+    f=10; memcpy(dl+d,&f,4); d+=4; f=70; memcpy(dl+d,&f,4); d+=4;
+    f=100; memcpy(dl+d,&f,4); d+=4; f=80; memcpy(dl+d,&f,4); d+=4;
+    iv=0; memcpy(dl+d,&iv,4); d+=4;
+    uv=0xFF2196F3; memcpy(dl+d,&uv,4); d+=4;    /* bg (unused when grad) */
+    dl[d++]=3;                                  /* LINEAR */
+    uv=0xFF2196F3; memcpy(dl+d,&uv,4); d+=4;
+    /* rect-local vertical vector: (0,0) -> (0,79) */
+    f=0; memcpy(dl+d,&f,4); d+=4; f=0; memcpy(dl+d,&f,4); d+=4;
+    f=0; memcpy(dl+d,&f,4); d+=4; f=79; memcpy(dl+d,&f,4); d+=4;
+    iv=0; memcpy(dl+d,&iv,4); d+=4;
+    dl[d++]=2;
+    uv=0xFF2196F3; memcpy(dl+d,&uv,4); d+=4; dl[d++]=0;    /* top opaque */
+    uv=0x002196F3; memcpy(dl+d,&uv,4); d+=4; dl[d++]=255;  /* bottom clear */
+    CHECK(dl_send(94, dl, d, 2) == 0);
+    lv_refr_now(NULL);
+    {
+        uint32_t p1 = 0, p2 = 0, p3 = 0, p4 = 0;
+        CHECK(lvjb_port_headless_get_pixel(60, 75, &p1) == 0);
+        CHECK(lvjb_port_headless_get_pixel(60, 95, &p2) == 0);
+        CHECK(lvjb_port_headless_get_pixel(60, 115, &p3) == 0);
+        CHECK(lvjb_port_headless_get_pixel(60, 140, &p4) == 0);
+        int r1=(p1>>16)&0xFF, r2=(p2>>16)&0xFF, r3=(p3>>16)&0xFF, r4=(p4>>16)&0xFF;
+        fprintf(stderr, "[fade] r: %d %d %d %d\n", r1, r2, r3, r4);
+        /* red channel climbs toward white as opa fades: STRICT decay */
+        CHECK(r1 < 0x60);                       /* near-solid blue top */
+        CHECK(r2 > r1);                         /* fading... */
+        CHECK(r3 > r2);                         /* ...row by row */
+        CHECK(r4 > r3 && r4 > 0xE0);            /* bottom ~ white */
+    }
+
     /* --- 3) BORDER side-selective (TOP|LEFT only) --- */
     d = 0;
     dl[d++]=21;                                 /* bg fill so border pixels contrast */
@@ -4921,8 +4964,8 @@ static void test_chart_primitives(void)
     lvjb_bridge_poll_events(ev, 32);    /* drain */
     CHECK(lvjb_apply_batch(u, i32_update(u, 260, LVJB_PROP_CHART_GET_POINTS, 1)) == 0);
     uint32_t n = lvjb_bridge_poll_events(ev, 32);
-    int hdr = 0, geo = 0, s0 = 0;
-    int32_t cnt = 0, cw = 0, ch = 0, packed = 0; uint32_t col = 0;
+    int hdr = 0, geo = 0, ofs = 0, s0 = 0;
+    int32_t cnt = 0, cw = 0, ch = 0, packed = 0, pl = 0, pt = 0; uint32_t col = 0;
     for (uint32_t k = 0; k < n; k++) {
         const uint8_t *r = ev + k * LVJB_EVENT_SIZE;
         uint32_t node = r[4] | r[5] << 8 | r[6] << 16 | (uint32_t)r[7] << 24;
@@ -4931,12 +4974,17 @@ static void test_chart_primitives(void)
         int32_t p0, p1; memcpy(&p0, r+12, 4); memcpy(&p1, r+16, 4);
         if (code == 0) { hdr = 1; cnt = p0; cw = p1; }
         else if (code == 1) { geo = 1; ch = p0; }
-        else if (code == 2) { s0 = 1; packed = p0; col = (uint32_t)p1; }
+        else if (code == 2) { ofs = 1; pl = p0; pt = p1; }
+        else if (code == 3) { s0 = 1; packed = p0; col = (uint32_t)p1; }
     }
-    CHECK(hdr && geo && s0);
+    CHECK(hdr && geo && ofs && s0);
     CHECK(cnt == 12);
     CHECK(cw == lv_obj_get_content_width(chart));
     CHECK(ch == lv_obj_get_content_height(chart));
+    CHECK(pl == lv_obj_get_style_pad_left(chart, LV_PART_MAIN)
+              + lv_obj_get_style_border_width(chart, LV_PART_MAIN));
+    CHECK(pt == lv_obj_get_style_pad_top(chart, LV_PART_MAIN)
+              + lv_obj_get_style_border_width(chart, LV_PART_MAIN));
     /* u32 decode: signed >> of the packed domain word is the exact pattern
      * clang 21 -O2 miscompiles on this host (lesson 14 family). */
     CHECK((int32_t)(((uint32_t)packed >> 16) - 32768u) == 0);       /* ymin */
@@ -5007,6 +5055,74 @@ static void test_chart_primitives(void)
         if (r[0] == LVJB_REC_CHART_PRESSED) off_leak = 1;
     }
     CHECK(!off_leak);
+
+    /* --- layout-truth echo on the pull (RED first) ---------------------
+     * CHART_GET_POINTS calls lv_obj_update_layout INSIDE the apply
+     * suppression window. The FIRST layout settle of subscribed siblings
+     * fires SIZE_CHANGED right there — with suppression on, those records
+     * were dropped and never re-fired (coords already settled), leaving
+     * canvases stuck at their creation-time default size. The pull must
+     * let layout-truth SIZE records through (explicitly requested layout
+     * feedback is not an echo), while ordinary echo suppression stays. */
+    {
+        uint8_t cb[256] = {0};
+        /* CREATE container 281 (300x200 flex ROW) + VECTOR child 282
+         * (no explicit size, SIZE_CHANGED subscribed, flex_grow=1) */
+        cb[0]='L'; cb[1]='J'; cb[2]='B'; cb[3]='1'; cb[4]=1; cb[6]=2;
+        cb[16]=LVJB_OP_CREATE; cb[17]=25; cb[18]=1; cb[25]=LVJB_WIDGET_OBJ;
+        cb[31]=LVJB_OP_CREATE; cb[32]=26; cb[33]=1; cb[36]=25; cb[37]=1; cb[40]=LVJB_WIDGET_VECTOR;
+        uint32_t m = LVJB_EV_SIZE_CHANGED;
+        memcpy(cb+42, &m, 4);
+        CHECK(lvjb_apply_batch(cb, 46) == 0);
+        CHECK(lvjb_apply_batch(u, i32_update(u, 281, LVJB_PROP_WIDTH, 300)) == 0);
+        CHECK(lvjb_apply_batch(u, i32_update(u, 281, LVJB_PROP_HEIGHT, 200)) == 0);
+        uint8_t flex[14] = {1, LV_FLEX_FLOW_ROW, LV_FLEX_ALIGN_START,
+                            LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_START, 0};
+        int32_t gap0 = 0; memcpy(flex+6,&gap0,4); memcpy(flex+10,&gap0,4);
+        CHECK(lvjb_apply_batch(u, blob_update(u, 281, LVJB_PROP_FLEX, flex, 14)) == 0);
+        uint8_t item[4] = {1, 1, 0, 0};   /* grow=1 */
+        CHECK(lvjb_apply_batch(u, blob_update(u, 282, LVJB_PROP_FLEX_ITEM, item, 4)) == 0);
+        lvjb_bridge_poll_events(ev, 32);  /* drain pre-settle noise */
+        /* chart 260 was deleted above; recreate a minimal one for the pull */
+        uint8_t rb[64] = {0};
+        rb[0]='L'; rb[1]='J'; rb[2]='B'; rb[3]='1'; rb[4]=1; rb[6]=1;
+        rb[16]=LVJB_OP_CREATE; rb[17]=27; rb[18]=1; rb[25]=LVJB_WIDGET_CHART;
+        CHECK(lvjb_apply_batch(rb, 31) == 0);
+        /* pull forces layout INSIDE apply: sibling 282's first settle
+         * must surface as REC_SIZE with the CURRENT flex-computed size */
+        CHECK(lvjb_apply_batch(u, i32_update(u, 283, LVJB_PROP_CHART_GET_POINTS, 1)) == 0);
+        lv_obj_t *sib = lvjb_registry_get(282);
+        int32_t sw = lv_obj_get_width(sib), sh = lv_obj_get_height(sib);
+        CHECK(sw > 200 && sw <= 300); CHECK(sh > 0);
+        n = lvjb_bridge_poll_events(ev, 32);
+        int size_found = 0;
+        for (uint32_t k = 0; k < n; k++) {
+            const uint8_t *r = ev + k * LVJB_EVENT_SIZE;
+            uint32_t node = r[4] | r[5] << 8 | r[6] << 16 | (uint32_t)r[7] << 24;
+            if (r[0] != LVJB_REC_SIZE || node != 282) continue;
+            int32_t p0, p1; memcpy(&p0, r+12, 4); memcpy(&p1, r+16, 4);
+            if (p0 == sw && p1 == sh) size_found = 1;
+        }
+        CHECK(size_found);
+        /* control: ordinary W/H echo suppression is UNCHANGED — a plain
+         * size UPDATE outside any pull must not surface REC_SIZE */
+        lvjb_bridge_poll_events(ev, 32);
+        CHECK(lvjb_apply_batch(u, i32_update(u, 282, LVJB_PROP_HEIGHT, 123)) == 0);
+        n = lvjb_bridge_poll_events(ev, 32);
+        int echo_leak = 0;
+        for (uint32_t k = 0; k < n; k++) {
+            const uint8_t *r = ev + k * LVJB_EVENT_SIZE;
+            uint32_t node = r[4] | r[5] << 8 | r[6] << 16 | (uint32_t)r[7] << 24;
+            if (r[0] == LVJB_REC_SIZE && node == 282) echo_leak = 1;
+        }
+        CHECK(!echo_leak);
+        uint8_t d2[48] = {0};
+        d2[0]='L'; d2[1]='J'; d2[2]='B'; d2[3]='1'; d2[4]=1; d2[6]=3;
+        d2[16]=LVJB_OP_DELETE; d2[17]=27; d2[18]=1;
+        d2[21]=LVJB_OP_DELETE; d2[22]=26; d2[23]=1;
+        d2[26]=LVJB_OP_DELETE; d2[27]=25; d2[28]=1;
+        CHECK(lvjb_apply_batch(d2, 31) == 0);
+    }
 
     /* delete: forget clears the slot (no UAF on later presses) */
     lv_indev_delete(indev);

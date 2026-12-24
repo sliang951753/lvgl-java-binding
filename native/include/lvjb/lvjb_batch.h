@@ -327,8 +327,11 @@ enum lvjb_prop_id {
                                        * REC_CHART_POINTS (8) records, event_code
                                        * 0 = header (p0 = point_count, p1 =
                                        * content w), 1 = geometry (p0 = content h,
-                                       * p1 = type), 2+idx = series (p0 = y-range
-                                       * packed (min+32768)<<16|(max+32768),
+                                       * p1 = type), 2 = content origin in the
+                                       * object box (p0 = pad_left+border,
+                                       * p1 = pad_top+border), 3+idx = series
+                                       * (p0 = y-range packed
+                                       * (min+32768)<<16|(max+32768),
                                        * p1 = ARGB color). Java ChartProxy maps
                                        * value<->pixel both ways. */
     LVJB_PROP_CHART_PRESSED    = 151, /* I32 0/1: subscribe pressed-point
@@ -364,6 +367,10 @@ enum lvjb_event_bit {
      * continuous pointer stream (REC_INPUT, coalescible). */
     LVJB_EV_SIZE_CHANGED  = 1u << 14,
     LVJB_EV_PRESSING      = 1u << 15,
+    /* Chart primitives (append-only): scroll feedback. LV_EVENT_SCROLL
+     * on a subscribed object emits REC_SCROLL (10): payload0/1 = current
+     * lv_obj_get_scroll_x/y. Coalescible (drop-newest) like SIZE. */
+    LVJB_EV_SCROLL        = 1u << 16,
 };
 
 /** Root parent id (screen). */

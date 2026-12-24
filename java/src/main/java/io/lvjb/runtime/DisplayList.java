@@ -656,6 +656,13 @@ public final class DisplayList {
             return this;
         }
 
+        /** Number of commands emitted so far. A draw lambda that emits
+         *  nothing (e.g. an overlay with no selection) yields 0 — the Host
+         *  treats that as a blank canvas and skips the wire send (C's
+         *  compile rejects n==0). SwiftUI Canvas / Compose Canvas shape:
+         *  "draw nothing" is a valid empty frame, not an error. */
+        public int commandCount() { return cmdCount; }
+
         public DisplayList build() {
             if (inPath) throw new IllegalStateException("path not closed");
             if (clipDepth != 0) throw new IllegalStateException("clip not closed");

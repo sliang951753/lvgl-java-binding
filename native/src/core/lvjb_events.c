@@ -35,6 +35,8 @@ static const struct { uint32_t bit; lv_event_code_t code; } g_map[] = {
     /* D0 (append-only): layout feedback + continuous pointer */
     { 1u << 14, LV_EVENT_SIZE_CHANGED },
     { 1u << 15, LV_EVENT_PRESSING },
+    /* Chart primitives (append-only): scroll feedback */
+    { 1u << 16, LV_EVENT_SCROLL },
 };
 #define MAP_LEN (sizeof(g_map) / sizeof(g_map[0]))
 
@@ -149,6 +151,15 @@ static void trampoline(lv_event_t *e)
             rec.payload0 = lv_obj_get_width(obj);
             rec.payload1 = lv_obj_get_height(obj);
             break;
+        case LV_EVENT_SCROLL:
+            /* Scroll feedback (REC_SCROLL): current scroll offsets. The
+             * event fires on the SCROLLED object; overlays anchored to
+             * its content subtract these (lv_chart draw_series_line does
+             * x_ofs -= scroll_left). Coalescible like SIZE. */
+            rec.record_type = LVJB_REC_SCROLL;
+            rec.payload0 = lv_obj_get_scroll_x(obj);
+            rec.payload1 = lv_obj_get_scroll_y(obj);
+            break;
         default:
             rec.record_type = LVJB_REC_INPUT;
             break;
@@ -156,7 +167,8 @@ static void trampoline(lv_event_t *e)
     /* D0: continuous streams (pointer moves, intermediate layout sizes)
      * are coalescible — full ring drops the newest, final RELEASED /
      * post-layout settle always lands (H1 drop-newest contract). */
-    bool coalescible = (code == LV_EVENT_PRESSING || code == LV_EVENT_SIZE_CHANGED);
+    bool coalescible = (code == LV_EVENT_PRESSING || code == LV_EVENT_SIZE_CHANGED
+                        || code == LV_EVENT_SCROLL);
     lvjb_bridge_emit_event(&rec, coalescible);
 }
 

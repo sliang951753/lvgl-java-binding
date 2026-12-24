@@ -25,12 +25,17 @@ public final class EventRecord {
     /** Chart primitives (append-only): CHART_GET_POINTS pull result.
      *  eventCode 0 = header (p0 pointCount, p1 content width),
      *  1 = geometry (p0 content height, p1 chart type),
-     *  2+idx = series (p0 packed y-range bias 32768, p1 ARGB color). */
+     *  2 = content origin in the OBJECT box (p0 pad_left+border,
+     *      p1 pad_top+border),
+     *  3+idx = series (p0 packed y-range bias 32768, p1 ARGB color). */
     public static final int TYPE_CHART_POINTS = 8;
     /** Chart primitives: pressed-point feedback (CHART_PRESSED prop).
      *  payload0 = data-domain point index (-1 = released/none),
      *  payload1 = first-series value at that index. */
     public static final int TYPE_CHART_PRESSED = 9;
+    /** Scroll feedback (EventMask.SCROLL): payload0/1 = current
+     *  scroll_x/y of the scrolled object. Coalescible (drop-newest). */
+    public static final int TYPE_SCROLL = 10;
 
     /** TYPE_ANIM codes: reached declared target / timeline end. */
     public static final int ANIM_READY = 1;

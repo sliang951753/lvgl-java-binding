@@ -23,6 +23,9 @@ public final class EventDispatcher {
         public final int payload0;
         public final int payload1;
         public final long timestampMs;
+        /** The underlying wire record (chart pulls accumulate these for
+         *  ChartProxy.fromRecords; null-safe for synthetic events). */
+        public final EventRecord record;
 
         Event(EventRecord r) {
             nodeId = r.nodeId;
@@ -31,6 +34,7 @@ public final class EventDispatcher {
             payload0 = r.payload0;
             payload1 = r.payload1;
             timestampMs = r.timestampMs;
+            record = r;
         }
     }
 

@@ -282,4 +282,42 @@ class PerfReviewTest {
         assertNotNull(s.collectDiff(), "commands ride dirtyProps only");
         assertNull(s.collectDiff());
     }
+
+    // --- regression: prop DECLARATION ORDER must survive copy-on-share ----
+    // The perf batch swapped LinkedHashMap -> HashMap for the props map.
+    // Wire UPDATEs iterate that map, and some props are ORDER-SENSITIVE:
+    // STYLE_CLEAR wipes everything declared BEFORE it (lesson 87), so a
+    // hash-shuffled emission silently drops local props and collapses the
+    // layout. Both the in-place map and the frozen-copy upgrade must keep
+    // insertion order.
+
+    @Test
+    void propDeclarationOrderSurvivesInPlaceChain() {
+        El e = El.box()
+                .prop(PropId.STYLE_CLEAR, PropId.SELECTOR_ALL)
+                .prop(PropId.WIDTH, 100)
+                .prop(PropId.HEIGHT, 50)
+                .prop(PropId.BG_COLOR, io.lvjb.runtime.Color.of(0xFF112233));
+        assertArrayEquals(
+                new int[]{PropId.STYLE_CLEAR, PropId.WIDTH, PropId.HEIGHT, PropId.BG_COLOR},
+                e.props.keySet().stream().mapToInt(Integer::intValue).toArray());
+    }
+
+    @Test
+    void propDeclarationOrderSurvivesFrozenCopy() {
+        El base = El.box()
+                .prop(PropId.STYLE_CLEAR, PropId.SELECTOR_ALL)
+                .prop(PropId.WIDTH, 100);
+        El parent = El.box().children(base);      // freeze base
+        El derived = base.prop(PropId.HEIGHT, 50) // frozen -> copy upgrade
+                .prop(PropId.BG_COLOR, io.lvjb.runtime.Color.of(0xFF112233));
+        assertNotSame(base, derived);
+        assertArrayEquals(
+                new int[]{PropId.STYLE_CLEAR, PropId.WIDTH, PropId.HEIGHT, PropId.BG_COLOR},
+                derived.props.keySet().stream().mapToInt(Integer::intValue).toArray());
+        // the parent's frozen view keeps its own order too
+        assertArrayEquals(
+                new int[]{PropId.STYLE_CLEAR, PropId.WIDTH},
+                parent.children.get(0).props.keySet().stream().mapToInt(Integer::intValue).toArray());
+    }
 }

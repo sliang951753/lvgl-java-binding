@@ -39,6 +39,10 @@ public final class EventMask {
      *  point). Coalescible (drop-newest): intermediate moves may be
      *  dropped under ring pressure; PRESSED/RELEASED always land. */
     public static final int PRESSING      = 1 << 15; // LvEventCode.PRESSING
+    /** Scroll feedback (TYPE_SCROLL records; payload0/1 = scroll_x/y of
+     *  the scrolled object). Content-anchored overlays subtract these —
+     *  lv_chart draw_series_line does x_ofs -= scroll_left. Coalescible. */
+    public static final int SCROLL        = 1 << 16; // LvEventCode.SCROLL
 
     /** LVGL event code for a single-bit mask; -1 if not exactly one bit.
      *  A1' ANIM_* bits map to BINDING-synthetic TYPE_ANIM codes (1/2),
@@ -62,6 +66,7 @@ public final class EventMask {
             case ANIM_CANCEL:   return EventRecord.ANIM_CANCEL;
             case SIZE_CHANGED:  return LvEventCode.SIZE_CHANGED;
             case PRESSING:      return LvEventCode.PRESSING;
+            case SCROLL:        return LvEventCode.SCROLL;
             default:            return -1;
         }
     }

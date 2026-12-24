@@ -332,6 +332,41 @@ class CanvasContractTest {
         assertEquals(0, p.get() & 0xFF, "pie=false");
     }
 
+    // --- empty draw = blank canvas (overlay no-selection) ------------------
+
+    @Test
+    void emptyDrawSkipsSendThenPaintsWhenContentAppears() {
+        State<Boolean> show = State.of(false);
+        int[] draws = {0};
+        StateStore store = new StateStore();
+        Host host = new Host(store, new EventDispatcher(), () ->
+                El.canvas().width(100).height(80).draw((s, size) -> {
+                    draws[0]++;
+                    if (show.get()) s.fillRect(0, 0, size.w, size.h, Brush.solid(0xFF3060B0));
+                }).element());
+        // first draw emits nothing -> NO DISPLAY_LIST on the wire (C rejects n==0)
+        ByteBuffer b1 = host.frame();
+        assertEquals(1, draws[0]);
+        assertFalse(hasDlUpdate(updates(b1), host.rootNode().id()),
+                "empty draw must not send a display list");
+        // State read inside the lambda was still subscribed: flipping it
+        // re-runs the draw (C4b) and NOW paints.
+        show.set(true);
+        ByteBuffer b2 = host.frame();
+        assertEquals(2, draws[0], "empty-draw subscriptions must survive");
+        assertTrue(hasDlUpdate(updates(b2), host.rootNode().id()),
+                "content draw sends the display list");
+    }
+
+    @Test
+    void builderCommandCountTracksEmittedOps() {
+        DisplayList.Builder b = DisplayList.builder();
+        assertEquals(0, b.commandCount());
+        DrawScope s = new DrawScope(b, new DrawScope.Size(50, 50));
+        s.fillRect(0, 0, 10, 10, Brush.solid(0xFF000000));
+        assertTrue(b.commandCount() > 0);
+    }
+
     @Test
     void drawLineEmitsStrokeOpen44() {
         DisplayList.Builder b = DisplayList.builder();

@@ -622,12 +622,17 @@ public final class Host {
         } else {
             cs.dynNode = e.node;             // single layer draws on the owner
         }
-        // explicit size = known immediately; else C5 gates on SIZE_CHANGED
+        // explicit size = known immediately; else C5 gates on SIZE_CHANGED.
+        // PCT / SIZE_CONTENT encodings are NOT pixels — they resolve in C
+        // layout; treating them as px would bake the raw 0x2000xxxx word
+        // into the draw size (lesson: gate on plain px only).
         Integer w = e.el.props.get(PropId.WIDTH) instanceof Integer
                 ? (Integer) e.el.props.get(PropId.WIDTH) : null;
         Integer h = e.el.props.get(PropId.HEIGHT) instanceof Integer
                 ? (Integer) e.el.props.get(PropId.HEIGHT) : null;
-        if (w != null && h != null && w > 0 && h > 0) { cs.w = w; cs.h = h; }
+        boolean plainPx = w != null && h != null && w > 0 && h > 0
+                && (w & 0x20000000) == 0 && (h & 0x20000000) == 0;
+        if (plainPx) { cs.w = w; cs.h = h; }
         else {
             e.internalMask |= io.lvjb.runtime.EventMask.SIZE_CHANGED;
             e.node.enableEvents(io.lvjb.runtime.EventMask.SIZE_CHANGED);
@@ -661,9 +666,12 @@ public final class Host {
         if (cs.staticDraw != null) cs.staticDirty = true;
         drawDirty.add(cs);
         // explicit size changes flow through props; keep cs in sync
+        // (plain px only — PCT/CONTENT resolve in C, see mountCanvas)
         Object w = e.el.props.get(PropId.WIDTH), h = e.el.props.get(PropId.HEIGHT);
         if (w instanceof Integer && h instanceof Integer
-                && (Integer) w > 0 && (Integer) h > 0 && !cs.sizeFromEvent) {
+                && (Integer) w > 0 && (Integer) h > 0
+                && ((Integer) w & 0x20000000) == 0 && ((Integer) h & 0x20000000) == 0
+                && !cs.sizeFromEvent) {
             if (cs.w != (Integer) w || cs.h != (Integer) h) {
                 cs.w = (Integer) w; cs.h = (Integer) h;
                 cs.staticDirty = true;
@@ -731,6 +739,13 @@ public final class Host {
             fn.accept(scope, size);
             return null;
         });
+        // Empty draw (lambda emitted nothing — e.g. an overlay with no
+        // selection / a not-yet-loaded proxy) is a BLANK canvas, not an
+        // error. C's compile rejects n==0, so skip the wire send: the node
+        // keeps whatever it last drew (nothing on first draw). Subscriptions
+        // above are still collected, so a later State change re-runs the
+        // lambda and paints when there IS content. SwiftUI/Compose shape.
+        if (b.commandCount() == 0) return null;
         return b.build().bytes();
     }
 

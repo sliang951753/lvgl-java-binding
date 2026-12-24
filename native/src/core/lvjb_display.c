@@ -6,6 +6,7 @@
 #include "lvjb/lvjb_registry.h"
 #include "lvjb/lvjb_bridge.h"
 #include "lvjb/lvjb_batch.h"
+#include "lvjb/lvjb_events.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -207,7 +208,16 @@ static void chart_emit(uint32_t node_id, uint16_t code, int32_t p0, int32_t p1,
 bool lvjb_display_chart_get_points(lv_obj_t *chart, uint32_t node_id)
 {
     if (!lv_obj_has_class(chart, &lv_chart_class)) return false;
+    /* Explicitly-requested layout feedback is NOT a Java echo: the pull
+     * forces layout inside the apply suppression window, and the FIRST
+     * settle of subscribed objects (canvases waiting on SIZE_CHANGED)
+     * fires exactly here — suppressed, those records never re-fire
+     * (coords already settled) and canvases stay stuck at their default
+     * size. Lift suppression around the layout pass only; the readback
+     * records below bypass the trampoline anyway. */
+    lvjb_events_suppress_pop();
     lv_obj_update_layout(chart);
+    lvjb_events_suppress_push();
     chart_ent *e = chart_slot(node_id, true);
     if (!e) return false;
     uint32_t cnt = lv_chart_get_point_count(chart);
@@ -217,7 +227,15 @@ bool lvjb_display_chart_get_points(lv_obj_t *chart, uint32_t node_id)
     chart_emit(node_id, 0, (int32_t)cnt, w, LVJB_REC_CHART_POINTS);
     /* geometry: content height + chart type */
     chart_emit(node_id, 1, h, (int32_t)lv_chart_get_type(chart), LVJB_REC_CHART_POINTS);
-    /* per series: y domain (packed, bias 32768) + ARGB color */
+    /* per series: OBJECT-box origin offsets (pad_left/top + border) so
+     * Java overlays can map content-local ChartProxy coords onto the
+     * chart's object box; then y domain (packed, bias 32768) + ARGB. */
+    {
+        int32_t bw = lv_obj_get_style_border_width(chart, LV_PART_MAIN);
+        int32_t pl = lv_obj_get_style_pad_left(chart, LV_PART_MAIN) + bw;
+        int32_t pt = lv_obj_get_style_pad_top(chart, LV_PART_MAIN) + bw;
+        chart_emit(node_id, 2, pl, pt, LVJB_REC_CHART_POINTS);
+    }
     lv_chart_series_t *ser = NULL;
     uint32_t idx = 0;
     while ((ser = lv_chart_get_series_next(chart, ser)) != NULL && idx < CHART_SER_CAP) {
@@ -231,7 +249,7 @@ bool lvjb_display_chart_get_points(lv_obj_t *chart, uint32_t node_id)
          * clang 21 -O2 Termux (lesson 14 family — high half came out 0). */
         uint32_t packed = (((uint32_t)(mn + 32768)) << 16)
                         | ((uint32_t)(mx + 32768) & 0xFFFFu);
-        chart_emit(node_id, (uint16_t)(2 + idx), (int32_t)packed, (int32_t)argb,
+        chart_emit(node_id, (uint16_t)(3 + idx), (int32_t)packed, (int32_t)argb,
                    LVJB_REC_CHART_POINTS);
         idx++;
     }
@@ -246,7 +264,10 @@ bool lvjb_display_chart_get_points(lv_obj_t *chart, uint32_t node_id)
  * (ChartProxy.xOf). Dedupe on index; RELEASE always emits -1 once. */
 static void chart_pressed_cb(lv_event_t *e)
 {
-    lv_obj_t *obj = lv_event_get_current_target(e);
+    /* target, NOT current_target: indicator/item presses BUBBLE to the
+     * chart MAIN object where the subscription lives; current_target
+     * would be the child (wrong registry id, missed feedback). */
+    lv_obj_t *obj = lv_event_get_target(e);
     lv_event_code_t code = lv_event_get_code(e);
     if (code != LV_EVENT_PRESSED && code != LV_EVENT_PRESSING
             && code != LV_EVENT_RELEASED && code != LV_EVENT_VALUE_CHANGED)

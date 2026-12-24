@@ -3,7 +3,7 @@ package io.lvjb.ui;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -98,8 +98,8 @@ public final class El {
     private El mut() {
         if (owned) return this;
         El c = new El(this);
-        c.props = props.isEmpty() ? Collections.emptyMap() : new HashMap<>(props);
-        c.handlers = handlers.isEmpty() ? Collections.emptyMap() : new HashMap<>(handlers);
+        c.props = props.isEmpty() ? Collections.emptyMap() : new LinkedHashMap<>(props);
+        c.handlers = handlers.isEmpty() ? Collections.emptyMap() : new LinkedHashMap<>(handlers);
         c.commands = commands.isEmpty() ? Collections.emptyList() : new ArrayList<>(commands);
         c.blobCommands = blobCommands.isEmpty() ? Collections.emptyList() : new ArrayList<>(blobCommands);
         return c;
@@ -122,14 +122,14 @@ public final class El {
     private El withProp(int propId, Object value) {
         Objects.requireNonNull(value, "value");
         El t = mut();
-        if (t.props.isEmpty()) t.props = new HashMap<>();
+        if (t.props.isEmpty()) t.props = new LinkedHashMap<>();
         t.props.put(propId, value);
         return t;
     }
 
     private El withHandler(int bit, Object handler) {
         El t = mut();
-        if (t.handlers.isEmpty()) t.handlers = new HashMap<>();
+        if (t.handlers.isEmpty()) t.handlers = new LinkedHashMap<>();
         t.handlers.put(bit, handler);
         return t;
     }
