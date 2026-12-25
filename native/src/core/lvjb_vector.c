@@ -921,7 +921,17 @@ static void replay_cmds(const compiled_dl *dl, uint16_t start, uint16_t end,
             case LVJB_DL_TEXT_EXT:
             case LVJB_DL_LINE_EXT:
                 /* D1/D1e native family: independent draw tasks, absolute
-                 * object-local placement (no vector transform) */
+                 * object-local placement (no vector transform).
+                 * lesson 100: flush pending VECTOR work FIRST. The native
+                 * family dispatches immediately while vector paths only
+                 * queue until lv_draw_vector(); without this flush every
+                 * vector op in the segment painted OVER every native op
+                 * regardless of declaration order (a bubble fill erased
+                 * its own label). Flush-only is safe: lv_draw_vector just
+                 * submits task_list and NULLs it, the dsc/ctx stay live
+                 * (the UAF warned about above needs flush+DELETE). Same
+                 * pattern as CLIP_BEGIN below. */
+                lv_draw_vector(dsc);
                 native_draw(cmd, layer, obj, ox, oy);
                 break;
             case LVJB_DL_FILL_GRAD:

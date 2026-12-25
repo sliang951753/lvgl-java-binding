@@ -997,6 +997,25 @@ wire IDs; per-type C vtable; facades stay state-only).
     first prop id); SERIES v2 header is SIX bytes (ver|nser|count u16|
     pad u16) — omitting the pad makes the length precheck reject the
     blob and the batch logs "unknown prop ignored" while returning 0.
+    Fourth trap, same family: the DL header op-count must equal the
+    ACTUAL op count — an overstated count makes compile read past the
+    blob into garbage ("bad display list", has()=0, all-white pixels
+    with apply_batch still returning 0).
+100. **Two draw families, two dispatch clocks — declaration order was
+    silently inverted**: in replay_cmds the native family (TEXT/RECT/
+    IMAGE…) creates draw tasks IMMEDIATELY while vector paths only
+    queue in the ThorVG dsc until the segment-end lv_draw_vector()
+    flush. So every vector op painted OVER every native op of the same
+    segment regardless of DL order — a value bubble (vector round-rect)
+    erased its own white digits (native TEXT); reordering the DL did
+    not help. Fix: flush pending vector work BEFORE each native op
+    (flush-only is safe — lv_draw_vector submits task_list and NULLs
+    it, dsc/ctx stay live; the documented UAF needs flush+DELETE).
+    Same pattern CLIP_BEGIN already used. Pixel regression: white
+    digits inside a blue bubble must survive, AND a later vector shape
+    must still legitimately cover earlier text (order honored both
+    ways). General bug: any canvas mixing vector shapes with native
+    text/images was affected, not just the demo bubble.
 
 
 

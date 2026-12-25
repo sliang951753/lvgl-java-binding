@@ -179,6 +179,7 @@ latency because they appear on discrete press events, not every frame.
 | Need to observe C's reaction | Pump bounded ticks, then assert (§4) |
 | Periodic data updates | Main loop only; never pump during declaration (§4) |
 | Chart area gradient | `CHART_AREA_FILL` prop, never a mirrored sibling canvas (§6c) |
+| Text/image over a shape in one canvas | Declare the shape FIRST — DL order IS paint order across both draw families (lesson 100) |
 | Props order matters (STYLE_CLEAR etc.) | Prop maps are LinkedHashMap — declaration order IS wire order |
 | Assembling children in pieces | One `children()` call — it REPLACES, not appends |
 | Any of the above | State thread only (§5) |

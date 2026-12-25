@@ -5295,6 +5295,103 @@ static void test_chart_area_fill(void)
 #endif
 }
 
+/* --- mixed-family declaration order (lesson 100) ---------------------------
+ * A vector shape declared BEFORE a native TEXT must render BELOW it. The
+ * native family dispatches immediately while the vector family used to be
+ * flushed only at segment end, so every vector op painted OVER every native
+ * op regardless of declaration order — a bubble fill erased its own label.
+ * Pixel proof: white digits inside a blue vector bubble. */
+static void test_dl_family_order(void)
+{
+#if LVJB_PORT_HEADLESS
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {320, 240, "famorder"};
+    CHECK(port->init(&cfg) == 0);
+
+    uint8_t b[64] = {0}, u[1024], dl[256];
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=1;
+    b[16]=LVJB_OP_CREATE; b[17]=60; b[18]=1; b[25]=LVJB_WIDGET_VECTOR; /* id 316 */
+    CHECK(lvjb_apply_batch(b, 31) == 0);
+    lv_obj_t *vec = lvjb_registry_get(316);
+    CHECK(vec != NULL);
+    lv_obj_set_style_bg_color(vec, lv_color_white(), 0);
+    lv_obj_set_style_bg_opa(vec, LV_OPA_COVER, 0);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 316, LVJB_PROP_X, 10)) == 0);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 316, LVJB_PROP_Y, 10)) == 0);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 316, LVJB_PROP_WIDTH, 200)) == 0);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 316, LVJB_PROP_HEIGHT, 100)) == 0);
+    lv_obj_update_layout(lv_screen_active());
+
+    /* DL: vector bubble (PATH_BEGIN APPEND_RECT CLOSE FILL) THEN TEXT white */
+    uint32_t k = 0; float f; uint32_t uv;
+    dl[k++]=1; dl[k++]=0; dl[k++]=5; dl[k++]=0;   /* ver=1 count=5 */
+    dl[k++]=1; dl[k++]=0;                          /* PATH_BEGIN */
+    dl[k++]=31;                                    /* APPEND_RECT */
+    f=42; memcpy(dl+k,&f,4); k+=4; f=32; memcpy(dl+k,&f,4); k+=4;
+    f=40; memcpy(dl+k,&f,4); k+=4; f=32; memcpy(dl+k,&f,4); k+=4;
+    f=5;  memcpy(dl+k,&f,4); k+=4; f=5;  memcpy(dl+k,&f,4); k+=4;
+    dl[k++]=6;                                     /* CLOSE */
+    dl[k++]=7; uv=0xFF2196F3; memcpy(dl+k,&uv,4); k+=4;  /* FILL blue */
+    dl[k++]=19;                                    /* TEXT (native) */
+    f=50; memcpy(dl+k,&f,4); k+=4; f=40; memcpy(dl+k,&f,4); k+=4;
+    dl[k++]=16; dl[k++]=0;                         /* font16 align LEFT */
+    uv=0xFFFFFFFF; memcpy(dl+k,&uv,4); k+=4;
+    dl[k++]=3; dl[k++]=0; memcpy(dl+k,"123",3); k+=3;
+    CHECK(lvjb_apply_batch(u, blob_update(u, 316, LVJB_PROP_DISPLAY_LIST, dl, k)) == 0);
+    lv_obj_invalidate(vec);
+    lv_refr_now(NULL);
+    /* bubble interior must contain white glyph pixels (digits on blue).
+     * Sample the text box (60..83, 50..67): fully inside the bubble even
+     * when the node keeps the class-default 130px width. */
+    int white = 0, blue = 0;
+    for (int y = 50; y <= 67; y++)
+        for (int x = 60; x <= 83; x++) {
+            uint32_t p = 0;
+            lvjb_port_headless_get_pixel(x, y, &p);
+            int r = (p>>16)&0xFF, g = (p>>8)&0xFF, bl = p&0xFF;
+            if (r > 240 && g > 240 && bl > 240) white++;
+            else if (bl > 200 && r < 100) blue++;
+        }
+    CHECK(blue > 100);    /* the bubble itself IS painted */
+    CHECK(white > 20);    /* digits survive: vector did NOT overpaint TEXT */
+
+    /* reverse order: TEXT first, vector bubble after -> bubble covers text
+     * (declaration order must be honored in BOTH directions) */
+    k = 0;
+    dl[k++]=1; dl[k++]=0; dl[k++]=5; dl[k++]=0;
+    dl[k++]=19;
+    f=50; memcpy(dl+k,&f,4); k+=4; f=40; memcpy(dl+k,&f,4); k+=4;
+    dl[k++]=16; dl[k++]=0;
+    uv=0xFFFFFFFF; memcpy(dl+k,&uv,4); k+=4;
+    dl[k++]=3; dl[k++]=0; memcpy(dl+k,"123",3); k+=3;
+    dl[k++]=1; dl[k++]=0;
+    dl[k++]=31;
+    f=42; memcpy(dl+k,&f,4); k+=4; f=32; memcpy(dl+k,&f,4); k+=4;
+    f=40; memcpy(dl+k,&f,4); k+=4; f=32; memcpy(dl+k,&f,4); k+=4;
+    f=5;  memcpy(dl+k,&f,4); k+=4; f=5;  memcpy(dl+k,&f,4); k+=4;
+    dl[k++]=6;
+    dl[k++]=7; uv=0xFF2196F3; memcpy(dl+k,&uv,4); k+=4;
+    CHECK(lvjb_apply_batch(u, blob_update(u, 316, LVJB_PROP_DISPLAY_LIST, dl, k)) == 0);
+    lv_refr_now(NULL);
+    white = 0;
+    for (int y = 50; y <= 67; y++)
+        for (int x = 60; x <= 83; x++) {
+            uint32_t p = 0;
+            lvjb_port_headless_get_pixel(x, y, &p);
+            if (((p>>16)&0xFF) > 240 && ((p>>8)&0xFF) > 240 && (p&0xFF) > 240) white++;
+        }
+    CHECK(white == 0);    /* later vector shape legitimately covers the text */
+
+    uint8_t d[32] = {0};
+    d[0]='L'; d[1]='J'; d[2]='B'; d[3]='1'; d[4]=1; d[6]=1;
+    d[16]=LVJB_OP_DELETE; d[17]=60; d[18]=1;
+    CHECK(lvjb_apply_batch(d, 21) == 0);
+    lvjb_core_deinit();
+    port->deinit();
+#endif
+}
+
 int main(int argc, char **argv)
 {
     printf("RUN ring tests\n");
@@ -5408,6 +5505,8 @@ int main(int argc, char **argv)
     test_chart_primitives();
     printf("RUN chart area fill (prop 152, same-pass sync)\n");
     test_chart_area_fill();
+    printf("RUN DL mixed-family declaration order (lesson 100)\n");
+    test_dl_family_order();
 
     if (argc > 1) {
         fprintf(stderr, "W4 step 18-pre: entering wire block\n"); fflush(stderr);
