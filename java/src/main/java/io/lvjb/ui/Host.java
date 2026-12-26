@@ -64,7 +64,7 @@ public final class Host {
     /** One mounted element: runtime node + current handlers + last El.
      *  A SCOPE SHELL (perf item 2) has node == null: the placeholder El
      *  never mounts; `child` holds the produced subtree's entry. */
-    private static final class Entry {
+    static final class Entry {
         final Node node;               // null => scope shell
         El el;
         final Map<Integer, Object> handlers = new LinkedHashMap<>();
@@ -72,7 +72,7 @@ public final class Host {
         /** C3: registered proxy per bit, stable for the entry's lifetime. */
         final Map<Integer, EventDispatcher.Listener> proxies = new LinkedHashMap<>();
         /** U1c: canvas runtime (null for ordinary elements). */
-        CanvasState canvas;
+        CanvasRuntime.CanvasState canvas;
         /** Review fix (U1 leftover): internally-enabled event bits
          *  (canvas SIZE_CHANGED, exit ANIM_READY/CANCEL). installHandlers
          *  ORs these into the user mask so a reconcile update can never
@@ -107,31 +107,12 @@ public final class Host {
         }
     }
 
-    /** U1d: entries removed from the El tree but kept alive so their exit
-     *  animation can play. Lifecycle records drive the final DELETE. */
-    private final List<Entry> exiting = new ArrayList<>();
+    /** Review r4 maintainability: the canvas draw runtime and the exit
+     *  animation state machine are package-private collaborators; Host
+     *  keeps the reconcile tree and delegates these two subsystems. */
+    private final CanvasRuntime canvas;
+    private final ExitController exit;
 
-    /** U1c canvas runtime: layers + size + draw-phase subscriptions. */
-    private final class CanvasState {
-        final Entry owner;
-        /** static + dynamic layer nodes; single-layer uses dyn only. */
-        Node staticNode;                 // null = single-layer (owner.node draws)
-        Node dynNode;                    // == owner.node when single-layer
-        float w, h;                      // last known size (0 = unknown)
-        boolean sizeFromEvent;
-        CanvasEl.Draw staticDraw, dynDraw;
-        byte[] staticBytes, dynBytes;    // last sent blobs (dedup)
-        int staticSizeW, staticSizeH;    // size the static blob was built for
-        final List<State<?>> dynSubs = new ArrayList<>();
-        final List<State<?>> staticSubs = new ArrayList<>();
-        boolean dynDirty = true, staticDirty = true;
-        final Dependent dynInvalidator = () -> { dynDirty = true; drawDirty.add(this); };
-        final Dependent staticInvalidator = () -> { staticDirty = true; drawDirty.add(this); };
-        CanvasState(Entry owner) { this.owner = owner; }
-    }
-
-    /** Canvases needing a draw-only pass this frame (C4b fast path). */
-    private final java.util.LinkedHashSet<CanvasState> drawDirty = new java.util.LinkedHashSet<>();
     /** Perf item 2: scope shells needing a local re-render this frame. */
     private final java.util.LinkedHashSet<Entry> scopeDirty = new java.util.LinkedHashSet<>();
 
@@ -159,6 +140,8 @@ public final class Host {
         this.store = store;
         this.dispatcher = dispatcher;
         this.renderFn = renderFn;
+        this.canvas = new CanvasRuntime(store);
+        this.exit = new ExitController(dispatcher, this::hardUnmount);
     }
 
     public StateStore store() { return store; }
@@ -199,13 +182,13 @@ public final class Host {
     public java.nio.ByteBuffer frame(EventRecord[] records) {
         if (records != null) dispatchRecords(records);
         // U1d: finished exit animations hard-delete at the frame boundary
-        sweepExiting();
+        exit.sweep();
         // deliver deferred plain-cell notifications at the frame boundary
         for (State<?> s : renderSubs) s.flushPending();
         // perf item 2: scope dirt delivered at the same boundary
         flushScopeSubs(root);
         // U1c: draw-phase subscriptions flush into their canvas invalidators
-        flushCanvasSubs(root);
+        canvas.flushSubs(root);
         if (renderDirty) render();
         // perf item 2: scope-local re-renders — only the dirty subtrees
         // run, the rest of the tree is untouched (no root render).
@@ -221,11 +204,7 @@ public final class Host {
         }
         // C4b draw-only fast path: re-run dirty canvas lambdas WITHOUT a
         // tree reconcile (render() already re-ran canvases it touched).
-        if (!drawDirty.isEmpty()) {
-            List<CanvasState> todo = new ArrayList<>(drawDirty);
-            drawDirty.clear();
-            for (CanvasState cs : todo) drawCanvas(cs);
-        }
+        canvas.flush();
         java.nio.ByteBuffer batch = store.collectDiff();
         if (batch != null) submitCount++;
         return batch;
@@ -253,13 +232,8 @@ public final class Host {
             Entry e = findEntry(r.nodeId);
             // U1c C5: layout size feedback drives canvas (re)draw
             if (r.recordType == EventRecord.TYPE_SIZE) {
-                CanvasState cs = findCanvas(r.nodeId);
-                if (cs != null) {
-                    cs.w = r.payload0; cs.h = r.payload1;
-                    cs.sizeFromEvent = true;
-                    cs.dynDirty = true; cs.staticDirty = true;
-                    drawDirty.add(cs);
-                }
+                CanvasRuntime.CanvasState cs = canvas.find(root, r.nodeId);
+                if (cs != null) canvas.onSize(cs, r.payload0, r.payload1);
             }
             // C1: adopt native truth BEFORE the callback runs.
             if (e != null && r.recordType == EventRecord.TYPE_VALUE) {
@@ -395,7 +369,7 @@ public final class Host {
         Entry e = new Entry(n, el, this);
         applyProps(e, el, true);
         installHandlers(e, el);
-        if (el.canvas != null) mountCanvas(e, el.canvas);
+        if (el.canvas != null) canvas.mount(e, el.canvas);
         fireCommands(e, el);
         if (el.ref != null) el.ref.accept(n);
         for (El kid : el.children) e.children.add(mount(kid, n));
@@ -418,8 +392,8 @@ public final class Host {
         e.el = el;
         // U1c: canvas metadata swap (draw lambdas are rebuilt every render;
         // C4b requires re-running them so captured render-phase locals update)
-        if (el.canvas != null) updateCanvas(e, el.canvas);
-        else if (e.canvas != null) { unmountCanvas(e); }
+        if (el.canvas != null) canvas.update(e, el.canvas);
+        else if (e.canvas != null) { canvas.unmount(e); }
         fireCommands(e, el);
         if (el.ref != null) el.ref.accept(e.node);
         else if (oldEl.ref != null) oldEl.ref.accept(null);
@@ -528,71 +502,8 @@ public final class Host {
     }
 
     private void unmount(Entry e) {
-        if (beginExit(e)) return;   // U1d: exit animation keeps the node alive
+        if (exit.beginExit(e)) return;   // U1d: exit animation keeps the node alive
         hardUnmount(e);
-    }
-
-    /** U1d: a removed entry whose TRANSITION policy has a non-zero
-     *  duration defers its DELETE so the exit animation can play.
-     *  State-driven: Java declares the exit TARGET (plain prop UPDATEs,
-     *  C converges per policy) and waits for the ANIM_READY / ANIM_CANCEL
-     *  lifecycle record — no play commands, no upcalls.
-     *  Review fix (U1 leftover): only defer when the policy actually
-     *  animates OPA or HEIGHT — the exit targets. A policy on some other
-     *  prop (X, BG_COLOR…) never emits READY for OPA/HEIGHT, so deferring
-     *  on it pinned the node forever. Such removals hard-delete at once.
-     *  The exiting node is also made non-clickable so it cannot eat input
-     *  while invisible-but-alive. */
-    private boolean beginExit(Entry e) {
-        if (e.scope != null) return false;   // shells have no node to fade
-        Object policy = e.el.props.get(PropId.TRANSITION);
-        if (!(policy instanceof byte[]) || !exitAnimates((byte[]) policy)) return false;
-        e.exiting = true;
-        exiting.add(e);
-        // exit targets: fade out + shrink height (both animatable); props
-        // without a policy snap immediately, the rest converge in C.
-        e.node.set(PropId.OPA, 0);
-        e.node.set(PropId.HEIGHT, 0);
-        e.node.set(PropId.CLICKABLE, 0);   // no input while exiting
-        // lifecycle subscriptions (C3-style stable proxies, exit-only)
-        int nodeId = e.node.id();
-        EventDispatcher.Listener done = ev -> e.exiting = false; // marked; swept in frame()
-        e.proxies.put(EventMask.ANIM_READY, done);
-        e.proxies.put(EventMask.ANIM_CANCEL, done);
-        dispatcher.on(nodeId, EventMask.ANIM_READY, done);
-        dispatcher.on(nodeId, EventMask.ANIM_CANCEL, done);
-        e.internalMask |= EventMask.ANIM_READY | EventMask.ANIM_CANCEL;
-        e.node.enableEvents(EventMask.ANIM_READY | EventMask.ANIM_CANCEL);
-        return true;
-    }
-
-    /** True when the policy animates OPA or HEIGHT with duration > 0 —
-     *  exactly the props beginExit declares as exit targets. */
-    private static boolean exitAnimates(byte[] blob) {
-        if (blob == null || blob.length < 4 || blob[0] < 1 || blob[0] > 2) return false;
-        int count = blob[1] & 0xFF;
-        int elen = blob[0] == 1 ? 12 : 20;
-        if (blob.length < 4 + elen * count) return false;
-        java.nio.ByteBuffer b = java.nio.ByteBuffer.wrap(blob)
-                .order(java.nio.ByteOrder.LITTLE_ENDIAN);
-        for (int i = 0; i < count; i++) {
-            int prop = b.getShort(4 + elen * i) & 0xFFFF;
-            if ((prop == PropId.OPA || prop == PropId.HEIGHT)
-                    && b.getInt(4 + elen * i + 4) > 0) return true;
-        }
-        return false;
-    }
-
-    /** Sweep finished exits at the frame boundary (after record dispatch,
-     *  before render — the DELETE rides this frame's diff). */
-    private void sweepExiting() {
-        for (int i = exiting.size() - 1; i >= 0; i--) {
-            Entry e = exiting.get(i);
-            if (!e.exiting) {
-                exiting.remove(i);
-                hardUnmount(e);
-            }
-        }
     }
 
     private void hardUnmount(Entry e) {
@@ -606,7 +517,7 @@ public final class Host {
             return;
         }
         for (Entry c : e.children) hardUnmount(c);
-        if (e.canvas != null) unmountCanvas(e);
+        if (e.canvas != null) canvas.unmount(e);
         if (e.el.ref != null) e.el.ref.accept(null);
         // proxies die with the node: StateStore.delete → forgetNode (H1)
         store.delete(e.node);
@@ -618,175 +529,6 @@ public final class Host {
     private static void fireCommands(Entry e, El el) {
         for (int[] c : el.commands) e.node.command(c[0], c[1]);
         for (Object[] c : el.blobCommands) e.node.command((Integer) c[0], (byte[]) c[1]);
-    }
-
-    // --- U1c canvas runtime -------------------------------------------------
-
-    private CanvasState findCanvas(int nodeId) {
-        return root == null ? null : findCanvasIn(root, nodeId);
-    }
-
-    private void flushCanvasSubs(Entry e) {
-        if (e == null) return;
-        if (e.scope != null) { flushCanvasSubs(e.child); return; }
-        CanvasState cs = e.canvas;
-        if (cs != null) {
-            for (State<?> s : cs.dynSubs) s.flushPendingTo(cs.dynInvalidator);
-            for (State<?> s : cs.staticSubs) s.flushPendingTo(cs.staticInvalidator);
-        }
-        for (Entry c : e.children) flushCanvasSubs(c);
-    }
-
-    private CanvasState findCanvasIn(Entry e, int nodeId) {
-        if (e.scope != null) return e.child == null ? null : findCanvasIn(e.child, nodeId);
-        CanvasState cs = e.canvas;
-        if (cs != null && (cs.owner.node.id() == nodeId
-                || (cs.staticNode != null && cs.staticNode.id() == nodeId)
-                || (cs.dynNode != null && cs.dynNode.id() == nodeId))) return cs;
-        for (Entry c : e.children) {
-            CanvasState r = findCanvasIn(c, nodeId);
-            if (r != null) return r;
-        }
-        return null;
-    }
-
-    private void mountCanvas(Entry e, CanvasEl c) {
-        CanvasState cs = new CanvasState(e);
-        e.canvas = cs;
-        cs.staticDraw = c.staticDraw;
-        cs.dynDraw = c.dynamicDraw;
-        if (c.staticDraw != null) {
-            // dual-layer: owner is a plain container; two stacked VECTORs
-            cs.staticNode = store.create(WidgetType.VECTOR, e.node);
-            cs.dynNode = store.create(WidgetType.VECTOR, e.node);
-        } else {
-            cs.dynNode = e.node;             // single layer draws on the owner
-        }
-        // explicit size = known immediately; else C5 gates on SIZE_CHANGED.
-        // PCT / SIZE_CONTENT encodings are NOT pixels — they resolve in C
-        // layout; treating them as px would bake the raw 0x2000xxxx word
-        // into the draw size (lesson: gate on plain px only).
-        Integer w = e.el.props.get(PropId.WIDTH) instanceof Integer
-                ? (Integer) e.el.props.get(PropId.WIDTH) : null;
-        Integer h = e.el.props.get(PropId.HEIGHT) instanceof Integer
-                ? (Integer) e.el.props.get(PropId.HEIGHT) : null;
-        boolean plainPx = w != null && h != null && w > 0 && h > 0
-                && (w & 0x20000000) == 0 && (h & 0x20000000) == 0;
-        if (plainPx) { cs.w = w; cs.h = h; }
-        else {
-            e.internalMask |= io.lvjb.runtime.EventMask.SIZE_CHANGED;
-            e.node.enableEvents(io.lvjb.runtime.EventMask.SIZE_CHANGED);
-        }
-        if (c.fontName != null) {
-            e.node.set(PropId.FONT,
-                    io.lvjb.runtime.FontRegistry.font(c.fontName, c.fontSize));
-            if (cs.staticNode != null) {
-                cs.staticNode.set(PropId.FONT,
-                        io.lvjb.runtime.FontRegistry.font(c.fontName, c.fontSize));
-                cs.dynNode.set(PropId.FONT,
-                        io.lvjb.runtime.FontRegistry.font(c.fontName, c.fontSize));
-            }
-        }
-        drawDirty.add(cs);
-    }
-
-    private void updateCanvas(Entry e, CanvasEl c) {
-        CanvasState cs = e.canvas;
-        if (cs == null) { mountCanvas(e, c); return; }
-        boolean layerShapeChanged = (cs.staticDraw == null) != (c.staticDraw == null);
-        if (layerShapeChanged) {           // single<->dual: rebuild layer nodes
-            unmountCanvas(e);
-            mountCanvas(e, c);
-            return;
-        }
-        cs.staticDraw = c.staticDraw;
-        cs.dynDraw = c.dynamicDraw;
-        // C4b: render rebuilt the lambdas — captured locals may differ.
-        cs.dynDirty = true;
-        if (cs.staticDraw != null) cs.staticDirty = true;
-        drawDirty.add(cs);
-        // explicit size changes flow through props; keep cs in sync
-        // (plain px only — PCT/CONTENT resolve in C, see mountCanvas)
-        Object w = e.el.props.get(PropId.WIDTH), h = e.el.props.get(PropId.HEIGHT);
-        if (w instanceof Integer && h instanceof Integer
-                && (Integer) w > 0 && (Integer) h > 0
-                && ((Integer) w & 0x20000000) == 0 && ((Integer) h & 0x20000000) == 0
-                && !cs.sizeFromEvent) {
-            if (cs.w != (Integer) w || cs.h != (Integer) h) {
-                cs.w = (Integer) w; cs.h = (Integer) h;
-                cs.staticDirty = true;
-            }
-        }
-    }
-
-    private void unmountCanvas(Entry e) {
-        CanvasState cs = e.canvas;
-        if (cs == null) return;
-        for (State<?> s : cs.dynSubs) s.removeDependent(cs.dynInvalidator);
-        for (State<?> s : cs.staticSubs) s.removeDependent(cs.staticInvalidator);
-        drawDirty.remove(cs);
-        if (cs.staticNode != null) {
-            store.delete(cs.staticNode);
-            store.delete(cs.dynNode);
-        }
-        // release the internal SIZE_CHANGED bit unless a user handler owns it
-        e.internalMask &= ~io.lvjb.runtime.EventMask.SIZE_CHANGED;
-        if (!e.handlers.containsKey(io.lvjb.runtime.EventMask.SIZE_CHANGED))
-            e.node.setEvents(e.node.eventMask() & ~io.lvjb.runtime.EventMask.SIZE_CHANGED);
-        e.canvas = null;
-    }
-
-    /** Run dirty draw lambdas, collect their State reads, emit blob UPDATEs
-     *  only when bytes changed (C hash cache pays off downstream too). */
-    private void drawCanvas(CanvasState cs) {
-        if (cs.w <= 0 || cs.h <= 0) return;          // C5 size gate
-        DrawScope.Size size = new DrawScope.Size(cs.w, cs.h);
-        if (cs.staticDraw != null && cs.staticDirty) {
-            cs.staticDirty = false;
-            byte[] blob = runDraw(cs.staticDraw, size, cs.staticSubs, cs.staticInvalidator);
-            syncLayerSize(cs.staticNode, cs, size);
-            if (blob != null && !java.util.Arrays.equals(blob, cs.staticBytes)) {
-                cs.staticBytes = blob;
-                cs.staticNode.set(PropId.DISPLAY_LIST, blob);
-            }
-        }
-        if (cs.dynDraw != null && cs.dynDirty) {
-            cs.dynDirty = false;
-            byte[] blob = runDraw(cs.dynDraw, size, cs.dynSubs, cs.dynInvalidator);
-            syncLayerSize(cs.dynNode, cs, size);
-            if (blob != null && !java.util.Arrays.equals(blob, cs.dynBytes)) {
-                cs.dynBytes = blob;
-                cs.dynNode.set(PropId.DISPLAY_LIST, blob);
-            }
-        }
-    }
-
-    private void syncLayerSize(Node layer, CanvasState cs, DrawScope.Size size) {
-        // dual-layer children need explicit geometry; single layer == owner
-        if (layer != cs.owner.node) {
-            layer.set(PropId.X, 0).set(PropId.Y, 0)
-                 .set(PropId.WIDTH, (int) size.w).set(PropId.HEIGHT, (int) size.h);
-        }
-    }
-
-    private byte[] runDraw(CanvasEl.Draw fn, DrawScope.Size size,
-                           List<State<?>> subs, Dependent invalidator) {
-        for (State<?> s : subs) s.removeDependent(invalidator);
-        subs.clear();
-        io.lvjb.runtime.DisplayList.Builder b = io.lvjb.runtime.DisplayList.builder();
-        DrawScope scope = new DrawScope(b, size);
-        State.track(s -> { subs.add(s); s.addDependent(invalidator); }, () -> {
-            fn.accept(scope, size);
-            return null;
-        });
-        // Empty draw (lambda emitted nothing — e.g. an overlay with no
-        // selection / a not-yet-loaded proxy) is a BLANK canvas, not an
-        // error. C's compile rejects n==0, so skip the wire send: the node
-        // keeps whatever it last drew (nothing on first draw). Subscriptions
-        // above are still collected, so a later State change re-runs the
-        // lambda and paints when there IS content. SwiftUI/Compose shape.
-        if (b.commandCount() == 0) return null;
-        return b.build().bytes();
     }
 
     private void applyProps(Entry e, El el, boolean mounting) {

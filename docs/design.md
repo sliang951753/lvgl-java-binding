@@ -1090,6 +1090,20 @@ wire IDs; per-type C vtable; facades stay state-only).
     ROOT El left descendant scopes reading the default; the recursive
     propagation is what makes scope inheritance work. Theme tokens are
     immutable values (Theme LIGHT/DARK), not view-layer side effects.
+105. **Host split into package-private collaborators (pure refactor)**:
+    Host.java fell from 845 to 586 lines by extracting two cohesive
+    subsystems, behavior byte-identical (all tests + examples green, parity
+    unchanged: profile 0.000% / analytics 11.308% / shop 7.237%).
+    CanvasRuntime owns the U1c draw runtime (CanvasState, layer nodes, C5
+    size gating, draw-phase subscriptions, C4b draw-only fast path); Host
+    delegates mount/update/unmount/find/onSize/flushSubs/flush. ExitController
+    owns the U1d exit state machine (exiting list, beginExit/exitAnimates/
+    sweep); the final tree teardown hardUnmount stays in Host and is passed
+    as a Consumer<Entry> hook. Entry was widened from private to
+    package-private so the collaborators can read its fields; CanvasState
+    moved into CanvasRuntime (Entry.canvas is now CanvasRuntime.CanvasState).
+    Rule: extract by cohesion, keep the reconcile tree in Host, verify a
+    refactor with the FULL gate set + parity (not just compilation).
 
 
 
