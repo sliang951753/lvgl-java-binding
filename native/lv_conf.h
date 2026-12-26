@@ -35,7 +35,7 @@
 #define LV_USE_STDLIB_MALLOC    LV_STDLIB_BUILTIN
 #define LV_USE_STDLIB_STRING    LV_STDLIB_BUILTIN
 #define LV_USE_STDLIB_SPRINTF   LV_STDLIB_BUILTIN
-#define LV_MEM_SIZE (512 * 1024U)
+#define LV_MEM_SIZE (4 * 1024 * 1024U)
 
 /* Threading: the binding owns its render thread (native/src/port/os).
  * LVGL needs its own OSAL only when a driver touches LVGL from another

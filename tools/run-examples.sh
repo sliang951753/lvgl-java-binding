@@ -39,6 +39,10 @@ if [ -f build/cm/liblvjb_native.so ] && [ -d build/demo-classes ]; then
     DEMO_SELFTEST=1 java -Dlvjb.demo.frames=3 -Djava.library.path=build/cm \
         -cp "build/classes:build/demo-classes" io.lvjb.demo.SmartHomeApp \
         | tee /dev/stderr | grep -q "EXAMPLE OK"
+    echo "== Win11SettingsApp =="
+    DEMO_SELFTEST=1 java -Dlvjb.demo.frames=3 -Djava.library.path=build/cm \
+        -cp "build/classes:build/demo-classes" io.lvjb.demo.Win11SettingsApp \
+        | tee /dev/stderr | grep -q "EXAMPLE OK"
 fi
 
 echo "ALL EXAMPLES OK"

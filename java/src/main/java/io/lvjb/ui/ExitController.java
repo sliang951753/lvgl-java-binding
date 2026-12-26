@@ -48,12 +48,11 @@ final class ExitController {
         exiting.add(e);
         // exit targets: fade out + shrink height (both animatable); props
         // without a policy snap immediately, the rest converge in C.
+        // Set targets BEFORE enabling ANIM_CANCEL so retargeting any in-flight
+        // enter animation doesn't emit a premature CANCEL that aborts the exit.
         e.node.set(PropId.OPA, 0);
         e.node.set(PropId.HEIGHT, 0);
         e.node.set(PropId.CLICKABLE, 0);   // no input while exiting
-        // lifecycle subscriptions (C3-style stable proxies, exit-only).
-        // Unregister any pre-existing user proxy on these bits first so
-        // listeners never leak or double-fire.
         int nodeId = e.node.id();
         EventDispatcher.Listener prevReady = e.proxies.remove(EventMask.ANIM_READY);
         if (prevReady != null) dispatcher.off(nodeId, EventMask.ANIM_READY, prevReady);

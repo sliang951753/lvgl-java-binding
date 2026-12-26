@@ -149,7 +149,8 @@ public final class StateStore {
         // O(dirty): membership means a flag WAS set; it may have been
         // withdrawn since (syncFromNative), so re-check flags per node.
         for (Node n : dirtyNodes) {
-            if (n.created || n.dirtyStructure || n.dirtyReorder || !n.dirtyProps.isEmpty()) return true;
+            if (n.created || n.dirtyStructure || n.dirtyReorder
+                    || !n.dirtyProps.isEmpty() || !n.pendingCommands.isEmpty()) return true;
         }
         return false;
     }
@@ -194,16 +195,9 @@ public final class StateStore {
             if (n.created && !n.deleted) {
                 w.create(n.id, n.parentId(), n.type, n.eventMask);
                 if (!n.props.isEmpty()) w.update(n.id, n.props);
-                // Review P1: first-frame COMMANDS must not be swallowed.
-                // Node.command rides dirtyProps only (command != state), so
-                // the create pass used to clear them unsent. Emit any
-                // command not already covered by props, AFTER props.
-                if (!n.dirtyProps.isEmpty()) {
-                    Map<Integer, Object> cmds = new LinkedHashMap<>();
-                    for (Map.Entry<Integer, Object> e : n.dirtyProps.entrySet()) {
-                        if (!n.props.containsKey(e.getKey())) cmds.put(e.getKey(), e.getValue());
-                    }
-                    if (!cmds.isEmpty()) w.update(n.id, cmds);
+                if (!n.pendingCommands.isEmpty()) {
+                    w.updateList(n.id, n.pendingCommands);
+                    n.pendingCommands.clear();
                 }
                 n.created = false;
                 n.dirtyProps.clear();
@@ -254,12 +248,19 @@ public final class StateStore {
         // as pass 2: sort by id (old schedule scanned nodes in id order).
         List<Node> updates = new ArrayList<>();
         for (Node n : dirtyNodes) {
-            if (!n.created && !n.deleted && !n.dirtyProps.isEmpty()) updates.add(n);
+            if (!n.created && !n.deleted
+                    && (!n.dirtyProps.isEmpty() || !n.pendingCommands.isEmpty())) updates.add(n);
         }
         updates.sort((x, y) -> Integer.compare(x.id, y.id));
         for (Node n : updates) {
-            w.update(n.id, n.dirtyProps);
-            n.dirtyProps.clear();
+            if (!n.dirtyProps.isEmpty()) {
+                w.update(n.id, n.dirtyProps);
+                n.dirtyProps.clear();
+            }
+            if (!n.pendingCommands.isEmpty()) {
+                w.updateList(n.id, n.pendingCommands);
+                n.pendingCommands.clear();
+            }
         }
         // drain the registry: all dirty flags consumed by the passes above
         for (Node n : dirtyNodes) n.inDirtySet = false;

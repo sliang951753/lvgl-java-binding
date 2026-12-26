@@ -28,6 +28,9 @@ public final class Node {
     boolean created;                   // not yet sent in any batch
     boolean deleted;
     final Map<Integer, Object> dirtyProps = new LinkedHashMap<>();
+    /** Ordered one-shot commands ([propId, value]); supports repeated propIds
+     *  in one frame (e.g. multiple TABLE CELL / COL_WIDTH commands). */
+    final List<Object[]> pendingCommands = new ArrayList<>();
     boolean dirtyStructure;            // reparent/reorder pending
     boolean dirtyReorder;              // U1b: same-parent move -> OP_REORDER
     int pendingIndex = -1;
@@ -105,15 +108,15 @@ public final class Node {
      *  re-fire historical triggers, and reconcile diffs must not see them). */
     public Node command(int propId, int value) {
         checkAlive();
-        dirtyProps.put(propId, value);
+        pendingCommands.add(new Object[]{ propId, value });
         markDirty();
         return this;
     }
 
-    /** Blob-valued command (e.g. SCROLL_TO): same always-dirty semantics. */
+    /** Blob-valued command (e.g. SCROLL_TO, TABLE CELL): same always-dirty semantics. */
     public Node command(int propId, byte[] value) {
         checkAlive();
-        dirtyProps.put(propId, value.clone());
+        pendingCommands.add(new Object[]{ propId, value.clone() });
         markDirty();
         return this;
     }

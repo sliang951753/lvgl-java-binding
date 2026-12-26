@@ -91,6 +91,21 @@ try {
             Write-Error "FAILED: SmartHomeApp (exit=$rc)"
             exit 1
         }
+
+        Write-Host "== Win11SettingsApp =="
+        $env:DEMO_SELFTEST = "1"
+        try {
+            $out = & java "-Dlvjb.demo.frames=3" "-Djava.library.path=$NativeDir" `
+                -cp "build/classes;build/demo-classes" io.lvjb.demo.Win11SettingsApp 2>&1
+            $rc = $LASTEXITCODE
+        } finally {
+            $env:DEMO_SELFTEST = $prevSelfTest
+        }
+        $out | ForEach-Object { Write-Host $_ }
+        if ($rc -ne 0 -or -not ($out -match "EXAMPLE OK")) {
+            Write-Error "FAILED: Win11SettingsApp (exit=$rc)"
+            exit 1
+        }
     }
 
     Write-Host "ALL EXAMPLES OK"

@@ -171,6 +171,49 @@ public final class BatchWriter {
         opCount++;
     }
 
+    /** Emit an ordered list of [propId, value] commands in ONE OP_UPDATE
+     *  (allows repeated propIds such as multiple TABLE CELL / COL_WIDTH ops). */
+    public void updateList(int id, java.util.List<Object[]> entries) {
+        if (entries.isEmpty()) return;
+        if (entries.size() > 0xFFFF) throw new IllegalArgumentException("too many props");
+        int need = 7;
+        for (Object[] pair : entries) {
+            Object v = pair[1];
+            need += 3;
+            if (v == UNSET) { /* 0 payload bytes */ }
+            else if (v instanceof String) need += 2 + ((String) v).getBytes(StandardCharsets.UTF_8).length;
+            else if (v instanceof byte[]) need += 4 + ((byte[]) v).length;
+            else need += 4;
+        }
+        ensure(need);
+        buf.put((byte) OP_UPDATE).putInt(id).putShort((short) entries.size());
+        for (Object[] pair : entries) {
+            int propId = (Integer) pair[0];
+            Object v = pair[1];
+            buf.putShort((short) propId);
+            if (v == UNSET) {
+                buf.put((byte) VT_UNSET);
+            } else if (v instanceof Color) {
+                buf.put((byte) VT_U32).putInt(((Color) v).argb);
+            } else if (v instanceof Integer) {
+                buf.put((byte) VT_I32).putInt((Integer) v);
+            } else if (v instanceof Float) {
+                buf.put((byte) VT_F32).putFloat((Float) v);
+            } else if (v instanceof String) {
+                byte[] utf8 = ((String) v).getBytes(StandardCharsets.UTF_8);
+                if (utf8.length > 0xFFFF) throw new IllegalArgumentException("string too long");
+                buf.put((byte) VT_STR).putShort((short) utf8.length).put(utf8);
+            } else if (v instanceof byte[]) {
+                byte[] blob = (byte[]) v;
+                buf.put((byte) VT_BLOB).putInt(blob.length).put(blob);
+            } else {
+                throw new IllegalArgumentException("unsupported value type: "
+                        + (v == null ? "null" : v.getClass().getName()));
+            }
+        }
+        opCount++;
+    }
+
     public int opCount() { return opCount; }
 
     /** Patch header, flip, return the ready-to-send slice (position 0). */
