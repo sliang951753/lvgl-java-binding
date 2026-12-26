@@ -1016,6 +1016,23 @@ wire IDs; per-type C vtable; facades stay state-only).
     must still legitimately cover earlier text (order honored both
     ways). General bug: any canvas mixing vector shapes with native
     text/images was affected, not just the demo bubble.
+101. **Screen-level overlays belong at the ROOT, not inside a tab page**:
+    the on-screen keyboard and the birthday calendar (with its modal
+    scrim) must mount as FLOATING siblings of the tabview in the root
+    render. Inside a tab page the keyboard aligns to the bottom of the
+    SCROLLABLE content (below the fold — invisible), and the calendar
+    loses its backdrop. Mirror the original exactly: kb on
+    lv_screen_active(), calendar on lv_layer_top() behind a 50% grey
+    scrim (profile.c:407-409). The scrim is a plain full-screen box:
+    bgColor(grey) + OPA(LV_OPA_50) + CLICKABLE(1) (swallow taps like the
+    top layer); LV_STYLE_OPA scales the layer opa (lv_refr.c:528) so it
+    dims everything below — pixel-verified (white card 255 -> ~206 under
+    50% grey). On textarea focus the TABVIEW height shrinks by the kb
+    height (original ta_event_cb:378) so the keyboard always fits;
+    SCROLL_TO(recursive) reveals the focused field. The scrim mounts and
+    unmounts WITH the calendar (selftest asserts both). Debug trap: an
+    interactive demo launched before a recompile keeps the OLD classes —
+    a "fix not working" that a clean relaunch resolves.
 
 
 

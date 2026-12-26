@@ -354,6 +354,16 @@ The calendar picker is a command, not state (§6):
 re-fires it. The demo selftest asserts the picked date formats back
 into the birthday textarea and the calendar closes.
 
+**Screen-level overlays (lesson 101).** The keyboard and the calendar
+mount in the ROOT render as FLOATING siblings of the tabview — never
+inside a tab page (there the keyboard lands below the scroll fold and
+the calendar loses its backdrop). The calendar gets a modal scrim: a
+full-screen `El.box()` with `bgColor(grey) + OPA(LV_OPA_50) +
+CLICKABLE(1)`, mounted/unmounted with it. On textarea focus the tabview
+height shrinks by the keyboard height so the keyboard always fits the
+display, and `SCROLL_TO` (recursive) reveals the focused field — the
+original `ta_event_cb` behavior.
+
 ### 8.8 Theme re-skin: one op, zero per-node updates
 
 Source: `WidgetsDemo` palette buttons (S3 gate). A palette switch is a

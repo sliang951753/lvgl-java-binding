@@ -220,8 +220,13 @@ public final class WidgetsDemo {
             El analytics = analyticsTab(primary, fontLarge, revenue, sales, costs,
                     desktop, tablet, mobile, mbps, visitors, vw);
             El shop = shopTab(fontLarge, vw);
+            // Original ta_event_cb (lv_demo_widgets_profile.c:378): on
+            // textarea focus the TABVIEW shrinks by the keyboard height so
+            // the screen-level keyboard always fits the display.
+            boolean kbActive = kbOpen.get() && kbTarget.get() != 0;
+            int kbH = vh / 3;
             El tabs = El.of(WidgetType.TABVIEW.wire).key("tabs")
-                    .width(vw).height(vh)
+                    .width(vw).height(kbActive ? vh - kbH : vh)
                     .prop(PropId.TAB_BAR_POS, LvDir.TOP)
                     .prop(PropId.TAB_BAR_SIZE, barSize)
                     .prop(PropId.ACTIVE, activeTab.get())
@@ -273,6 +278,48 @@ public final class WidgetsDemo {
                         .x(logoRight + 10).y(logoBottom - subH));
             }
             rootKids.addAll(colorChanger(primaryIdx, expanded, vw));
+            // Screen-level overlays, mounted as FLOATING siblings of the
+            // tabview (original: kb on lv_screen_active(), calendar on
+            // lv_layer_top() behind a 50% grey scrim — profile.c:407-409).
+            if (calOpen.get()) {
+                rootKids.add(El.box().key("cal-scrim")
+                        .width(vw).height(vh)
+                        .prop(PropId.FLOATING, 1)
+                        .bgColor(GREY).prop(PropId.OPA, LV_OPA_50)
+                        .prop(PropId.CLICKABLE, 1)   // swallow taps like the top layer
+                        .scrollable(false).scrollbarMode(0));
+                int calW = vw <= 320 ? 180 : vw < 720 ? 200 : 300;
+                int calH = vw <= 320 ? 200 : vw < 720 ? 220 : 330;
+                rootKids.add(El.of(WidgetType.CALENDAR.wire).key("birthday-cal")
+                        .prop(PropId.FLOATING, 1)
+                        .width(calW).height(calH)
+                        // original: lv_obj_align(calendar, CENTER, 0, 30)
+                        .prop(PropId.ALIGN, LvAlign.CENTER).y(30)
+                        .prop(PropId.CAL_TODAY, Nav.date(2026, 12, 20))
+                        .prop(PropId.CAL_SHOWN, Nav.date(1990, 1, 1))
+                        .prop(PropId.CAL_HEADER, Nav.HEADER_DROPDOWN)
+                        .ref(n -> calRef[0] = n)
+                        .onClicked(() -> {
+                            Node n = calRef[0];
+                            if (n != null) n.command(PropId.CAL_PICK, 1);
+                        })
+                        .onValueChanged(packed -> {
+                            if (packed > 0) {
+                                int y = packed / 10000, m = (packed / 100) % 100,
+                                    d = packed % 100;
+                                birthday.set(String.format("%02d.%02d.%d", d, m, y));
+                            }
+                            calOpen.set(false);
+                        }));
+            }
+            if (kbActive) {
+                rootKids.add(El.of(WidgetType.KEYBOARD.wire).key("kb")
+                        .width(vw).height(kbH)
+                        .prop(PropId.FLOATING, 1)
+                        .prop(PropId.ALIGN, LvAlign.BOTTOM_MID)
+                        .prop(PropId.KB_TEXTAREA, kbTarget.get())
+                        .prop(PropId.KB_MODE, LvKeyboardMode.MODE_TEXT_LOWER));
+            }
             return El.box().width(vw).height(vh).borderWidth(0).padAll(0)
                     // original components_init sets font_normal on the
                     // SCREEN (theme default is LV_FONT_DEFAULT=14); text
@@ -383,6 +430,9 @@ public final class WidgetsDemo {
         pumpFor(host, eventBuf, 10);
         Node cal = host.node("birthday-cal");
         if (cal == null) throw new AssertionError("calendar node");
+        // Screen-level scrim must accompany the calendar (original
+        // lv_layer_top 50% grey backdrop, profile.c:408) and unmount with it.
+        if (host.node("cal-scrim") == null) throw new AssertionError("calendar scrim");
         cal.command(PropId.CAL_PICK, 1);
         submit(host.store().collectDiff());
         pumpFor(host, eventBuf, 8);
@@ -390,6 +440,7 @@ public final class WidgetsDemo {
         if (!"15.01.1990".equals(birthday.get()))
             throw new AssertionError("birthday format: " + birthday.get());
         if (calOpen.get()) throw new AssertionError("calendar must close after pick");
+        if (host.node("cal-scrim") != null) throw new AssertionError("scrim must unmount with calendar");
         submit(host.frame(null));
         pumpFor(host, eventBuf, 8);
 
@@ -711,37 +762,10 @@ public final class WidgetsDemo {
         } else {
             kids.add(column(vw, panel1, panel2, panel3).key("profile-col"));
         }
-        if (kbOpen.get() && kbTarget.get() != 0) {
-            kids.add(El.of(WidgetType.KEYBOARD.wire).key("kb")
-                    .width(vw).height(vh / 3)
-                    .prop(PropId.ALIGN, LvAlign.BOTTOM_MID)
-                    .prop(PropId.KB_TEXTAREA, kbTarget.get())
-                    .prop(PropId.KB_MODE, LvKeyboardMode.MODE_TEXT_LOWER));
-        }
-        if (calOpen.get()) {
-            int calW = vw <= 320 ? 180 : vw < 720 ? 200 : 300;
-            int calH = vw <= 320 ? 200 : vw < 720 ? 220 : 330;
-            kids.add(El.of(WidgetType.CALENDAR.wire).key("birthday-cal")
-                    .prop(PropId.FLOATING, 1)
-                    .width(calW).height(calH)
-                    .prop(PropId.ALIGN, LvAlign.CENTER)
-                    .prop(PropId.CAL_TODAY, Nav.date(2026, 12, 20))
-                    .prop(PropId.CAL_SHOWN, Nav.date(1990, 1, 1))
-                    .prop(PropId.CAL_HEADER, Nav.HEADER_DROPDOWN)
-                    .ref(n -> calRef[0] = n)
-                    .onClicked(() -> {
-                        Node n = calRef[0];
-                        if (n != null) n.command(PropId.CAL_PICK, 1);
-                    })
-                    .onValueChanged(packed -> {
-                        if (packed > 0) {
-                            int y = packed / 10000, m = (packed / 100) % 100,
-                                d = packed % 100;
-                            birthday.set(String.format("%02d.%02d.%d", d, m, y));
-                        }
-                        calOpen.set(false);
-                    }));
-        }
+        // Keyboard + calendar are SCREEN-level overlays now (root render):
+        // original mounts kb on lv_screen_active() and the calendar on
+        // lv_layer_top() with a scrim; tab-internal placement put the kb
+        // below the scroll fold and left the calendar without its scrim.
         return wrap()
                 .prop(PropId.FLEX, Layout.flexContainer(LvFlexFlow.FLOW_COLUMN,
                         LvFlexAlign.ALIGN_START, LvFlexAlign.ALIGN_START,
