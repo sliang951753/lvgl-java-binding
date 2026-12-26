@@ -72,7 +72,7 @@ static int win32_init(const lvjb_port_cfg *cfg)
      * like the SDL port; allow_dpi_override = false: LVGL DPI follows the
      * monitor DPI and the window is scaled for it. */
     g_disp = lv_windows_create_display(title, w, h, zoom_level_from_env(),
-                                       false, true);
+                                       false, false);
     if (!g_disp) {
         fprintf(stderr, "lvjb: win32: lv_windows_create_display failed\n");
         return -1;

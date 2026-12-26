@@ -8,7 +8,10 @@ set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 # Default install prefix to <repo>/bin so `cmake --install` drops the JNI
 # shared library and lvjb.jar right into the repository's root bin/ folder.
-if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
+# Also migrate pre-existing build dirs that still have CMake's default
+# "C:/Program Files.../lvgl_java_binding" cached.
+if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT
+   OR CMAKE_INSTALL_PREFIX MATCHES "^C:/Program Files( \\(x86\\))?/${PROJECT_NAME}$")
     set(CMAKE_INSTALL_PREFIX "${CMAKE_CURRENT_SOURCE_DIR}/bin"
         CACHE PATH "Install directory (default: <repo>/bin)" FORCE)
 endif()
