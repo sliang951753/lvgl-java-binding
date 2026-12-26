@@ -1134,6 +1134,22 @@ wire IDs; per-type C vtable; facades stay state-only).
     align(); spacer() is a box with FLEX_ITEM grow=1. Keep DSL additions
     byte-compatible with the runtime Layout helpers and pin them with wire
     -blob assertions (DslTest), not just visual checks.
+108. **Lifecycle effects need a COMMIT phase, not inline-at-render**:
+    Effects (LaunchedEffect/DisposableEffect) ride the same per-boundary
+    Composition as Remember, but a two-phase model: declareEffect collects
+    declarations during render; commitEffects runs AFTER reconcile (Host
+    render end, mountScopeChild, updateScope) so bodies can touch runtime
+    nodes. Running them inline during render would fire before nodes exist.
+    commitEffects disposes committed effects whose slot vanished from this
+    render's pending set, disposes+re-runs on key change (Objects.equals),
+    and skips unchanged keys (no re-run on stable re-render). clear()
+    (unmount / root remount) disposes all in declaration order (LinkedHashMap).
+    Effects reads Remember.currentComposition() so it piggybacks the existing
+    enter/exit wiring; enter resets effectCursor. launchedEffect is
+    disposableEffect with a null cleanup (single-threaded, synchronous at
+    commit — no coroutine runtime imposed). Pin the lifecycle with counters:
+    enter setup, stable re-render no-op, key change dispose+rerun, leave and
+    scope-unmount cleanup (EffectsTest).
 
 
 

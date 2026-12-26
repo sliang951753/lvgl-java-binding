@@ -47,10 +47,16 @@ public final class Remember {
     static void enter(Composition c) {
         current = c;
         c.cursor = 0;
+        c.effectCursor = 0;
     }
 
     static void exit() {
         current = null;
+    }
+
+    /** The current boundary's composition (shared with {@link Effects}). */
+    static Composition currentComposition() {
+        return current;
     }
 
     /** Positional remember: keyed by call order within the render fn. */

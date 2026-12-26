@@ -286,6 +286,43 @@ These emit the exact same wire blobs as `Layout.flexContainer` /
 `Layout.flexItem` — sugar, not a new protocol. Source: `DslExample`; see
 lesson 107.
 
+## 6g. Lifecycle side effects: Effects
+
+Run setup/cleanup tied to a component's lifetime — the Compose
+`LaunchedEffect` / `DisposableEffect` analogs (review r4), built on the same
+per-boundary `Composition` as `Remember`.
+
+```java
+El.scope(() -> {
+    Effects.disposableEffect(nodeId, () -> {
+        Listener l = ev -> handle(ev);          // setup (runs AFTER commit)
+        dispatcher.on(nodeId, MASK, l);
+        return () -> dispatcher.off(nodeId, MASK, l);   // cleanup
+    });
+    Effects.launchedEffect(userId, () -> loadUser(userId));
+    return El.label().text(...);
+});
+```
+
+Rules:
+- Effects run AFTER the subtree is reconciled (commit phase), so the body
+  may touch runtime nodes (`host.node(key)`).
+- An effect runs on ENTER and re-runs when its `key` changes; the previous
+  cleanup runs first. A constant-key effect runs once.
+- Cleanup runs on key change, when the effect is no longer declared
+  (conditional), and when the component UNMOUNTS — automatic, no manual
+  teardown.
+- `disposableEffect(key, supplier)` returns a cleanup Runnable;
+  `launchedEffect(key, block)` is fire-and-forget (no cleanup). Both have
+  no-key overloads that run once on enter.
+- Declare only inside a render function; positional slot keyed by call
+  order (keep a STABLE order, like `Remember`). Single-threaded:
+  `launchedEffect` runs the block synchronously at commit — hand long work
+  to your own executor.
+
+Source: `EffectsExample` (setup/cleanup on enter/leave, no re-run on stable
+re-render). See lesson 108.
+
 ## 7. Quick checklist
 
 | Situation | Rule |

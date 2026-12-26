@@ -285,6 +285,7 @@ public final class Host {
         } else {
             update(root, newRoot);
         }
+        rootComposition.commitEffects();   // review r4: effects run after commit
     }
 
     // --- perf item 2: scoped sub-rendering -------------------------------
@@ -331,6 +332,7 @@ public final class Host {
     private void mountScopeChild(Entry shell, Node parent) {
         El produced = runScope(shell);
         shell.child = mount(produced, parent);
+        shell.composition.commitEffects();   // review r4: effects after commit
     }
 
     /** Re-run a dirty scope and reconcile ONLY its subtree. The shell's
@@ -354,6 +356,7 @@ public final class Host {
         } else {
             update(c, produced);
         }
+        shell.composition.commitEffects();   // review r4: effects after commit
     }
 
     private Entry mount(El el, Node parent) {
