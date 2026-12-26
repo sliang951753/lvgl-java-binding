@@ -253,6 +253,39 @@ Rules:
 Source: `ThemeScopeExample` (local dark sidebar + light main, scope
 inheritance, dynamic re-theme). See lesson 104.
 
+## 6f. First-class layout containers (DSL)
+
+High-frequency containers and flex modifiers are first-class API (review
+r4); `El.of` / `El.prop` are the escape hatch for anything without sugar.
+
+```java
+El.column(8).children(                 // vertical flex, 8px gap
+    El.row(6)                          // horizontal flex, 6px gap
+        .crossAlign(LvFlexAlign.ALIGN_CENTER)
+        .children(
+            El.label().text("Title"),
+            El.spacer(),               // grows to fill leftover width
+            El.button().children(El.label().text("OK"))),
+    El.stack().flexGrow(1)             // overlay area, fills leftover height
+        .children(
+            El.label().text("base").align(LvAlign.CENTER),
+            El.label().text("overlay").align(LvAlign.CENTER)));
+```
+
+Containers: `El.row()` / `El.column()` (optionally `row(gap)` /
+`column(gap)`), `El.rowWrap()` / `El.columnWrap()` (wrap to new tracks),
+`El.stack()` (LV_LAYOUT_NONE overlay — position children with `align`),
+`El.spacer()` (a flex child with grow=1).
+
+Modifiers: `mainAlign` / `crossAlign` / `trackAlign` (LvFlexAlign),
+`gap(row, column)`, `flexGrow(n)` / `flexGrow(n, newTrack)`, `align(LvAlign)`.
+The align/gap modifiers re-encode the FLEX blob WITHOUT losing the flow or
+gap, so they compose freely (`El.column(5).mainAlign(CENTER)` keeps both).
+
+These emit the exact same wire blobs as `Layout.flexContainer` /
+`Layout.flexItem` — sugar, not a new protocol. Source: `DslExample`; see
+lesson 107.
+
 ## 7. Quick checklist
 
 | Situation | Rule |

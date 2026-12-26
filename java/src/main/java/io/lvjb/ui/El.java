@@ -118,6 +118,62 @@ public final class El {
     public static El bar()      { return new El(5); }
     public static El checkbox() { return new El(6); }
     public static El vector()   { return new El(10); }
+
+    // --- first-class layout containers (review r4 DSL thickening) ----------
+    // These are the high-frequency Compose/SwiftUI-style containers; El.of /
+    // El.prop remain the escape hatch for anything without sugar yet.
+    /** Horizontal flex container (LV_FLEX_FLOW_ROW). */
+    public static El row() {
+        return box().withProp(io.lvjb.runtime.PropId.FLEX, io.lvjb.runtime.Layout.flexContainer(
+                io.lvjb.generated.LvFlexFlow.FLOW_ROW,
+                io.lvjb.generated.LvFlexAlign.ALIGN_START, io.lvjb.generated.LvFlexAlign.ALIGN_START,
+                io.lvjb.generated.LvFlexAlign.ALIGN_START, 0, 0));
+    }
+    /** Horizontal flex container with a uniform gap (row + column). */
+    public static El row(int gap) {
+        return box().withProp(io.lvjb.runtime.PropId.FLEX, io.lvjb.runtime.Layout.flexContainer(
+                io.lvjb.generated.LvFlexFlow.FLOW_ROW,
+                io.lvjb.generated.LvFlexAlign.ALIGN_START, io.lvjb.generated.LvFlexAlign.ALIGN_START,
+                io.lvjb.generated.LvFlexAlign.ALIGN_START, gap, gap));
+    }
+    /** Vertical flex container (LV_FLEX_FLOW_COLUMN). */
+    public static El column() {
+        return box().withProp(io.lvjb.runtime.PropId.FLEX, io.lvjb.runtime.Layout.flexContainer(
+                io.lvjb.generated.LvFlexFlow.FLOW_COLUMN,
+                io.lvjb.generated.LvFlexAlign.ALIGN_START, io.lvjb.generated.LvFlexAlign.ALIGN_START,
+                io.lvjb.generated.LvFlexAlign.ALIGN_START, 0, 0));
+    }
+    /** Vertical flex container with a uniform gap. */
+    public static El column(int gap) {
+        return box().withProp(io.lvjb.runtime.PropId.FLEX, io.lvjb.runtime.Layout.flexContainer(
+                io.lvjb.generated.LvFlexFlow.FLOW_COLUMN,
+                io.lvjb.generated.LvFlexAlign.ALIGN_START, io.lvjb.generated.LvFlexAlign.ALIGN_START,
+                io.lvjb.generated.LvFlexAlign.ALIGN_START, gap, gap));
+    }
+    /** Horizontal flex that wraps to new tracks (LV_FLEX_FLOW_ROW_WRAP). */
+    public static El rowWrap() {
+        return box().withProp(io.lvjb.runtime.PropId.FLEX, io.lvjb.runtime.Layout.flexContainer(
+                io.lvjb.generated.LvFlexFlow.FLOW_ROW_WRAP,
+                io.lvjb.generated.LvFlexAlign.ALIGN_START, io.lvjb.generated.LvFlexAlign.ALIGN_START,
+                io.lvjb.generated.LvFlexAlign.ALIGN_START, 0, 0));
+    }
+    /** Vertical flex that wraps to new tracks (LV_FLEX_FLOW_COLUMN_WRAP). */
+    public static El columnWrap() {
+        return box().withProp(io.lvjb.runtime.PropId.FLEX, io.lvjb.runtime.Layout.flexContainer(
+                io.lvjb.generated.LvFlexFlow.FLOW_COLUMN_WRAP,
+                io.lvjb.generated.LvFlexAlign.ALIGN_START, io.lvjb.generated.LvFlexAlign.ALIGN_START,
+                io.lvjb.generated.LvFlexAlign.ALIGN_START, 0, 0));
+    }
+    /** Overlay container (LV_LAYOUT_NONE): children stack in declaration
+     *  order and are positioned with {@link #align(int)} — the Compose
+     *  Box / SwiftUI ZStack analog. */
+    public static El stack() { return box(); }
+    /** A flex child that grows to fill leftover main-axis space (grow=1) —
+     *  the Compose Spacer / SwiftUI Spacer analog. */
+    public static El spacer() {
+        return box().withProp(io.lvjb.runtime.PropId.FLEX_ITEM, io.lvjb.runtime.Layout.flexItem(1));
+    }
+
     /** U1c: self-drawn canvas (VECTOR node + draw lambda, see CanvasEl). */
     public static CanvasEl canvas() { return new CanvasEl(new El(10), null, null, null, 0); }
     /** Escape hatch for widget kinds without sugar yet. */
@@ -365,6 +421,38 @@ public final class El {
     public El borderWidth(int v){ return withProp(io.lvjb.runtime.PropId.BORDER_WIDTH, v); }
     public El padAll(int v)     { return withProp(io.lvjb.runtime.PropId.PAD_ALL, v); }
     public El opa(int v)        { return withProp(io.lvjb.runtime.PropId.OPA, v); }
+
+    // --- first-class flex modifiers (review r4 DSL thickening) -------------
+    /** Current FLEX blob (copy), or a default ROW container when absent.
+     *  Lets the align/gap modifiers re-encode without losing flow or gap. */
+    private byte[] flexBase() {
+        Object cur = props.get(io.lvjb.runtime.PropId.FLEX);
+        if (cur instanceof byte[] && ((byte[]) cur).length >= 14 && ((byte[]) cur)[0] == 1)
+            return ((byte[]) cur).clone();
+        return io.lvjb.runtime.Layout.flexContainer(io.lvjb.generated.LvFlexFlow.FLOW_ROW,
+                io.lvjb.generated.LvFlexAlign.ALIGN_START, io.lvjb.generated.LvFlexAlign.ALIGN_START,
+                io.lvjb.generated.LvFlexAlign.ALIGN_START, 0, 0);
+    }
+    /** Main-axis alignment (LvFlexAlign value). */
+    public El mainAlign(int align)  { byte[] b = flexBase(); b[2] = (byte) align; return withProp(io.lvjb.runtime.PropId.FLEX, b); }
+    /** Cross-axis alignment (LvFlexAlign value). */
+    public El crossAlign(int align) { byte[] b = flexBase(); b[3] = (byte) align; return withProp(io.lvjb.runtime.PropId.FLEX, b); }
+    /** Track alignment for wrapped flows (LvFlexAlign value). */
+    public El trackAlign(int align) { byte[] b = flexBase(); b[4] = (byte) align; return withProp(io.lvjb.runtime.PropId.FLEX, b); }
+    /** Row/column gap between flex children (pixels). */
+    public El gap(int row, int column) {
+        byte[] b = flexBase();
+        java.nio.ByteBuffer.wrap(b).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                .putInt(6, row).putInt(10, column);
+        return withProp(io.lvjb.runtime.PropId.FLEX, b);
+    }
+    /** This child grows to fill leftover main-axis space (FLEX_ITEM grow). */
+    public El flexGrow(int grow) { return withProp(io.lvjb.runtime.PropId.FLEX_ITEM, io.lvjb.runtime.Layout.flexItem(grow)); }
+    /** grow + force a fresh track in a wrapped parent. */
+    public El flexGrow(int grow, boolean newTrack) { return withProp(io.lvjb.runtime.PropId.FLEX_ITEM, io.lvjb.runtime.Layout.flexItem(grow, newTrack)); }
+    /** Absolute alignment within the parent (LvAlign value); for stack()
+     *  children this is how you position overlays. */
+    public El align(int lvAlign) { return withProp(io.lvjb.runtime.PropId.ALIGN, lvAlign); }
     /** lv_dir_t mask: 0 NONE, 1 TOP, 2 BOTTOM, 4 LEFT, 8 RIGHT, 15 ALL.
      *  Direction mask ONLY — to disable scrolling use {@link #scrollable}. */
     public El scrollMode(int dirMask) { return withProp(io.lvjb.runtime.PropId.SCROLL_MODE, dirMask); }

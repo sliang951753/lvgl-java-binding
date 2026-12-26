@@ -1123,6 +1123,17 @@ wire IDs; per-type C vtable; facades stay state-only).
     rework + its own test (default stays ARGB8888, parity safe). Verify C
     threading changes with ctest + SDL smoke (input round-trip) + parity,
     not just ctest.
+107. **DSL thickening is sugar over the SAME wire blobs**: El.row/column/
+    rowWrap/columnWrap/stack/spacer factories and mainAlign/crossAlign/
+    trackAlign/gap/flexGrow/align modifiers emit exactly Layout.flexContainer
+    / flexItem bytes — no new protocol, El.of/El.prop stay the escape hatch.
+    The align/gap modifiers read the current FLEX blob (flexBase, defaulting
+    to ROW when absent), clone it, patch the one field and re-emit, so flow
+    and gap survive chained edits (El.column(5).mainAlign(CENTER) keeps
+    both). stack() is a plain box (LV_LAYOUT_NONE) — overlays position via
+    align(); spacer() is a box with FLEX_ITEM grow=1. Keep DSL additions
+    byte-compatible with the runtime Layout helpers and pin them with wire
+    -blob assertions (DslTest), not just visual checks.
 
 
 
