@@ -205,7 +205,10 @@ public final class Host {
             List<Entry> todo = new ArrayList<>(scopeDirty);
             scopeDirty.clear();
             for (Entry shell : todo) {
-                if (shell.child != null || shell.scope != null) updateScope(shell);
+                // review r4: only re-run shells still marked dirty — one
+                // already rendered by the root reconcile above was cleared
+                // (and removed from scopeDirty) by runScope.
+                if (shell.scope != null && shell.scopeDirty) updateScope(shell);
             }
         }
         // C4b draw-only fast path: re-run dirty canvas lambdas WITHOUT a
@@ -304,6 +307,10 @@ public final class Host {
             s.addDependent(shell.scopeInvalidator);
         }, shell.el.scopeFn);
         shell.scopeDirty = false;
+        // review r4: a root reconcile may re-run this scope via update()
+        // in the SAME frame; drop it from the pending scope pass so it is
+        // not rendered a second time below.
+        scopeDirty.remove(shell);
         scopeRenderCount++;
         return produced;
     }
@@ -334,12 +341,16 @@ public final class Host {
         Entry c = shell.child;
         if (c == null) {
             shell.child = mount(produced, shell.scopeParent);
-        } else if (c.el.type != produced.type) {
-            int idx = c.node.parent() == null ? -1
-                    : c.node.parent().children().indexOf(c.node);
+        } else if (!slotMatches(c, produced)) {
+            // review r4: match by SCOPE-ness + type (slotMatches), and take
+            // nodes via topNode — the child may itself be a scope shell
+            // (c.node == null), so direct c.node access would NPE.
+            Node top = topNode(c);
+            int idx = (top == null || top.parent() == null) ? -1
+                    : top.parent().children().indexOf(top);
             unmount(c);
             shell.child = mount(produced, shell.scopeParent);
-            if (idx >= 0) shell.child.node.reorder(idx);
+            if (idx >= 0) topNode(shell.child).reorder(idx);
         } else {
             update(c, produced);
         }
@@ -461,9 +472,11 @@ public final class Host {
     }
 
     /** The runtime node an entry occupies in its parent's child list —
-     *  a scope shell itself has no node; its produced subtree root does. */
+     *  a scope shell itself has no node; its produced subtree root does.
+     *  Recurse: a scope may directly produce another scope (review r4),
+     *  so unwrap shells until a real node is reached. */
     private static Node topNode(Entry e) {
-        return e.scope != null ? e.child.node : e.node;
+        return e.scope != null ? (e.child == null ? null : topNode(e.child)) : e.node;
     }
 
     private void updatePositional(Entry e, El el) {

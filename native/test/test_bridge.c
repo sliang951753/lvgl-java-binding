@@ -5044,6 +5044,23 @@ static void test_chart_primitives(void)
         }
     }
     CHECK(rel == 1);
+    /* review r4: PRESS_LOST (scroll takeover / drag-out of bounds) must
+     * reset the pressed index exactly like RELEASED — no RELEASED follows
+     * a lost press, so without this the ring/bubble sticks on screen. */
+    g_test_state = LV_INDEV_STATE_PRESSED;
+    lv_indev_read(indev);                 /* press point 6 again */
+    lvjb_bridge_poll_events(ev, 32);      /* drain the press record */
+    lv_obj_send_event(chart, LV_EVENT_PRESS_LOST, NULL);
+    n = lvjb_bridge_poll_events(ev, 32);
+    int lost = 0;
+    for (uint32_t k = 0; k < n; k++) {
+        const uint8_t *r = ev + k * LVJB_EVENT_SIZE;
+        if (r[0] == LVJB_REC_CHART_PRESSED) {
+            int32_t p0; memcpy(&p0, r+12, 4);
+            if (p0 == -1) lost++;
+        }
+    }
+    CHECK(lost == 1);
     /* unsubscribe: presses no longer emit */
     CHECK(lvjb_apply_batch(u, i32_update(u, 260, LVJB_PROP_CHART_PRESSED, 0)) == 0);
     g_test_state = LV_INDEV_STATE_PRESSED;
@@ -5144,6 +5161,12 @@ static void test_chart_primitives(void)
  *   4. mask=0 removes the fill entirely
  */
 #if LVJB_PORT_HEADLESS
+/* review r4: count DRAW_TASK_ADDED deliveries to prove mask=0 stops them */
+static int g_dta_events;
+static void dta_count_cb(lv_event_t *e)
+{
+    if (lv_event_get_code(e) == LV_EVENT_DRAW_TASK_ADDED) g_dta_events++;
+}
 static int af_is_bg(int x, int y)   /* white within tolerance */
 {
     uint32_t got = 0;
@@ -5175,6 +5198,7 @@ static void test_chart_area_fill(void)
     CHECK(lvjb_apply_batch(b, 31) == 0);
     lv_obj_t *chart = lvjb_registry_get(290);
     CHECK(chart != NULL);
+    lv_obj_add_event_cb(chart, dta_count_cb, LV_EVENT_DRAW_TASK_ADDED, NULL);
     /* deterministic canvas FIRST: remove_style(NULL) wipes the local style
      * too (lesson: it would erase geometry set before it) */
     lv_obj_remove_style(chart, NULL, LV_PART_MAIN);
@@ -5232,6 +5256,11 @@ static void test_chart_area_fill(void)
 
     /* --- 1) mask=3: both series fill; below line tinted, above white --- */
     CHECK(lvjb_apply_batch(u, i32_update(u, 290, LVJB_PROP_CHART_AREA_FILL, 3)) == 0);
+    /* review r4: enabling the fill must turn ON draw-task event delivery */
+    g_dta_events = 0;
+    lv_obj_invalidate(chart);
+    lv_refr_now(NULL);
+    CHECK(g_dta_events > 0);
     lv_refr_now(NULL);
     /* line at x=110 is y≈62 (v≈40 of 0..100 over h=100); sample below it */
     int r95 = af_tint(110, 95, 8);    /* green channel drops for BOTH red+blue */
@@ -5283,6 +5312,12 @@ static void test_chart_area_fill(void)
 
     /* --- 4) mask=0: fill gone --- */
     CHECK(lvjb_apply_batch(u, i32_update(u, 290, LVJB_PROP_CHART_AREA_FILL, 0)) == 0);
+    /* review r4: disabling the fill must STOP draw-task event delivery
+     * (the cb stays installed but gated; no per-frame event waste). */
+    g_dta_events = 0;
+    lv_obj_invalidate(chart);
+    lv_refr_now(NULL);
+    CHECK(g_dta_events == 0);
     lv_refr_now(NULL);
     CHECK(af_is_bg(110, 95));
 

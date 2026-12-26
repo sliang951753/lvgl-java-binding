@@ -273,13 +273,17 @@ static void chart_pressed_cb(lv_event_t *e)
     lv_obj_t *obj = lv_event_get_target(e);
     lv_event_code_t code = lv_event_get_code(e);
     if (code != LV_EVENT_PRESSED && code != LV_EVENT_PRESSING
-            && code != LV_EVENT_RELEASED && code != LV_EVENT_VALUE_CHANGED)
+            && code != LV_EVENT_RELEASED && code != LV_EVENT_PRESS_LOST
+            && code != LV_EVENT_VALUE_CHANGED)
         return;
     uint32_t id = lvjb_registry_id_of(obj);
     chart_ent *ent = chart_slot(id, false);
     if (!ent || ent->node_id != id || !ent->pressed_on) return;
     int32_t idx;
-    if (code == LV_EVENT_RELEASED) {
+    if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
+        /* review r4: PRESS_LOST fires when a press is stolen by scroll
+         * takeover or dragged out of bounds (no RELEASED follows) — reset
+         * exactly like RELEASED or the ring/bubble sticks on screen. */
         idx = -1;
     } else {
         uint32_t p = lv_chart_get_pressed_point(obj);
@@ -402,9 +406,12 @@ bool lvjb_display_chart_area_fill(lv_obj_t *chart, uint32_t node_id, uint32_t ma
     e->fill_mask = mask;
     if (mask && !e->fill_on) {
         lv_obj_add_event_cb(chart, chart_area_fill_cb, LV_EVENT_DRAW_TASK_ADDED, NULL);
-        lv_obj_set_send_draw_task_events(chart, true);
         e->fill_on = true;
     }
+    /* review r4: gate event delivery on the mask. With mask=0 the cb stays
+     * installed (gated by fill_mask) but LVGL must STOP emitting
+     * DRAW_TASK_ADDED for every task each frame — pure wasted work. */
+    lv_obj_set_send_draw_task_events(chart, mask != 0);
     /* mask=0 keeps the cb installed, gated by fill_mask (same policy as
      * CHART_PRESSED: removal by fn pointer could strip unrelated cbs). */
     lv_obj_invalidate(chart);

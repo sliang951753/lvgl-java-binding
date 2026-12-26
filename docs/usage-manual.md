@@ -127,7 +127,7 @@ work on small ARM boards. Wrap the hot subtree in a scope:
 ```java
 El.box().children(
     staticHeader(),                                  // rebuilt only on root dirt
-    El.box().key("rpm").scope(() ->                  // own tracking scope
+    El.scope("rpm", () ->                            // own tracking scope
         El.label().text(rpm.get() + " RPM")));
 ```
 
@@ -138,12 +138,20 @@ Rules:
 - The supplier is a render function: no state mutation inside.
 - A root re-render re-runs the scope too (the supplier lambda may
   capture new locals) — isolation is one-way, inner dirt stays inner.
-- The placeholder El never mounts a node; the produced subtree roots
-  directly under the same parent. Keyed shuffle, refs and canvas
-  lookups all work through the boundary.
+  When both happen in one frame the scope still runs exactly ONCE.
+- `El.scope` is a STATIC factory (`El.scope(fn)` / `El.scope(key, fn)`).
+  The placeholder mounts no node and carries nothing but the key and the
+  supplier — props attached to it would be ignored, so the API offers no
+  way to set them. Nesting is allowed, including a scope directly
+  returning another scope.
+- The produced subtree roots directly under the same parent. Keyed
+  shuffle, refs and canvas lookups all work through the boundary.
 - El builders are copy-on-share: chaining is allocation-free until an
   El is handed to children()/applyIf; after that, builder calls copy.
-  Semantics are the old immutable ones — reuse of a shared El is safe.
+  Do NOT reuse a named template directly among siblings —
+  `children(base.text("A"), base.text("B"))` mutates the same owned base
+  in place (args evaluate before children() freezes) and now THROWS.
+  Use `base.copy()` per use for legitimate template reuse (lesson 102).
 
 ## 6c. Chart decorations: style the series, don't mirror geometry
 
@@ -257,7 +265,7 @@ Source: `WidgetsDemo` Mbps gauge label (~20 Hz). Without a scope, every
 tick would re-render the 150-node tree; with one, only the label:
 
 ```java
-El.box().key("g3-val").scope(() ->
+El.scope("g3-val", () ->
     El.label().text(mbps.get() + " Mbps"))
 ```
 

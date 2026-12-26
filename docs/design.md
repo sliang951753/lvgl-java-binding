@@ -1033,6 +1033,33 @@ wire IDs; per-type C vtable; facades stay state-only).
     unmounts WITH the calendar (selftest asserts both). Debug trap: an
     interactive demo launched before a recompile keeps the OLD classes —
     a "fix not working" that a clean relaunch resolves.
+102. **Review round 4 correctness batch (six verified findings)**:
+    (a) Nested scopes: a scope may directly return another scope, so
+    topNode must RECURSE through shells (one-level unwrap returned null
+    → rootNode()/keyed reorder NPE), and updateScope must match via
+    slotMatches + take nodes via topNode (the child may be a shell with
+    node==null; direct c.node access NPE'd on scope↔plain switches).
+    (b) Same-frame double render: when root render and scope dirt coincide,
+    render() re-runs the scope via update(), but the shell stayed in
+    host.scopeDirty so the scope pass ran it AGAIN. runScope now removes
+    the shell from scopeDirty, and the pass guards on shell.scopeDirty.
+    (c) chart_pressed_cb missed LV_EVENT_PRESS_LOST (scroll takeover /
+    drag-out emits it instead of RELEASED) → last_pressed stuck, bubble
+    lingered; treat PRESS_LOST exactly like RELEASED (idx=-1).
+    (d) CHART_AREA_FILL mask=0 left send_draw_task_events ON → LVGL kept
+    emitting DRAW_TASK_ADDED for every task each frame (wasted work);
+    gate delivery on mask!=0 (cb stays installed, gated by fill_mask).
+    Assert the OBSERVABLE effect (count DRAW_TASK_ADDED deliveries), not
+    the private obj field — lv_obj_t is opaque here (Public-API-Only).
+    (e) El.scope is now a STATIC factory (El.scope(fn)/El.scope(key,fn)):
+    the old instance form let users attach props to a placeholder the
+    Host ignores, and the Javadoc falsely claimed those props applied.
+    (f) Copy-on-share named-reuse trap: children(base.text("A"),
+    base.text("B")) mutates the SAME owned base in place (Java evaluates
+    args before children() freezes them) → silent "B","B". validateKeys
+    now rejects reference-identity duplicates among siblings (fail fast,
+    message points at El.copy()); El.copy() gives a fresh owned instance
+    for legitimate template reuse.
 
 
 

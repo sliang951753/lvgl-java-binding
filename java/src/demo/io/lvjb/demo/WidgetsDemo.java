@@ -891,7 +891,7 @@ public final class WidgetsDemo {
                         // perf item 2 dogfood: the live Mbps readout is a
                         // scope — a 20Hz mbps tick re-renders ONLY this
                         // label, not the 150-node demo tree.
-                        El.box().key("g3-val").scope(() ->
+                        El.scope("g3-val", () ->
                                 title(String.valueOf(mbps.get()), fontLarge)
                                         .prop(PropId.ALIGN, LvAlign.TOP_MID)
                                         .x(0).y(gside * 55 / 100)),

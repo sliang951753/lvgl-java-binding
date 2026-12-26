@@ -103,7 +103,7 @@ class PerfReviewTest {
             other.get();                          // root reads `other` only
             return El.box().children(
                     El.label().text("static"),
-                    El.box().scope(() -> El.label().text("g=" + gauge.get())));
+                    El.scope(() -> El.label().text("g=" + gauge.get())));
         });
         h.frame();                                // mount
         assertEquals(1, rootRuns[0]);
@@ -132,7 +132,7 @@ class PerfReviewTest {
         // SHRINKS must unsubscribe cleanly (no stale pendingScopes entry)
         State<Boolean> show = State.of(true);
         State<Integer> tick = State.of(0);
-        Host h = host(() -> El.box().scope(() ->
+        Host h = host(() -> El.scope(() ->
                 show.get() ? El.label().text("t=" + tick.get())
                            : El.label().text("off")));
         h.frame();
@@ -151,7 +151,7 @@ class PerfReviewTest {
         State<Boolean> flip = State.of(false);
         Host h = host(() -> El.box().children(
                 El.label().text("before"),
-                El.box().scope(() -> flip.get()
+                El.scope(() -> flip.get()
                         ? El.button().text("B") : El.label().text("L")),
                 El.label().text("after")));
         h.frame();
@@ -169,8 +169,8 @@ class PerfReviewTest {
     void keyedScopeShuffleReorders() {
         State<Boolean> swap = State.of(false);
         Host h = host(() -> {
-            El a = El.box().key("a").scope(() -> El.label().text("A"));
-            El b = El.box().key("b").scope(() -> El.label().text("B"));
+            El a = El.scope("a", () -> El.label().text("A"));
+            El b = El.scope("b", () -> El.label().text("B"));
             return El.box().children(swap.get() ? new El[]{b, a} : new El[]{a, b});
         });
         h.frame();
@@ -186,11 +186,11 @@ class PerfReviewTest {
         State<Integer> inner = State.of(0);
         State<Integer> outer = State.of(0);
         int[] outerRuns = {0}, innerRuns = {0};
-        Host h = host(() -> El.box().scope(() -> {
+        Host h = host(() -> El.scope(() -> {
             outerRuns[0]++;
             return El.box().children(
                     El.label().text("o=" + outer.get()),
-                    El.box().scope(() -> {
+                    El.scope(() -> {
                         innerRuns[0]++;
                         return El.label().text("i=" + inner.get());
                     }));

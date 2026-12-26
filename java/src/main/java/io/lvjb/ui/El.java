@@ -222,31 +222,71 @@ public final class El {
      * reading re-runs its own supplier + reconcile while the other 95% of
      * the tree is skipped entirely.
      *
+     * <p>Static factory (review r4): a scope is a PLACEHOLDER with no node
+     * of its own — type, props, handlers and children attached to it would
+     * be silently ignored by the Host, so the API deliberately offers no
+     * way to set them. Use {@code El.scope(fn)} / {@code El.scope(key, fn)}
+     * directly rather than {@code El.box().width(...).scope(fn)}.
+     *
      * <p>Semantics (Compose RecompositionScope shape, simplified):
      * <ul>
      * <li>fn runs on mount, then again whenever a State it read changes
      *     (delivered at the frame boundary, same as render-phase dirt).</li>
-     * <li>The boundary's own props (width, style, …) are applied by the
-     *     PARENT reconcile as usual; fn supplies children/canvas below it.</li>
+     * <li>fn supplies the ENTIRE subtree (type included); the placeholder
+     *     carries nothing but the optional key and the supplier.</li>
      * <li>fn must not mutate state (it is a render function). Reads of
      *     cells the parent also reads subscribe BOTH scopes — correct,
      *     just less isolated.</li>
-     * <li>Nesting is allowed: an inner scope isolates from the outer one.</li>
+     * <li>Nesting is allowed, including a scope directly returning another
+     *     scope; an inner scope isolates from the outer one.</li>
      * </ul>
      */
-    public El scope(java.util.function.Supplier<El> fn) {
+    public static El scope(java.util.function.Supplier<El> fn) {
         Objects.requireNonNull(fn, "scope supplier");
-        El t = mut();
+        El t = new El(0);
         t.scopeFn = fn;
         return t;
+    }
+
+    /** Keyed scope boundary — the key participates in keyed reconcile. */
+    public static El scope(String key, java.util.function.Supplier<El> fn) {
+        return scope(fn).key(key);
+    }
+
+    /**
+     * Explicit independent copy for template reuse (review r4). Builder
+     * methods mutate an OWNED El in place (copy-on-SHARE), so reusing a
+     * named template directly — {@code children(base.text("A"),
+     * base.text("B"))} — corrupts it silently (Java evaluates the args
+     * before children() freezes them). Call {@code base.copy()} per use to
+     * get a fresh owned instance; the source is left untouched.
+     */
+    public El copy() {
+        El c = new El(this);
+        c.props = props.isEmpty() ? Collections.emptyMap() : new LinkedHashMap<>(props);
+        c.handlers = handlers.isEmpty() ? Collections.emptyMap() : new LinkedHashMap<>(handlers);
+        c.children = children.isEmpty() ? Collections.emptyList() : new ArrayList<>(children);
+        c.commands = commands.isEmpty() ? Collections.emptyList() : new ArrayList<>(commands);
+        c.blobCommands = blobCommands.isEmpty() ? Collections.emptyList() : new ArrayList<>(blobCommands);
+        return c;
     }
 
     /** U1b precondition, enforced NOW: within one sibling list either all
      *  children are keyed or none are; duplicate keys throw. */
     static void validateKeys(List<El> kids) {
+        // review r4: copy-on-share mutates an OWNED El in place, and Java
+        // evaluates arguments before children() freezes them — so
+        // children(base.text("A"), base.text("B")) hands the SAME instance
+        // twice (both show "B"). Detect reference-identity duplicates and
+        // fail fast instead of corrupting silently; reuse needs El.copy().
+        java.util.Set<El> seenIdentity =
+                java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
         boolean anyKeyed = false, anyUnkeyed = false;
         java.util.Set<String> seen = new java.util.HashSet<>();
         for (El e : kids) {
+            if (!seenIdentity.add(e))
+                throw new IllegalArgumentException(
+                        "same El instance reused among siblings; use El.copy() for template reuse");
             if (e.key != null) {
                 anyKeyed = true;
                 if (!seen.add(e.key))
