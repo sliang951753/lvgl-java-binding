@@ -1104,6 +1104,25 @@ wire IDs; per-type C vtable; facades stay state-only).
     moved into CanvasRuntime (Entry.canvas is now CanvasRuntime.CanvasState).
     Rule: extract by cohesion, keep the reconcile tree in Host, verify a
     refactor with the FULL gate set + parity (not just compilation).
+106. **Embedded C runtime: grow-only batch pool + blocking poll (perf 4/5)**:
+    (a) lvjb_bridge submit malloc'd+free'd a copy per batch — steady-state
+    same-sized frames churn the allocator. A bounded grow-only pool
+    (POOL_CAP 32) reuses buffers whose capacity fits; batch_slot carries
+    `cap` so the consumer returns the right size. Ownership stays H1-clean
+    (buffer in exactly one of pool/queue/consumer; queue transfers under
+    g_q_mutex). Wire bytes byte-identical — allocation-only change.
+    (b) Blocking poll: the SPSC ring stays lock-free; a condvar +
+    atomic g_ev_waiting gate lets an idle consumer sleep. emit_event locks
+    the mutex ONLY when a consumer waits. The wait loop re-checks emptiness
+    UNDER the mutex after arming the flag and uses timedwait, so no lost
+    wakeup can deadlock. JNI pollEvents (still 4 methods, same signature)
+    calls the wait variant with a 16ms timeout → ~0% idle CPU, unchanged
+    interactive latency (events wake at once). The plain C poll_events stays
+    non-blocking for unit tests. RGB565 canvas option remains deferred: the
+    draw + pixel-read path assumes ARGB8888/BGRA and needs format-aware
+    rework + its own test (default stays ARGB8888, parity safe). Verify C
+    threading changes with ctest + SDL smoke (input round-trip) + parity,
+    not just ctest.
 
 
 

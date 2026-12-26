@@ -24,6 +24,7 @@
 #include <pthread.h>
 #include <semaphore.h>
 #include <stdatomic.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -40,11 +41,79 @@
 typedef struct {
     uint8_t *data;      /* heap-owned; NULL = empty slot */
     uint32_t len;
+    uint32_t cap;       /* allocated capacity (>= len); for pool return */
 } batch_slot;
 
 static batch_slot g_queue[BATCH_QUEUE_CAP];
 static uint32_t g_q_head, g_q_tail;
 static pthread_mutex_t g_q_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+/* --- grow-only batch buffer pool (review r4 / perf item 4) -----------------
+ * submit used to malloc+free a fresh copy for EVERY batch; steady-state UI
+ * submits same-sized frames forever, churning the allocator. The pool keeps
+ * freed buffers and reuses one whose capacity fits; it only grows (a buffer
+ * is never shrunk), and discards overflow beyond POOL_CAP. Ownership is
+ * unchanged: a buffer lives in exactly one of {pool, queue, consumer} at a
+ * time — the queue still transfers ownership under g_q_mutex (H1). Wire
+ * bytes are identical (same memcpy); this is purely an allocation change. */
+#define POOL_CAP 32
+typedef struct { uint8_t *data; uint32_t cap; } pool_buf;
+static pool_buf g_pool[POOL_CAP];
+static uint32_t g_pool_n;
+static pthread_mutex_t g_pool_mutex = PTHREAD_MUTEX_INITIALIZER;
+static _Atomic uint32_t g_pool_reuses;   /* diagnostic: acquire hits */
+
+static uint8_t *pool_acquire(uint32_t len, uint32_t *cap_out)
+{
+    pthread_mutex_lock(&g_pool_mutex);
+    for (uint32_t i = 0; i < g_pool_n; i++) {
+        if (g_pool[i].cap >= len) {
+            pool_buf b = g_pool[i];
+            g_pool[i] = g_pool[--g_pool_n];
+            pthread_mutex_unlock(&g_pool_mutex);
+            atomic_fetch_add(&g_pool_reuses, 1);
+            *cap_out = b.cap;
+            return b.data;
+        }
+    }
+    pthread_mutex_unlock(&g_pool_mutex);
+    uint8_t *d = malloc(len);
+    *cap_out = d ? len : 0;
+    return d;
+}
+
+static void pool_release(uint8_t *data, uint32_t cap)
+{
+    if (!data) return;
+    pthread_mutex_lock(&g_pool_mutex);
+    if (g_pool_n < POOL_CAP) {
+        g_pool[g_pool_n].data = data;
+        g_pool[g_pool_n].cap = cap;
+        g_pool_n++;
+        pthread_mutex_unlock(&g_pool_mutex);
+        return;
+    }
+    pthread_mutex_unlock(&g_pool_mutex);
+    free(data);   /* pool full: discard rather than grow unbounded */
+}
+
+static void pool_drain(void)
+{
+    pthread_mutex_lock(&g_pool_mutex);
+    for (uint32_t i = 0; i < g_pool_n; i++) free(g_pool[i].data);
+    g_pool_n = 0;
+    pthread_mutex_unlock(&g_pool_mutex);
+}
+
+/* --- blocking poll wakeup (review r4 / perf item 5) ------------------------
+ * The lock-free ring stays the hot path; a condvar lets an idle consumer
+ * sleep instead of spinning. emit_event signals only when a consumer is
+ * actually waiting (atomic flag), so the producer hot path takes the mutex
+ * only when someone is blocked. timedwait bounds the worst case — no lost
+ * wakeup can deadlock (the wait loop re-checks emptiness under the mutex). */
+static pthread_mutex_t g_ev_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t g_ev_cond = PTHREAD_COND_INITIALIZER;
+static _Atomic bool g_ev_waiting;
 
 /* --- runtime state --------------------------------------------------------- */
 
@@ -112,7 +181,7 @@ static void *render_main(void *arg)
         pthread_mutex_unlock(&g_q_mutex);
         for (uint32_t i = 0; i < n; i++) {
             lvjb_apply_batch(local[i].data, local[i].len);
-            free(local[i].data);
+            pool_release(local[i].data, local[i].cap);
             atomic_fetch_add(&g_applied, 1);
         }
         /* 2) service LVGL (timers, refresh, input) */
@@ -139,9 +208,12 @@ int lvjb_bridge_start(int width, int height, const char *title)
     g_q_head = g_q_tail = 0;
     for (int i = 0; i < BATCH_QUEUE_CAP; i++) {
         free(g_queue[i].data);
-        g_queue[i].data = NULL; g_queue[i].len = 0;
+        g_queue[i].data = NULL; g_queue[i].len = 0; g_queue[i].cap = 0;
     }
     pthread_mutex_unlock(&g_q_mutex);
+    pool_drain();
+    atomic_store(&g_pool_reuses, 0);
+    atomic_store(&g_ev_waiting, false);
     atomic_store(&g_applied, 0);
     atomic_store(&g_stop_req, false);
     if (sem_init(&g_init_sem, 0, 0) != 0) return -1;
@@ -167,34 +239,41 @@ void lvjb_bridge_stop(void)
 {
     if (!atomic_load(&g_running) && !atomic_load(&g_stop_req)) return;
     atomic_store(&g_stop_req, true);
+    /* wake a consumer blocked in poll_events_wait so it can observe stop */
+    pthread_mutex_lock(&g_ev_mutex);
+    pthread_cond_broadcast(&g_ev_cond);
+    pthread_mutex_unlock(&g_ev_mutex);
     pthread_join(g_thread, NULL);
     /* drop any undrained batches (heap-owned now) */
     pthread_mutex_lock(&g_q_mutex);
     for (uint32_t i = g_q_tail; i != g_q_head; i++) {
         batch_slot *s = &g_queue[i % BATCH_QUEUE_CAP];
         free(s->data);
-        s->data = NULL; s->len = 0;
+        s->data = NULL; s->len = 0; s->cap = 0;
     }
     g_q_tail = g_q_head;
     pthread_mutex_unlock(&g_q_mutex);
+    pool_drain();
     atomic_store(&g_stop_req, false);
 }
 
 int lvjb_bridge_submit_batch(const void *data, uint32_t len)
 {
     if (!atomic_load(&g_running) || !data || len == 0 || len > BATCH_MAX_LEN) return -1;
-    uint8_t *copy = malloc(len);
+    uint32_t cap = 0;
+    uint8_t *copy = pool_acquire(len, &cap);
     if (!copy) return -1;
     memcpy(copy, data, len);
     pthread_mutex_lock(&g_q_mutex);
     if (g_q_head - g_q_tail == BATCH_QUEUE_CAP) {
         pthread_mutex_unlock(&g_q_mutex);
-        free(copy);
+        pool_release(copy, cap);
         return -1;
     }
     batch_slot *s = &g_queue[g_q_head % BATCH_QUEUE_CAP];
     s->data = copy;
     s->len = len;
+    s->cap = cap;
     g_q_head++;
     pthread_mutex_unlock(&g_q_mutex);
     return 0;
@@ -205,10 +284,47 @@ uint32_t lvjb_bridge_poll_events(uint8_t *dst, uint32_t max)
     return lvjb_ring_pop(&g_ring, dst, max);
 }
 
+uint32_t lvjb_bridge_poll_events_wait(uint8_t *dst, uint32_t max, uint32_t timeout_ms)
+{
+    if (max == 0) return 0;
+    /* fast path: records already pending — never block */
+    if (!lvjb_ring_empty(&g_ring)) return lvjb_ring_pop(&g_ring, dst, max);
+    if (timeout_ms == 0) return lvjb_ring_pop(&g_ring, dst, max);
+
+    struct timespec ts;
+    clock_gettime(CLOCK_REALTIME, &ts);
+    ts.tv_sec += timeout_ms / 1000;
+    ts.tv_nsec += (long)(timeout_ms % 1000) * 1000000L;
+    if (ts.tv_nsec >= 1000000000L) { ts.tv_sec++; ts.tv_nsec -= 1000000000L; }
+
+    pthread_mutex_lock(&g_ev_mutex);
+    atomic_store(&g_ev_waiting, true);
+    /* re-check emptiness UNDER the mutex after arming the flag: a push that
+     * landed between the fast path and here is observed here (no lost
+     * wakeup), and timedwait bounds the worst case even if a signal races. */
+    while (lvjb_ring_empty(&g_ring) && atomic_load(&g_running)
+           && !atomic_load(&g_stop_req)) {
+        if (pthread_cond_timedwait(&g_ev_cond, &g_ev_mutex, &ts) == ETIMEDOUT)
+            break;
+    }
+    atomic_store(&g_ev_waiting, false);
+    pthread_mutex_unlock(&g_ev_mutex);
+    return lvjb_ring_pop(&g_ring, dst, max);
+}
+
 bool lvjb_bridge_emit_event(const lvjb_event_rec *rec, bool coalescible)
 {
-    return lvjb_ring_push(&g_ring, rec, coalescible);
+    bool ok = lvjb_ring_push(&g_ring, rec, coalescible);
+    /* wake a blocked poller; the producer hot path takes the mutex only
+     * when a consumer is actually waiting (atomic flag gate). */
+    if (ok && atomic_load(&g_ev_waiting)) {
+        pthread_mutex_lock(&g_ev_mutex);
+        pthread_cond_signal(&g_ev_cond);
+        pthread_mutex_unlock(&g_ev_mutex);
+    }
+    return ok;
 }
 
 bool lvjb_bridge_running(void) { return atomic_load(&g_running); }
 uint32_t lvjb_bridge_batches_applied(void) { return atomic_load(&g_applied); }
+uint32_t lvjb_bridge_pool_reuses(void) { return atomic_load(&g_pool_reuses); }

@@ -77,6 +77,15 @@ bool lvjb_ring_push(lvjb_event_ring *r, const lvjb_event_rec *rec, bool coalesci
 /** Consumer side: copy up to max records into dst (32B each). Returns count. */
 uint32_t lvjb_ring_pop(lvjb_event_ring *r, uint8_t *dst, uint32_t max);
 
+/** True when no records are pending (head == tail). Used by the blocking
+ *  poll fast path; acquire on head pairs with the producer's release. */
+static inline bool lvjb_ring_empty(const lvjb_event_ring *r)
+{
+    uint32_t t = atomic_load_explicit(&r->tail, memory_order_relaxed);
+    uint32_t h = atomic_load_explicit(&r->head, memory_order_acquire);
+    return h == t;
+}
+
 #ifdef __cplusplus
 }
 #endif

@@ -5427,6 +5427,61 @@ static void test_dl_family_order(void)
 #endif
 }
 
+/* --- review r4 / perf items 4+5: grow-only batch pool + blocking poll ------- */
+static void test_bridge_pool_blocking(void)
+{
+    CHECK(lvjb_bridge_start(320, 240, "pool-block") == 0);
+    /* minimal valid UPDATE batch: node 0 (config), 1 prop OPA=255.
+     * wire: op u8 | id u32 | prop_count u16 | (prop u16, vt u8, val i32) */
+    uint8_t b[32];
+    memset(b, 0, sizeof b);
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=1;   /* ops=1 */
+    uint8_t *p = b + 16;
+    *p++ = LVJB_OP_UPDATE; p += 4;                  /* id 0 */
+    *p++ = 1; *p++ = 0;                             /* prop_count = 1 (u16) */
+    *p++ = 17 & 0xFF; *p++ = 17 >> 8;               /* OPA (u16) */
+    *p++ = LVJB_VT_I32;
+    *p++ = 255; *p++ = 0; *p++ = 0; *p++ = 0;       /* 255 */
+    uint32_t total = (uint32_t)(p - b);
+    /* pace submit/apply so each buffer cycles back through the pool */
+    for (int i = 0; i < 64; i++) {
+        uint32_t before = lvjb_bridge_batches_applied();
+        CHECK(lvjb_bridge_submit_batch(b, total) == 0);
+        int ok = 0;
+        for (int w = 0; w < 400; w++) {
+            if (lvjb_bridge_batches_applied() > before) { ok = 1; break; }
+            sleep_ms(2);
+        }
+        CHECK(ok);
+    }
+    CHECK(lvjb_bridge_batches_applied() >= 64);
+    CHECK(lvjb_bridge_pool_reuses() > 0);           /* grow-only reuse happened */
+
+    uint8_t out[LVJB_EVENT_SIZE];
+    while (lvjb_bridge_poll_events(out, 1) > 0) {}  /* drain startup events */
+    /* empty ring: the wait actually sleeps (~40ms) instead of spinning */
+    struct timespec t0, t1;
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    uint32_t n = lvjb_bridge_poll_events_wait(out, 1, 40);
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    long ms = (t1.tv_sec - t0.tv_sec) * 1000 + (t1.tv_nsec - t0.tv_nsec) / 1000000;
+    CHECK(n == 0);
+    CHECK(ms >= 30);
+    /* timeout_ms == 0 stays non-blocking */
+    CHECK(lvjb_bridge_poll_events_wait(out, 1, 0) == 0);
+    /* fast path: a pending record returns at once even with a long timeout */
+    lvjb_event_rec ev = {0};
+    ev.record_type = LVJB_REC_INPUT; ev.event_code = 1; ev.node_id = 1;
+    CHECK(lvjb_bridge_emit_event(&ev, false));
+    clock_gettime(CLOCK_MONOTONIC, &t0);
+    n = lvjb_bridge_poll_events_wait(out, 1, 1000);
+    clock_gettime(CLOCK_MONOTONIC, &t1);
+    ms = (t1.tv_sec - t0.tv_sec) * 1000 + (t1.tv_nsec - t0.tv_nsec) / 1000000;
+    CHECK(n == 1);
+    CHECK(ms < 200);                                /* woken, not timed out */
+    lvjb_bridge_stop();
+}
+
 int main(int argc, char **argv)
 {
     printf("RUN ring tests\n");
@@ -5542,6 +5597,8 @@ int main(int argc, char **argv)
     test_chart_area_fill();
     printf("RUN DL mixed-family declaration order (lesson 100)\n");
     test_dl_family_order();
+    printf("RUN bridge grow-only pool + blocking poll (perf items 4/5)\n");
+    test_bridge_pool_blocking();
 
     if (argc > 1) {
         fprintf(stderr, "W4 step 18-pre: entering wire block\n"); fflush(stderr);

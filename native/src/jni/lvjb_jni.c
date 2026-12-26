@@ -39,7 +39,10 @@ Java_io_lvjb_runtime_NativeBridge_pollEvents(JNIEnv *env, jclass cls, jobject bu
     uint8_t *base = (*env)->GetDirectBufferAddress(env, buf);
     jlong cap = (*env)->GetDirectBufferCapacity(env, buf);
     if (!base || cap < LVJB_EVENT_SIZE) return 0;
-    return (jint)lvjb_bridge_poll_events(base, (uint32_t)(cap / LVJB_EVENT_SIZE));
+    /* perf item 5: block up to one frame period when idle so the state
+     * thread costs ~0% CPU; returns immediately when events arrive. Still
+     * one of the 4 JNI methods, signature unchanged. */
+    return (jint)lvjb_bridge_poll_events_wait(base, (uint32_t)(cap / LVJB_EVENT_SIZE), 16);
 }
 
 JNIEXPORT void JNICALL

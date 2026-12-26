@@ -29,6 +29,12 @@ int lvjb_bridge_submit_batch(const void *data, uint32_t len);
 /** Java side: pop up to max events (32B records) into dst. Returns count. */
 uint32_t lvjb_bridge_poll_events(uint8_t *dst, uint32_t max);
 
+/** Blocking variant (perf item 5): when the ring is empty, sleep up to
+ *  timeout_ms for a producer wakeup instead of spinning. Returns immediately
+ *  when records are pending or on stop; timeout_ms == 0 is non-blocking.
+ *  The JNI pollEvents uses this so an idle state thread costs ~0% CPU. */
+uint32_t lvjb_bridge_poll_events_wait(uint8_t *dst, uint32_t max, uint32_t timeout_ms);
+
 /** Render-thread side: emit an event (used by trampolines/tests). */
 bool lvjb_bridge_emit_event(const lvjb_event_rec *rec, bool coalescible);
 
@@ -37,6 +43,9 @@ bool lvjb_bridge_running(void);
 
 /** Test/diagnostic hook: number of batches applied so far. */
 uint32_t lvjb_bridge_batches_applied(void);
+
+/** Test/diagnostic hook: batch-buffer pool reuse hits (perf item 4). */
+uint32_t lvjb_bridge_pool_reuses(void);
 
 #ifdef __cplusplus
 }
