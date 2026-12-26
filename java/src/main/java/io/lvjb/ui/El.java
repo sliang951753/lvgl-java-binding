@@ -62,6 +62,10 @@ public final class El {
      *  Children/canvas on the placeholder are ignored (supplier is the
      *  single source of the subtree). */
     java.util.function.Supplier<El> scopeFn;
+    /** Review r4: implicit context snapshot (CompositionLocal) captured
+     *  when this El was built inside a provider; descendant scope
+     *  boundaries inherit it when they run during reconcile. */
+    Map<CompositionLocal<?>, Object> context;
     /** Copy-on-share bookkeeping: true while this instance is still the
      *  exclusive tip of a builder chain (no external reference exists).
      *  Freezing happens in children()/applyIf()/scope() capture. */
@@ -89,6 +93,7 @@ public final class El {
         this.commands = src.commands;
         this.blobCommands = src.blobCommands;
         this.scopeFn = src.scopeFn;
+        this.context = src.context;
     }
 
     /** Return a mutable target: this when still exclusively owned,
@@ -185,6 +190,23 @@ public final class El {
     El withCanvas(CanvasEl c) {
         El t = mut();
         t.canvas = c;
+        return t;
+    }
+
+    /** Review r4: attach an implicit-context snapshot (CompositionLocal).
+     *  Respects copy-on-share — a frozen El copies first. Propagates to
+     *  descendants so scope boundaries (which run later) inherit it; a
+     *  child that already carries its own snapshot (a nested provider)
+     *  keeps it. */
+    El attachContext(Map<CompositionLocal<?>, Object> ctx) {
+        El t = mut();
+        t.context = ctx;
+        if (!t.children.isEmpty()) {
+            List<El> kids = new ArrayList<>(t.children.size());
+            for (El c : t.children)
+                kids.add(c.context == null ? c.attachContext(ctx) : c);
+            t.children = Collections.unmodifiableList(kids);
+        }
         return t;
     }
 

@@ -1076,6 +1076,20 @@ wire IDs; per-type C vtable; facades stay state-only).
     a mid-list remount, so runtime child order can diverge from Entry
     order — use keyed siblings when navigation relies on stable order
     (the keyed path reorders; positional does not).
+104. **Implicit context (CompositionLocal/ThemeScope) snapshots propagate
+    to scopes**: provide(value, supplier) runs the supplier INLINE (push
+    value on a static active map, run, pop) so reads subscribe the
+    enclosing render scope — a provider does NOT isolate (unlike scope).
+    The active map is snapshotted onto the produced El via attachContext,
+    which RECURSES into children (copying frozen ones, respecting
+    copy-on-share) so descendant scope Els carry the context; a child with
+    its own snapshot (nested provider) keeps it. Host swaps the active map
+    around the root render (empty) and each runScope (from shell.el.context)
+    so scopes — which run later during reconcile — inherit the value in
+    effect when built. Trap: attaching the snapshot only to the produced
+    ROOT El left descendant scopes reading the default; the recursive
+    propagation is what makes scope inheritance work. Theme tokens are
+    immutable values (Theme LIGHT/DARK), not view-layer side effects.
 
 
 

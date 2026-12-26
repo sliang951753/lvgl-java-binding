@@ -216,6 +216,43 @@ Source: `RememberExample` (independent components, survives re-render,
 unmount resets). The slot table lives on `Composition` (Host root + each
 scope Entry); see lesson 103.
 
+## 6e. Implicit context: CompositionLocal / ThemeScope
+
+Thread a value down the tree without prop-drilling — the Compose
+`CompositionLocal` / SwiftUI `@Environment` analog (review r4). A provider
+makes a value current for its subtree; any descendant reads it:
+
+```java
+CompositionLocal<Theme> LocalTheme = new CompositionLocal<>(() -> Theme.LIGHT);
+
+El.box().children(
+    LocalTheme.provide(Theme.DARK, () -> sidebar()),  // dark subtree
+    mainContent());                                 // light (default)
+
+// inside any component below a provider:
+Theme t = LocalTheme.current();
+```
+
+`ThemeScope` is a ready-made `CompositionLocal<Theme>` with `LIGHT`/`DARK`
+tokens (`ThemeScope.provide(theme, subtree)` / `ThemeScope.current()`),
+expressing "dark sidebar, light main content" in one tree.
+
+Rules:
+- `provide` runs its subtree INLINE — State reads inside subscribe the
+  enclosing render scope (a provider does NOT isolate, unlike `El.scope`).
+- The active context is snapshotted onto the produced El and propagated
+  to descendants, so `El.scope` boundaries (which run later, during
+  reconcile) inherit the value in effect when they were built.
+- Nested providers shadow outer ones for the same key; the outer value
+  is restored on exit. Outside any provider, `current()` returns the
+  default.
+- Theme tokens are immutable VALUES, not side effects — no global theme
+  setter called from the view layer. For LVGL shared-style re-skinning,
+  combine with `StateStore.setStyle` / THEME_SET (§6).
+
+Source: `ThemeScopeExample` (local dark sidebar + light main, scope
+inheritance, dynamic re-theme). See lesson 104.
+
 ## 7. Quick checklist
 
 | Situation | Rule |

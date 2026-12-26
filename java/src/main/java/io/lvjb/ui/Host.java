@@ -288,6 +288,8 @@ public final class Host {
         for (State<?> s : renderSubs) s.removeDependent(renderInvalidator);
         renderSubs.clear();
         Remember.enter(rootComposition);
+        java.util.Map<CompositionLocal<?>, Object> prevCtx =
+                CompositionLocal.swap(new java.util.HashMap<>());
         El newRoot;
         try {
             newRoot = State.track(s -> {
@@ -295,6 +297,7 @@ public final class Host {
                 s.addDependent(renderInvalidator);
             }, renderFn);
         } finally {
+            CompositionLocal.swap(prevCtx);
             Remember.exit();
         }
         renderCount++;
@@ -317,6 +320,8 @@ public final class Host {
         for (State<?> s : shell.scopeSubs) s.removeDependent(shell.scopeInvalidator);
         shell.scopeSubs.clear();
         Remember.enter(shell.composition);
+        java.util.Map<CompositionLocal<?>, Object> prevCtx =
+                CompositionLocal.swap(CompositionLocal.copyOf(shell.el.context));
         El produced;
         try {
             produced = State.track(s -> {
@@ -324,6 +329,7 @@ public final class Host {
                 s.addDependent(shell.scopeInvalidator);
             }, shell.el.scopeFn);
         } finally {
+            CompositionLocal.swap(prevCtx);
             Remember.exit();
         }
         shell.scopeDirty = false;
