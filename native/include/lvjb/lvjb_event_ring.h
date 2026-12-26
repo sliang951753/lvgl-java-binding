@@ -11,9 +11,10 @@
 #ifndef LVJB_EVENT_RING_H
 #define LVJB_EVENT_RING_H
 
-#include <stdatomic.h>
 #include <stdbool.h>
 #include <stdint.h>
+
+#include "lvjb/lvjb_os.h"   /* lvjb_atomic_u32 (port-implemented) */
 
 #ifdef __cplusplus
 extern "C" {
@@ -57,14 +58,16 @@ typedef struct {
 
 typedef struct {
     uint8_t buf[LVJB_EVENT_RING_CAP][LVJB_EVENT_SIZE];
-    /* H1: real C11 atomics, not casts over plain fields (strict-aliasing).
+    /* H1: real atomics, never plain loads/stores on shared fields.
+     * Portable lvjb_atomic_u32 (lvjb_os.h) instead of C11 _Atomic so the
+     * core builds on toolchains without <stdatomic.h> (MSVC).
      * SPSC contract: ONLY the producer writes head/seq_counter/drop flags,
-     * ONLY the consumer writes tail. Cross-thread fields are all _Atomic. */
-    _Atomic uint32_t head;          /* producer-owned */
-    _Atomic uint32_t tail;          /* consumer-owned */
-    _Atomic uint32_t seq_counter;   /* producer-owned; consumer reads (info) */
-    _Atomic bool overflow_sticky;   /* producer sets, consumer exchanges out */
-    _Atomic bool drop_sticky;       /* producer sets (coalescible drop-newest) */
+     * ONLY the consumer writes tail. Cross-thread fields are all atomic. */
+    lvjb_atomic_u32 head;            /* producer-owned */
+    lvjb_atomic_u32 tail;            /* consumer-owned */
+    lvjb_atomic_u32 seq_counter;     /* producer-owned; consumer reads (info) */
+    lvjb_atomic_u32 overflow_sticky; /* 0/1: producer sets, consumer exchanges out */
+    lvjb_atomic_u32 drop_sticky;     /* 0/1: producer sets (coalescible drop-newest) */
 } lvjb_event_ring;
 
 void lvjb_ring_init(lvjb_event_ring *r);

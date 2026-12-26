@@ -40,7 +40,10 @@ class MediaTest {
 
     @Test void imagePathPrefix() {
         assertEquals("A:/data/x.png", Media.imagePath("/data/x.png"));
+        assertEquals("A:C:\\data\\x.png", Media.imagePath("C:\\data\\x.png"));
+        assertEquals("A:D:/data/x.png", Media.imagePath("D:/data/x.png"));
         assertThrows(IllegalArgumentException.class, () -> Media.imagePath("rel/x.png"));
+        assertThrows(IllegalArgumentException.class, () -> Media.imagePath("C:rel.png"));
         assertThrows(IllegalArgumentException.class, () -> Media.imagePath(null));
     }
 

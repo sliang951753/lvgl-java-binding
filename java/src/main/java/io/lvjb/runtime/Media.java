@@ -19,11 +19,23 @@ import java.nio.ByteOrder;
 public final class Media {
     private Media() {}
 
-    /** File path for IMG_SRC: prefixes the platform fs drive letter. */
+    /** File path for IMG_SRC: prefixes the platform fs drive letter.
+     *  Accepts POSIX (/...) and Windows (X:\..., X:/..., \\...) absolute paths. */
     public static String imagePath(String absolutePath) {
-        if (absolutePath == null || !absolutePath.startsWith("/"))
+        if (!isAbsolutePath(absolutePath))
             throw new IllegalArgumentException("absolute path required: " + absolutePath);
         return "A:" + absolutePath;
+    }
+
+    private static boolean isAbsolutePath(String p) {
+        if (p == null || p.isEmpty()) return false;
+        if (p.charAt(0) == '/') return true;
+        if (p.length() >= 2 && p.charAt(0) == '\\' && p.charAt(1) == '\\') return true;
+        return p.length() >= 3
+                && ((p.charAt(0) >= 'A' && p.charAt(0) <= 'Z')
+                 || (p.charAt(0) >= 'a' && p.charAt(0) <= 'z'))
+                && p.charAt(1) == ':'
+                && (p.charAt(2) == '\\' || p.charAt(2) == '/');
     }
 
     public static byte[] pivot(int x, int y) {

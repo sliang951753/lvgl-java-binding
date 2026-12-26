@@ -26,7 +26,7 @@ static uint16_t d_u16(dcur *c)
     if (c->p + 2 > c->end) { c->bad = true; return 0; }
     uint16_t v = (uint16_t)(c->p[0] | c->p[1] << 8); c->p += 2; return v;
 }
-static uint32_t __attribute__((noinline)) d_u32(dcur *c)
+static uint32_t d_u32(dcur *c)
 {
     if (c->p + 4 > c->end) { c->bad = true; return 0; }
     uint32_t v;
