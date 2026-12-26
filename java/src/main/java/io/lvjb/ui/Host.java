@@ -91,6 +91,9 @@ public final class Host {
         final List<State<?>> scopeSubs = new ArrayList<>();
         boolean scopeDirty;
         final Dependent scopeInvalidator;
+        /** Review r4: component-local slot table (Remember). Lives as long
+         *  as this scope shell; discarded on unmount. */
+        final Composition composition = new Composition();
         Entry(Node node, El el, Host host) {
             this.node = node;
             this.el = el;
@@ -131,6 +134,11 @@ public final class Host {
     private final java.util.LinkedHashSet<CanvasState> drawDirty = new java.util.LinkedHashSet<>();
     /** Perf item 2: scope shells needing a local re-render this frame. */
     private final java.util.LinkedHashSet<Entry> scopeDirty = new java.util.LinkedHashSet<>();
+
+    /** Review r4: root-render slot table for Remember (component-local state
+     *  declared directly in the root render function). Scope shells carry
+     *  their own Composition on the Entry. */
+    private final Composition rootComposition = new Composition();
 
     private final StateStore store;
     private final EventDispatcher dispatcher;
@@ -277,19 +285,25 @@ public final class Host {
     // --- render + reconcile ----------------------------------------------
 
     private void render() {
-        // re-collect render-phase subscriptions
         for (State<?> s : renderSubs) s.removeDependent(renderInvalidator);
         renderSubs.clear();
-        El newRoot = State.track(s -> {
-            renderSubs.add(s);
-            s.addDependent(renderInvalidator);
-        }, renderFn);
+        Remember.enter(rootComposition);
+        El newRoot;
+        try {
+            newRoot = State.track(s -> {
+                renderSubs.add(s);
+                s.addDependent(renderInvalidator);
+            }, renderFn);
+        } finally {
+            Remember.exit();
+        }
         renderCount++;
         renderDirty = false;
         if (root == null) {
             root = mount(newRoot, null);
         } else if (!slotMatches(root, newRoot)) {
             unmount(root);
+            rootComposition.clear();    // new root component -> fresh slots
             root = mount(newRoot, null);
         } else {
             update(root, newRoot);
@@ -302,10 +316,16 @@ public final class Host {
     private El runScope(Entry shell) {
         for (State<?> s : shell.scopeSubs) s.removeDependent(shell.scopeInvalidator);
         shell.scopeSubs.clear();
-        El produced = State.track(s -> {
-            shell.scopeSubs.add(s);
-            s.addDependent(shell.scopeInvalidator);
-        }, shell.el.scopeFn);
+        Remember.enter(shell.composition);
+        El produced;
+        try {
+            produced = State.track(s -> {
+                shell.scopeSubs.add(s);
+                s.addDependent(shell.scopeInvalidator);
+            }, shell.el.scopeFn);
+        } finally {
+            Remember.exit();
+        }
         shell.scopeDirty = false;
         // review r4: a root reconcile may re-run this scope via update()
         // in the SAME frame; drop it from the pending scope pass so it is
@@ -573,6 +593,7 @@ public final class Host {
         if (e.scope != null) {
             for (State<?> s : e.scopeSubs) s.removeDependent(e.scopeInvalidator);
             scopeDirty.remove(e);
+            e.composition.clear();   // review r4: component-local state dies with it
             if (e.child != null) hardUnmount(e.child);
             e.child = null;
             e.scope = null;

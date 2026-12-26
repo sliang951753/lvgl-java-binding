@@ -177,6 +177,45 @@ overlays remain right for *selection* decorations (pressed ring, value
 bubble) driven by CHART_PRESSED + ChartProxy, which tolerate a beat of
 latency because they appear on discrete press events, not every frame.
 
+## 6d. Component-local state: remember
+
+A reusable component can own internal state without lifting it to the app
+root — the Compose `remember` / SwiftUI `@State` analog (review r4). Call
+`Remember.remember(init)` inside a render function (the Host root render
+or an `El.scope` supplier); the value is created once, survives every
+re-render of that boundary, and is discarded automatically when the
+boundary unmounts:
+
+```java
+El counterChip(String name) {
+    return El.scope(name, () -> {
+        State<Integer> count = Remember.remember(() -> State.of(0));
+        return El.box().children(
+            El.label().text(name + "=" + count.get()),
+            El.button().onClicked(() -> count.set(count.get() + 1))
+                .children(El.label().text("+1")));
+    });
+}
+```
+
+Rules:
+- Two instances of the same component keep INDEPENDENT state (each scope
+  shell has its own slot table).
+- A remembered `State` read in the boundary subscribes it through the
+  normal tracking path, so a scope-local cell re-renders only that
+  component — not the root.
+- Unmounting the component (e.g. a conditional swaps it out) discards its
+  slots; a remount starts fresh. This is automatic lifecycle, no cleanup
+  code.
+- Positional `remember(init)` keys by call order — keep calls in a STABLE
+  order. For conditional state use the keyed form
+  `Remember.remember("name", init)`.
+- Calling `remember` outside a render function throws.
+
+Source: `RememberExample` (independent components, survives re-render,
+unmount resets). The slot table lives on `Composition` (Host root + each
+scope Entry); see lesson 103.
+
 ## 7. Quick checklist
 
 | Situation | Rule |

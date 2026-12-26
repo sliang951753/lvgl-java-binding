@@ -1060,6 +1060,22 @@ wire IDs; per-type C vtable; facades stay state-only).
     now rejects reference-identity duplicates among siblings (fail fast,
     message points at El.copy()); El.copy() gives a fresh owned instance
     for legitimate template reuse.
+103. **Component-local state (Remember) rides the existing tracking**:
+    a Composition slot table lives on the Host root and on each scope
+    shell Entry; Remember.enter(comp) wraps the root renderFn and each
+    runScope, so remember() resolves to the CURRENT boundary's table.
+    Remembered State cells read in the boundary are collected by the
+    normal State.track path into renderSubs/scopeSubs — no parallel
+    subscription machinery, so a scope-local cell dirties only its
+    component. Lifecycle is free: hardUnmount(shell) clears the table
+    (state dies with the component), root remount clears rootComposition.
+    Positional remember keys by call order (cursor reset per enter);
+    keyed remember is stable across conditional calls. Single-threaded
+    static current mirrors State.currentReader (no ThreadLocal). Trap
+    found via the example: POSITIONAL reconcile does not emit REORDER on
+    a mid-list remount, so runtime child order can diverge from Entry
+    order — use keyed siblings when navigation relies on stable order
+    (the keyed path reorders; positional does not).
 
 
 
