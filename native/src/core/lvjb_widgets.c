@@ -720,34 +720,7 @@ static lv_obj_t *imagebutton_create(lv_obj_t *parent) { return lv_imagebutton_cr
 static bool imagebutton_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
 {
     if (p != LVJB_PROP_IMGBTN_SRC || v->type != LVJB_VT_BLOB) return false;
-    /* blob: state u8 | pad u8 | pad u16 | 3 * (len u16 | path); len 0 = NULL part */
-    const uint8_t *b = v->blob; uint32_t len = v->blob_len;
-    if (len < 4) return false;
-    uint8_t state = b[0];
-    if (state >= LV_IMAGEBUTTON_STATE_NUM) return false;
-    char *parts[3] = {NULL, NULL, NULL};
-    uint32_t off = 4;
-    for (int i = 0; i < 3; i++) {
-        if (off + 2 > len) goto fail;
-        uint16_t n = (uint16_t)(b[off] | b[off+1] << 8);
-        off += 2;
-        if (off + n > len) goto fail;
-        if (n > 0) {
-            parts[i] = malloc((size_t)n + 1);
-            if (!parts[i]) goto fail;
-            memcpy(parts[i], b + off, n); parts[i][n] = '\0';
-        }
-        off += n;
-    }
-    if (off != len) goto fail;
-    /* LVGL strdups file srcs internally; short-lived dups are safe */
-    lv_imagebutton_set_src(o, (lv_imagebutton_state_t)state,
-                           parts[0], parts[1], parts[2]);
-    for (int i = 0; i < 3; i++) free(parts[i]);
-    return true;
-fail:
-    for (int i = 0; i < 3; i++) free(parts[i]);
-    return false;
+    return lvjb_media2_imgbtn_src(o, lvjb_registry_id_of(o), v->blob, v->blob_len);
 }
 static const lvjb_widget_vt vt_imagebutton = { &lv_imagebutton_class, imagebutton_create, imagebutton_set };
 

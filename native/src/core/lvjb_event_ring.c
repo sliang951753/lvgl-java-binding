@@ -1,8 +1,8 @@
 /**
  * @file lvjb_event_ring.c
  * @brief SPSC ring implementation. Single producer (render thread), single
- *        consumer (JNI poll on state thread). head/tail are C11 atomics
- *        declared in the struct (H1: no strict-aliasing casts).
+ *        consumer (JNI poll on state thread). head/tail are lvjb_atomic_u32
+ *        (lvjb_os.h, seq_cst — stronger than the acquire/release needed).
  *        Ordering: producer publishes head AFTER writing the slot (release),
  *        consumer advances tail AFTER copying (release).
  *
@@ -35,31 +35,31 @@ static void encode(uint8_t *dst, const lvjb_event_rec *r)
 void lvjb_ring_init(lvjb_event_ring *r)
 {
     memset(r->buf, 0, sizeof r->buf);
-    atomic_init(&r->head, 0);
-    atomic_init(&r->tail, 0);
-    atomic_init(&r->seq_counter, 0);
-    atomic_init(&r->overflow_sticky, false);
-    atomic_init(&r->drop_sticky, false);
+    lvjb_atomic_init(&r->head, 0);
+    lvjb_atomic_init(&r->tail, 0);
+    lvjb_atomic_init(&r->seq_counter, 0);
+    lvjb_atomic_init(&r->overflow_sticky, 0);
+    lvjb_atomic_init(&r->drop_sticky, 0);
 }
 
 bool lvjb_ring_push(lvjb_event_ring *r, const lvjb_event_rec *rec, bool coalescible)
 {
-    uint32_t h = atomic_load_explicit(&r->head, memory_order_relaxed);
-    uint32_t t = atomic_load_explicit(&r->tail, memory_order_acquire);
+    uint32_t h = lvjb_atomic_load(&r->head);
+    uint32_t t = lvjb_atomic_load(&r->tail);
     if (h - t == LVJB_EVENT_RING_CAP) {
         /* full: drop the NEWEST (this record). Producer must not advance
          * tail — that field belongs to the consumer (SPSC). */
         if (coalescible) {
-            atomic_store_explicit(&r->drop_sticky, true, memory_order_relaxed);
+            lvjb_atomic_store(&r->drop_sticky, 1);
             return true;   /* coalescible loss is acceptable by contract */
         }
-        atomic_store_explicit(&r->overflow_sticky, true, memory_order_relaxed);
+        lvjb_atomic_store(&r->overflow_sticky, 1);
         return false;
     }
     lvjb_event_rec out = *rec;
-    out.seq = atomic_fetch_add_explicit(&r->seq_counter, 1, memory_order_relaxed) + 1;
+    out.seq = lvjb_atomic_fetch_add(&r->seq_counter, 1) + 1;
     encode(r->buf[h & (LVJB_EVENT_RING_CAP - 1)], &out);
-    atomic_store_explicit(&r->head, h + 1, memory_order_release);
+    lvjb_atomic_store(&r->head, h + 1);
     return true;
 }
 
@@ -68,36 +68,36 @@ uint32_t lvjb_ring_pop(lvjb_event_ring *r, uint8_t *dst, uint32_t max)
     /* max == 0 cannot carry any record: return WITHOUT exchanging the
      * sticky flags, or an overflow signal would be silently swallowed. */
     if (max == 0) return 0;
-    uint32_t t = atomic_load_explicit(&r->tail, memory_order_relaxed);
-    uint32_t h = atomic_load_explicit(&r->head, memory_order_acquire);
+    uint32_t t = lvjb_atomic_load(&r->tail);
+    uint32_t h = lvjb_atomic_load(&r->head);
     uint32_t n = h - t;
     /* clamp BEFORE the overflow branch: take = n > max-1 ... underflows
      * when n == 0 and max == 1 (take = 0xFFFFFFFF), corrupting the ring. */
     if (n > max) n = max;
     /* exchange: consumer clears, producer may concurrently set — no lost
      * flag (a set racing the exchange re-arms for the NEXT pop). */
-    bool overflow = atomic_exchange_explicit(&r->overflow_sticky, false, memory_order_relaxed);
+    bool overflow = lvjb_atomic_exchange(&r->overflow_sticky, 0) != 0;
     if (overflow && max > 0) {
         /* synthetic OVERFLOW record must arrive FIRST. Emit it as a
          * standalone prefix of this pop WITHOUT touching the ring slots
          * (consumer-owned output only — producer may be writing at head). */
         lvjb_event_rec ov = {0};
         ov.record_type = LVJB_REC_OVERFLOW;
-        ov.seq = atomic_load_explicit(&r->seq_counter, memory_order_relaxed) + 1;
+        ov.seq = lvjb_atomic_load(&r->seq_counter) + 1;
         encode(dst, &ov);
         uint32_t take = n > max - 1 ? max - 1 : n;
         for (uint32_t i = 0; i < take; i++)
             memcpy(dst + (size_t)(i + 1) * LVJB_EVENT_SIZE,
                    r->buf[(t + i) & (LVJB_EVENT_RING_CAP - 1)], LVJB_EVENT_SIZE);
-        atomic_store_explicit(&r->tail, t + take, memory_order_release);
+        lvjb_atomic_store(&r->tail, t + take);
         return take + 1;
     }
     /* drain the coalescible-drop flag too (diagnostic; no synthetic record:
      * losing intermediate moves is the documented coalescible contract) */
-    atomic_exchange_explicit(&r->drop_sticky, false, memory_order_relaxed);
+    (void)lvjb_atomic_exchange(&r->drop_sticky, 0);
     for (uint32_t i = 0; i < n; i++)
         memcpy(dst + (size_t)i * LVJB_EVENT_SIZE,
                r->buf[(t + i) & (LVJB_EVENT_RING_CAP - 1)], LVJB_EVENT_SIZE);
-    atomic_store_explicit(&r->tail, t + n, memory_order_release);
+    lvjb_atomic_store(&r->tail, t + n);
     return n;
 }

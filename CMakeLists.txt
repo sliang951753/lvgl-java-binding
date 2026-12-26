@@ -6,8 +6,16 @@ set(CMAKE_CXX_STANDARD 14)
 # static libs (lvgl, lvjb_*) link into liblvjb_native.so
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
+# Default install prefix to <repo>/bin so `cmake --install` drops the JNI
+# shared library and lvjb.jar right into the repository's root bin/ folder.
+if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT)
+    set(CMAKE_INSTALL_PREFIX "${CMAKE_CURRENT_SOURCE_DIR}/bin"
+        CACHE PATH "Install directory (default: <repo>/bin)" FORCE)
+endif()
+
 # ---- Options ---------------------------------------------------------------
-set(LVJB_PORT "headless" CACHE STRING "Platform backend: headless | sdl | egl | fb")
+set(LVJB_PORT "headless" CACHE STRING "Platform backend: headless | sdl | win32")
+set_property(CACHE LVJB_PORT PROPERTY STRINGS headless sdl win32)
 if(LVJB_PORT STREQUAL "sdl")
     # LVGL's built-in SDL2 driver + pkg-config resolution (Termux ships sdl2)
     add_compile_definitions(LVJB_PORT_SDL=1)
@@ -16,31 +24,87 @@ if(LVJB_PORT STREQUAL "sdl")
     # must carry -lSDL2 itself.
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
+elseif(LVJB_PORT STREQUAL "win32")
+    # LVGL's built-in Windows driver (native window, GDI, Win32 input).
+    # lv_conf.h keys LV_USE_WINDOWS + LV_USE_OS=LV_OS_WINDOWS off this.
+    if(NOT WIN32)
+        message(FATAL_ERROR "LVJB_PORT=win32 requires a Windows target")
+    endif()
+    add_compile_definitions(LVJB_PORT_WIN32=1)
 endif()
 option(LVJB_BUILD_JNI "Build JNI bridge into lvjb_native" OFF)
+option(LVJB_BUILD_JAR "Build lvjb.jar Java library" ${LVJB_BUILD_JNI})
 option(LVJB_BUILD_TESTS "Build native unit tests" ON)
+
+# ---- Toolchain portability ----------------------------------------------------
+if(MSVC)
+    # Sources are UTF-8 (comments + string literals); MSVC otherwise reads
+    # them in the ANSI code page.
+    add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:/utf-8>")
+    # strdup/fopen/snprintf are standard here; silence MSVC's deprecations.
+    add_compile_definitions(_CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_DEPRECATE)
+endif()
 
 # ---- FreeType (M4d TTF fonts; engine is a platform decision) ----------------
 # LVGL links freetype PRIVATE into its static lib, so every final binary
 # (shared lib AND test executables) must carry -lfreetype itself. Same rule
 # as SDL2 (design.md lesson 15).
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(FREETYPE REQUIRED IMPORTED_TARGET freetype2)
-set(LV_USE_PKG_CONFIG_FREETYPE ON CACHE BOOL "" FORCE)
-# LVGL's dependencies.cmake gates on CONFIG_LV_USE_FREETYPE, which is only
-# auto-derived when LV_BUILD_SET_CONFIG_OPTS parses lv_conf.h. Set it
-# explicitly so LVGL's own cmake adds the freetype include dirs.
-set(CONFIG_LV_USE_FREETYPE ON CACHE BOOL "" FORCE)
+# Windows has no system FreeType/pkg-config: build it from source (static,
+# no zlib/png/bzip2/brotli/harfbuzz deps). Elsewhere use pkg-config.
+if(WIN32)
+    set(_lvjb_fetch_ft_default ON)
+else()
+    set(_lvjb_fetch_ft_default OFF)
+endif()
+option(LVJB_FETCH_FREETYPE "Build FreeType from source instead of pkg-config"
+       ${_lvjb_fetch_ft_default})
+include(FetchContent)
+if(LVJB_FETCH_FREETYPE)
+    # Release tarball (no git history, no submodules): far more robust
+    # than a clone on slow links. Offline: -DFETCHCONTENT_SOURCE_DIR_FREETYPE=<dir>
+    FetchContent_Declare(
+        freetype
+        URL      https://github.com/freetype/freetype/archive/refs/tags/VER-2-14-3.tar.gz
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE   # same tag LVGL 9.6.1 fetches
+    )
+    set(FT_DISABLE_ZLIB     ON  CACHE BOOL "" FORCE)  # bundled gzip copy
+    set(FT_DISABLE_BZIP2    ON  CACHE BOOL "" FORCE)
+    set(FT_DISABLE_PNG      ON  CACHE BOOL "" FORCE)
+    set(FT_DISABLE_HARFBUZZ ON  CACHE BOOL "" FORCE)
+    set(FT_DISABLE_BROTLI   ON  CACHE BOOL "" FORCE)
+    set(BUILD_SHARED_LIBS   OFF CACHE BOOL "" FORCE)
+    set(SKIP_INSTALL_ALL    ON  CACHE BOOL "" FORCE)  # don't install freetype into bin/
+    FetchContent_MakeAvailable(freetype)
+    set(LVJB_FREETYPE_LIB freetype)
+    # We wire freetype into lvgl ourselves (below); keep LVGL's own
+    # find_package/pkg-config/fetch resolution out of it.
+    set(CONFIG_LV_USE_FREETYPE OFF CACHE BOOL "" FORCE)
+else()
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(FREETYPE REQUIRED IMPORTED_TARGET freetype2)
+    set(LVJB_FREETYPE_LIB PkgConfig::FREETYPE)
+    set(LV_USE_PKG_CONFIG_FREETYPE ON CACHE BOOL "" FORCE)
+    # LVGL's dependencies.cmake gates on CONFIG_LV_USE_FREETYPE, which is only
+    # auto-derived when LV_BUILD_SET_CONFIG_OPTS parses lv_conf.h. Set it
+    # explicitly so LVGL's own cmake adds the freetype include dirs.
+    set(CONFIG_LV_USE_FREETYPE ON CACHE BOOL "" FORCE)
+endif()
 # freetype includes are PRIVATE to the lvgl target, but lvgl_examples /
 # lvgl_demos include lv_freetype_private.h without them -> keep them off
 # (the binding never uses LVGL's example/demo code). The gates are the
 # CONFIG_LV_BUILD_* options, not LV_BUILD_*.
 set(CONFIG_LV_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(CONFIG_LV_BUILD_DEMOS OFF CACHE BOOL "" FORCE)
+set(LV_BUILD_INSTALL OFF CACHE BOOL "" FORCE)  # only install binding outputs into bin/
 
 # ---- LVGL via FetchContent (no system packages) ----------------------------
-include(FetchContent)
 set(LV_BUILD_CONF_PATH ${CMAKE_CURRENT_SOURCE_DIR}/native/lv_conf.h CACHE STRING "" FORCE)
+# Reuse an existing checkout for EVERY build dir (build/cm, build/win-*):
+# without this, a fresh build dir re-clones (and first wipes) SOURCE_DIR.
+if(NOT DEFINED FETCHCONTENT_SOURCE_DIR_LVGL
+   AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/build/lvgl-961/CMakeLists.txt)
+    set(FETCHCONTENT_SOURCE_DIR_LVGL ${CMAKE_CURRENT_SOURCE_DIR}/build/lvgl-961)
+endif()
 FetchContent_Declare(
     lvgl
     GIT_REPOSITORY https://github.com/lvgl/lvgl.git
@@ -49,6 +113,23 @@ FetchContent_Declare(
     SOURCE_DIR     ${CMAKE_CURRENT_SOURCE_DIR}/build/lvgl-961  # reuse local checkout if present
 )
 FetchContent_MakeAvailable(lvgl)
+if(LVJB_FETCH_FREETYPE)
+    # lv_freetype.c needs <ft2build.h>; static lvgl carries the link dep on
+    # to every consumer as $<LINK_ONLY:freetype>.
+    target_link_libraries(lvgl PRIVATE freetype)
+endif()
+
+# ---- OS services (threads/locks/time/atomics; lvjb_os.h) --------------------
+# The core and JNI layers are platform independent; this is the only place
+# OS primitives are implemented. Selected by OS family, not by display port.
+if(WIN32)
+    add_library(lvjb_os STATIC native/src/port/os/lvjb_os_win32.c)
+else()
+    add_library(lvjb_os STATIC native/src/port/os/lvjb_os_posix.c)
+    find_package(Threads REQUIRED)
+    target_link_libraries(lvjb_os PUBLIC Threads::Threads)
+endif()
+target_include_directories(lvjb_os PUBLIC native/include)
 
 # ---- Binding native core ----------------------------------------------------
 add_library(lvjb_core STATIC
@@ -75,9 +156,7 @@ target_include_directories(lvjb_core PUBLIC native/include)
 # H1: NO ${lvgl_SOURCE_DIR}/src include — the public-API-only red line is
 # now compiler-enforced (lesson 35 removed all *_private.h includes; the
 # D1-era include path was stale and would silently re-allow them).
-target_link_libraries(lvjb_core PUBLIC lvgl)
-find_package(Threads REQUIRED)
-target_link_libraries(lvjb_core PUBLIC Threads::Threads)
+target_link_libraries(lvjb_core PUBLIC lvgl lvjb_os)
 
 # ---- Port backend (all platform code lives here) ----------------------------
 add_library(lvjb_port STATIC native/src/port/lvjb_port_${LVJB_PORT}.c)
@@ -89,7 +168,12 @@ endif()
 # ---- Shared lib + JNI ---------------------------------------------------------
 add_library(lvjb_native SHARED native/src/lvjb_native.c)
 target_link_libraries(lvjb_native PRIVATE lvjb_port)
-target_link_libraries(lvjb_native PRIVATE PkgConfig::FREETYPE)
+target_link_libraries(lvjb_native PRIVATE ${LVJB_FREETYPE_LIB})
+# Windows: put the DLL at the build-dir root for every configuration (multi-
+# config generators would add Release/ Debug/), mirroring build/cm/liblvjb_
+# native.so so -Djava.library.path=<build dir> works on every platform.
+set_target_properties(lvjb_native PROPERTIES
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}$<0:>")
 if(LVJB_BUILD_JNI)
     # FindJNI fails on Termux/Android (no AWT native helper); we only need
     # the headers. Locate jni.h under JAVA_HOME or the system include dir.
@@ -122,17 +206,56 @@ add_custom_target(lvjb_codegen
     COMMENT "Generating Java types from LVGL public headers"
 )
 
+# ---- Java library JAR ---------------------------------------------------------
+if(LVJB_BUILD_JAR)
+    find_program(LVJB_JAVAC javac HINTS $ENV{JAVA_HOME}/bin)
+    find_program(LVJB_JAR   jar   HINTS $ENV{JAVA_HOME}/bin)
+    if(NOT LVJB_JAVAC OR NOT LVJB_JAR)
+        message(FATAL_ERROR "javac/jar not found; set JAVA_HOME or pass -DLVJB_BUILD_JAR=OFF")
+    endif()
+    set(LVJB_JAR_FILE "${CMAKE_CURRENT_BINARY_DIR}/lvjb.jar")
+    file(GLOB_RECURSE _lvjb_java_handwritten CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/java/src/main/java/*.java"
+        "${CMAKE_CURRENT_SOURCE_DIR}/java/src/main/resources/*"
+    )
+    add_custom_command(
+        OUTPUT "${LVJB_JAR_FILE}"
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/build_jar.py
+                --lvgl-dir "${lvgl_SOURCE_DIR}"
+                --repo-dir "${CMAKE_CURRENT_SOURCE_DIR}"
+                --work-dir "${CMAKE_CURRENT_BINARY_DIR}/jar-work"
+                --out-jar  "${LVJB_JAR_FILE}"
+                --javac    "${LVJB_JAVAC}"
+                --jar      "${LVJB_JAR}"
+        DEPENDS ${_lvjb_java_handwritten}
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/build_jar.py"
+                "${CMAKE_CURRENT_SOURCE_DIR}/tools/codegen/run.py"
+        COMMENT "Building lvjb.jar"
+    )
+    add_custom_target(lvjb_jar ALL DEPENDS "${LVJB_JAR_FILE}")
+endif()
+
+# ---- Install (JNI shared library + lvjb.jar -> <repo>/bin) --------------------
+install(TARGETS lvjb_native
+    RUNTIME DESTINATION .
+    LIBRARY DESTINATION .
+    ARCHIVE EXCLUDE_FROM_ALL
+)
+if(LVJB_BUILD_JAR)
+    install(FILES "${LVJB_JAR_FILE}" DESTINATION .)
+endif()
+
 # ---- Tests ---------------------------------------------------------------------
 if(LVJB_BUILD_TESTS)
     enable_testing()
     add_executable(test_batch native/test/test_batch.c)
     target_link_libraries(test_batch PRIVATE lvjb_port)
-    target_link_libraries(test_batch PRIVATE PkgConfig::FREETYPE)
+    target_link_libraries(test_batch PRIVATE ${LVJB_FREETYPE_LIB})
     add_test(NAME batch_applier COMMAND test_batch)
 
     add_executable(test_bridge native/test/test_bridge.c)
     target_link_libraries(test_bridge PRIVATE lvjb_port)
-    target_link_libraries(test_bridge PRIVATE PkgConfig::FREETYPE)
+    target_link_libraries(test_bridge PRIVATE ${LVJB_FREETYPE_LIB})
     # D1c: flush-area probe exists only in the headless port
     if(LVJB_PORT STREQUAL "headless")
         target_compile_definitions(test_bridge PRIVATE LVJB_PORT_HEADLESS=1)

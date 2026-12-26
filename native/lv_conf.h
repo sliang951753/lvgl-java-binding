@@ -16,6 +16,13 @@
 #define LV_SDL_DIRECT_EXIT 0    /* binding owns process lifetime */
 #define LV_SDL_MOUSEWHEEL_MODE LV_SDL_MOUSEWHEEL_MODE_ENCODER
 #endif
+/* Win32 port: LVGL's built-in Windows driver (native window + GDI frame
+ * buffer + pointer/keypad/encoder). CMake passes -DLVJB_PORT_WIN32=1. The
+ * driver runs its own window/message thread, so it requires LVGL's
+ * Windows OSAL (lv_lock); see LV_USE_OS below. */
+#if defined(LVJB_PORT_WIN32) && LVJB_PORT_WIN32
+#define LV_USE_WINDOWS 1
+#endif
 
 #ifndef LV_CONF_H
 #define LV_CONF_H
@@ -30,7 +37,16 @@
 #define LV_USE_STDLIB_SPRINTF   LV_STDLIB_BUILTIN
 #define LV_MEM_SIZE (512 * 1024U)
 
+/* Threading: the binding owns its render thread (native/src/port/os).
+ * LVGL needs its own OSAL only when a driver touches LVGL from another
+ * thread: the Win32 driver's window thread does, under lv_lock(). */
+#if defined(LVJB_PORT_WIN32) && LVJB_PORT_WIN32
+#define LV_USE_OS   LV_OS_WINDOWS
+/* FreeType + ThorVG require >= 32 KiB draw-thread stack when LV_USE_OS is on */
+#define LV_DRAW_THREAD_STACK_SIZE (64 * 1024)
+#else
 #define LV_USE_OS   LV_OS_NONE      /* binding owns threading in the port */
+#endif
 #define LV_DEF_REFR_PERIOD 33
 
 /* Widgets exposed by WidgetType (M2 set) */
@@ -79,11 +95,19 @@
 #define LV_USE_GIF        1
 #define LV_USE_LOTTIE     1
 
-/* W0: file assets (image src) + PNG decode. Platform fs = POSIX;
- * Java passes paths as "A:/abs/path" (letter fixed here, engine-side). */
+/* W0: file assets (image src) + PNG decode. Platform fs driver is an OS
+ * decision made HERE (engine side); Java always passes "A:" + absolute
+ * path ("A:/abs/path" on POSIX, "A:C:\\abs\\path" on Windows) — the
+ * letter is the only contract. */
+#if defined(_WIN32)
+#define LV_USE_FS_WIN32 1
+#define LV_FS_WIN32_LETTER 'A'
+#define LV_FS_WIN32_PATH ""
+#else
 #define LV_USE_FS_POSIX 1
 #define LV_FS_POSIX_LETTER 'A'
 #define LV_FS_POSIX_PATH ""
+#endif
 #define LV_USE_LODEPNG 1
 
 /* Vector graphics: always-on (design decision). SW backend via ThorVG

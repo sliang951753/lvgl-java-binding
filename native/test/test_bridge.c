@@ -19,6 +19,7 @@
 #include "lvjb/lvjb_canvas.h"
 #include "lvjb/lvjb_anim.h"
 #include "lvjb/lvjb_display.h"
+#include "lvjb/lvjb_os.h"
 
 /* PUBLIC-API ONLY policy: no *_private.h includes anywhere, tests included.
  * Draw-task introspection uses lv_event_get_draw_task + lv_draw_task_get_type
@@ -28,18 +29,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
 
 static int g_fail;
 #define CHECK(cond) do { \
     if (!(cond)) { printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); g_fail++; } \
 } while (0)
 
-static void sleep_ms(int ms)
-{
-    struct timespec ts = { ms / 1000, (long)(ms % 1000) * 1000000L };
-    nanosleep(&ts, NULL);
-}
+/* portable sleep via the OS port layer (no nanosleep in the tests either) */
+static void sleep_ms(int ms) { lvjb_os_sleep_ms((uint32_t)ms); }
 
 /* --- ring unit tests (no threads needed for semantics) --------------------- */
 
@@ -87,19 +84,19 @@ static void test_ring_overflow_noncoalescible(void)
      * n and corrupt tail; empty pop must return ONLY the OVERFLOW prefix
      * and leave head == tail. */
     lvjb_event_ring r2; lvjb_ring_init(&r2);
-    atomic_store(&r2.overflow_sticky, true);    /* empty ring, sticky armed */
+    lvjb_atomic_store(&r2.overflow_sticky, 1);    /* empty ring, sticky armed */
     uint8_t one[LVJB_EVENT_SIZE];
     CHECK(lvjb_ring_pop(&r2, one, 1) == 1);
     CHECK(one[0] == LVJB_REC_OVERFLOW);
-    CHECK(atomic_load(&r2.head) == atomic_load(&r2.tail)); /* tail must NOT move */
+    CHECK(lvjb_atomic_load(&r2.head) == lvjb_atomic_load(&r2.tail)); /* tail must NOT move */
     CHECK(lvjb_ring_pop(&r2, one, 1) == 0);      /* clean empty pop */
 
     /* regression: max == 0 must NOT swallow the sticky overflow flag
      * (the old code exchanged it before the max check) */
     lvjb_event_ring r3; lvjb_ring_init(&r3);
-    atomic_store(&r3.overflow_sticky, true);
+    lvjb_atomic_store(&r3.overflow_sticky, 1);
     CHECK(lvjb_ring_pop(&r3, one, 0) == 0);
-    CHECK(atomic_load(&r3.overflow_sticky));    /* flag must survive */
+    CHECK(lvjb_atomic_load(&r3.overflow_sticky));    /* flag must survive */
     CHECK(lvjb_ring_pop(&r3, one, 1) == 1);
     CHECK(one[0] == LVJB_REC_OVERFLOW);
 }
@@ -115,16 +112,16 @@ static void test_ring_coalesce_drop_newest(void)
         in.payload0 = i;
         CHECK(lvjb_ring_push(&r, &in, true));
     }
-    uint32_t tail_before = atomic_load(&r.tail);
+    uint32_t tail_before = lvjb_atomic_load(&r.tail);
     in.payload0 = 9999;
     CHECK(lvjb_ring_push(&r, &in, true)); /* accepted-but-dropped (newest) */
-    CHECK(atomic_load(&r.tail) == tail_before);   /* producer untouched tail */
-    CHECK(atomic_load(&r.drop_sticky));           /* loss is recorded */
+    CHECK(lvjb_atomic_load(&r.tail) == tail_before);   /* producer untouched tail */
+    CHECK(lvjb_atomic_load(&r.drop_sticky));           /* loss is recorded */
     uint8_t out[LVJB_EVENT_SIZE];
     CHECK(lvjb_ring_pop(&r, out, 1) == 1);
     int32_t p0 = out[12] | out[13] << 8 | out[14] << 16 | (uint32_t)out[15] << 24;
     CHECK(p0 == 0); /* OLDEST survives — newest was dropped */
-    CHECK(!atomic_load(&r.drop_sticky));          /* pop drains the flag */
+    CHECK(!lvjb_atomic_load(&r.drop_sticky));          /* pop drains the flag */
     /* ring still fully intact: drain all CAP records, seq 1..CAP */
     for (int i = 1; i < LVJB_EVENT_RING_CAP; i++) {
         CHECK(lvjb_ring_pop(&r, out, 1) == 1);
@@ -1688,6 +1685,24 @@ static uint32_t asset_blob(uint8_t *out, const char *name,
     return 6+nlen+4+dlen;
 }
 
+/* blob_update caps blobs at its 512B tmp; big asset blobs need a
+ * direct builder. Layout: hdr16|op1|id4|count2|prop2|vt1|len4|bytes */
+static uint32_t big_blob_update(uint8_t *buf, uint32_t id, uint16_t prop,
+                                const uint8_t *blob, uint32_t blen)
+{
+    memset(buf, 0, 30);
+    buf[0]='L'; buf[1]='J'; buf[2]='B'; buf[3]='1'; buf[4]=1; buf[6]=1;
+    buf[16]=LVJB_OP_UPDATE;
+    buf[17]=(uint8_t)(id); buf[18]=(uint8_t)((id)>>8);
+    buf[21]=1; buf[23]=(uint8_t)(prop); buf[24]=(uint8_t)((prop)>>8);
+    buf[25]=LVJB_VT_BLOB;
+    buf[26]=(uint8_t)(blen); buf[27]=(uint8_t)((blen)>>8);
+    buf[28]=(uint8_t)((blen)>>16); buf[29]=(uint8_t)((blen)>>24);
+    memcpy(buf+30, blob, blen);
+    return 30u + blen;
+}
+#define BIG_BLOB_UPDATE big_blob_update
+
 static void test_media_widgets(void)
 {
     lvjb_core_init();
@@ -1697,19 +1712,6 @@ static void test_media_widgets(void)
 
     /* asset blobs exceed 8KB (png 6.8K, gif 17.7K): static, not stack */
     static uint8_t u[65536];
-    /* blob_update caps blobs at its 512B tmp; big asset blobs need a
-     * direct builder. Layout: hdr16|op1|id4|count2|prop2|vt1|len4|bytes */
-    #define BIG_BLOB_UPDATE(buf, id, prop, blob, blen) ({ \
-        memset(buf, 0, 30); \
-        buf[0]='L'; buf[1]='J'; buf[2]='B'; buf[3]='1'; buf[4]=1; buf[6]=1; \
-        buf[16]=LVJB_OP_UPDATE; \
-        buf[17]=(uint8_t)(id); buf[18]=(uint8_t)((id)>>8); \
-        buf[21]=1; buf[23]=(uint8_t)(prop); buf[24]=(uint8_t)((prop)>>8); \
-        buf[25]=LVJB_VT_BLOB; \
-        buf[26]=(uint8_t)(blen); buf[27]=(uint8_t)((blen)>>8); \
-        buf[28]=(uint8_t)((blen)>>16); buf[29]=(uint8_t)((blen)>>24); \
-        memcpy(buf+30, blob, blen); \
-        (uint32_t)(30 + (blen)); })
 
     /* --- ASSET_SRC: register the real PNG bytes under "logo" (pseudo node 0) --- */
     uint32_t png_len = 0;
@@ -5460,11 +5462,9 @@ static void test_bridge_pool_blocking(void)
     uint8_t out[LVJB_EVENT_SIZE];
     while (lvjb_bridge_poll_events(out, 1) > 0) {}  /* drain startup events */
     /* empty ring: the wait actually sleeps (~40ms) instead of spinning */
-    struct timespec t0, t1;
-    clock_gettime(CLOCK_MONOTONIC, &t0);
+    uint32_t t0 = lvjb_os_tick_ms();
     uint32_t n = lvjb_bridge_poll_events_wait(out, 1, 40);
-    clock_gettime(CLOCK_MONOTONIC, &t1);
-    long ms = (t1.tv_sec - t0.tv_sec) * 1000 + (t1.tv_nsec - t0.tv_nsec) / 1000000;
+    uint32_t ms = lvjb_os_tick_ms() - t0;
     CHECK(n == 0);
     CHECK(ms >= 30);
     /* timeout_ms == 0 stays non-blocking */
@@ -5473,10 +5473,9 @@ static void test_bridge_pool_blocking(void)
     lvjb_event_rec ev = {0};
     ev.record_type = LVJB_REC_INPUT; ev.event_code = 1; ev.node_id = 1;
     CHECK(lvjb_bridge_emit_event(&ev, false));
-    clock_gettime(CLOCK_MONOTONIC, &t0);
+    t0 = lvjb_os_tick_ms();
     n = lvjb_bridge_poll_events_wait(out, 1, 1000);
-    clock_gettime(CLOCK_MONOTONIC, &t1);
-    ms = (t1.tv_sec - t0.tv_sec) * 1000 + (t1.tv_nsec - t0.tv_nsec) / 1000000;
+    ms = lvjb_os_tick_ms() - t0;
     CHECK(n == 1);
     CHECK(ms < 200);                                /* woken, not timed out */
     lvjb_bridge_stop();

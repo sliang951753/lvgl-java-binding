@@ -17,6 +17,7 @@ typedef struct {
     const void **dsc;               /* animimage: array LVGL retains */
     uint16_t count;
     uint8_t *lottie_buf;            /* lottie: aligned ARGB8888 buffer */
+    char *imgbtn_parts[LV_IMAGEBUTTON_STATE_NUM][3]; /* imagebutton: retained paths */
 } media2_ent;
 
 #define MEDIA2_CAP 64
@@ -50,6 +51,12 @@ void lvjb_media2_forget(uint32_t node_id)
     m2_free_anim(e);
     free(e->lottie_buf);
     e->lottie_buf = NULL;
+    for (int s = 0; s < LV_IMAGEBUTTON_STATE_NUM; s++) {
+        for (int i = 0; i < 3; i++) {
+            free(e->imgbtn_parts[s][i]);
+            e->imgbtn_parts[s][i] = NULL;
+        }
+    }
     e->node_id = 0;
 }
 
@@ -125,4 +132,49 @@ bool lvjb_media2_lottie_size(lv_obj_t *obj, uint32_t node_id,
     free(e->lottie_buf);
     e->lottie_buf = buf;
     return true;
+}
+
+/* --- IMGBTN_SRC -------------------------------------------------------------- */
+
+bool lvjb_media2_imgbtn_src(lv_obj_t *obj, uint32_t node_id,
+                            const uint8_t *blob, uint32_t len)
+{
+    /* blob: state u8 | pad u8 | pad u16 | 3 * (len u16 | path); len 0 = NULL part */
+    if (len < 4) return false;
+    uint8_t state = blob[0];
+    if (state >= LV_IMAGEBUTTON_STATE_NUM) return false;
+
+    char *parts[3] = {NULL, NULL, NULL};
+    uint32_t off = 4;
+    for (int i = 0; i < 3; i++) {
+        if (off + 2 > len) goto fail;
+        uint16_t n = (uint16_t)(blob[off] | (blob[off + 1] << 8));
+        off += 2;
+        if (off + n > len) goto fail;
+        if (n > 0) {
+            parts[i] = malloc((size_t)n + 1);
+            if (!parts[i]) goto fail;
+            memcpy(parts[i], blob + off, n);
+            parts[i][n] = '\0';
+        }
+        off += n;
+    }
+    if (off != len) goto fail;
+
+    media2_ent *e = m2_slot(node_id, true);
+    if (!e) { fprintf(stderr, "lvjb: media2 cache full\n"); goto fail; }
+
+    /* lv_imagebutton_set_src keeps the raw pointers (update_src_info stores
+     * info->img_src = src without strduping). Swap in the new heap strings
+     * first, then free the old ones for this state. */
+    lv_imagebutton_set_src(obj, (lv_imagebutton_state_t)state,
+                           parts[0], parts[1], parts[2]);
+    for (int i = 0; i < 3; i++) {
+        free(e->imgbtn_parts[state][i]);
+        e->imgbtn_parts[state][i] = parts[i];
+    }
+    return true;
+fail:
+    for (int i = 0; i < 3; i++) free(parts[i]);
+    return false;
 }

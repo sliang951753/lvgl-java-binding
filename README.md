@@ -25,8 +25,9 @@ Java ↔ LVGL binding with a **state-managed architecture** (NOT a 1:1 API mirro
 native/            C implementation (renderer + port layer + JNI bridge)
   include/lvjb/    Public C API of the binding (the ONLY headers codegen reads
                  alongside LVGL headers)
-  src/core/        State-diff applier, object registry, render scheduler
-  src/port/        Platform adapters (SDL first; EGL/DRM later)
+  src/core/        Platform-independent state-diff applier, registry, render loop
+  src/jni/         Platform-independent 4-method JNI bridge
+  src/port/        Platform adapters (headless, SDL2, Win32; OS primitives in src/port/os/)
 java/              Java side: state model, widget tree, generated types
 tools/codegen/     LVGL header parser -> Java source generator
 CMakeLists.txt     Root build (FetchContent for LVGL, JNI wiring)
@@ -152,3 +153,32 @@ cmake -S . -B build/cm-sdl -G Ninja -DLVJB_PORT=sdl -DLVJB_BUILD_JNI=ON \
 cmake --build build/cm-sdl -j4
 tools/sdl-smoke.sh   # offscreen track + Xvfb/xdotool input round-trip
 ```
+
+## Windows build & tests (MSVC + LVGL Win32 backend)
+
+FreeType is fetched and built statically from source automatically on Windows
+(`LVJB_FETCH_FREETYPE=ON` by default; pass `-DFETCHCONTENT_SOURCE_DIR_FREETYPE=<dir>`
+to reuse an existing checkout).
+
+```powershell
+# 1. Java build, jdeps java.base-only gate, JUnit 5, codegen tests
+.\tools\run-java-tests.ps1
+
+# 2. Native headless build + CTest (unit tests + wire fixture)
+cmake -S . -B build/win-headless -G "Visual Studio 17 2022" -A x64 `
+      -DLVJB_PORT=headless -DLVJB_BUILD_JNI=ON
+cmake --build build/win-headless --config Release --parallel
+ctest --test-dir build/win-headless -C Release --output-on-failure
+.\tools\run-examples.ps1 -NativeDir build/win-headless
+
+# 3. Native Win32 window backend (LVGL built-in Windows driver) + install to bin/
+cmake -S . -B build/win-win32 -G "Visual Studio 17 2022" -A x64 `
+      -DLVJB_PORT=win32 -DLVJB_BUILD_JNI=ON -DLVJB_BUILD_TESTS=OFF
+cmake --build build/win-win32 --config Release --parallel
+cmake --install build/win-win32 --config Release   # -> bin/lvjb_native.dll + bin/lvjb.jar
+java "-Djava.library.path=bin" `
+     -cp "bin/lvjb.jar;build/demo-classes" io.lvjb.demo.WidgetsDemo
+```
+
+Optional viewing aid: set `$env:LVJB_WIN32_ZOOM = "1.5"` to scale the Win32
+window without changing logical coordinates.

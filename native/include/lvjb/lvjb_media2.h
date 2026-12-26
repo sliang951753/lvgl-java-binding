@@ -26,6 +26,13 @@ bool lvjb_media2_anim_frames(lv_obj_t *obj, uint32_t node_id,
 bool lvjb_media2_lottie_size(lv_obj_t *obj, uint32_t node_id,
                              const uint8_t *blob, uint32_t len);
 
+/** IMGBTN_SRC blob: state u8 | pad u8 | pad u16 | 3 * (len u16 | path).
+ *  lv_imagebutton_set_src stores src pointers verbatim (does NOT strdup
+ *  file paths), so the binding retains heap-owned copies per (node, state)
+ *  until replaced or lvjb_media2_forget(). */
+bool lvjb_media2_imgbtn_src(lv_obj_t *obj, uint32_t node_id,
+                            const uint8_t *blob, uint32_t len);
+
 /** Free per-node heap payloads (registry remove hook). */
 void lvjb_media2_forget(uint32_t node_id);
 
