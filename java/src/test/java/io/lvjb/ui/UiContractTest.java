@@ -142,7 +142,7 @@ class UiContractTest {
     }
 
     @Test
-    void vanishedThemeStyleIsNotReset() {
+    void vanishedThemeStyleEmitsUnset() {
         State<Boolean> hot = State.of(true);
         StateStore store = new StateStore();
         Host host = new Host(store, new EventDispatcher(), () ->
@@ -150,8 +150,10 @@ class UiContractTest {
         host.frame();
         hot.set(false);
         ByteBuffer b = host.frame();
-        // render happened but no wire op: BG_COLOR has no safe default (C2)
-        assertNull(b, "theme-inherited style removal emits nothing in U1a");
+        // P1.1: BG_COLOR removal emits LVJB_VT_UNSET so C removes the local
+        // style prop and restores theme/shared-style inheritance.
+        assertNotNull(b, "theme-inherited style removal emits VT_UNSET");
+        assertNull(host.rootNode().get(PropId.BG_COLOR), "local BG_COLOR removed from Node");
     }
 
     // --- C3: stable proxies, no stale closures -------------------------------

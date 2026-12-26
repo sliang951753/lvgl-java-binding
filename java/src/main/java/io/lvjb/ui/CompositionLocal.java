@@ -62,20 +62,26 @@ public final class CompositionLocal<T> {
         return defaultValue;
     }
 
-    /** Provide a value to a subtree. The supplier runs inline; the produced
-     *  El carries a context snapshot so descendant scopes inherit it. */
+    /** Provide a value to a subtree. The supplier runs inline; descendant
+     *  {@link El#scope} boundaries capture the active context directly at
+     *  construction time (zero-copy — no tree walk or El cloning). */
     public El provide(T value, Supplier<El> subtree) {
         Objects.requireNonNull(subtree, "subtree");
         boolean had = active.containsKey(this);
         Object prev = active.get(this);
         active.put(this, value);
         try {
-            El produced = subtree.get();
-            return produced.attachContext(new HashMap<>(active));  // snapshot for descendants
+            return subtree.get();
         } finally {
             if (had) active.put(this, prev);
             else active.remove(this);
         }
+    }
+
+    /** Snapshot the current active context for a scope boundary (null when
+     *  empty so unscoped/default trees allocate nothing). */
+    static Map<CompositionLocal<?>, Object> snapshotActive() {
+        return active.isEmpty() ? null : new HashMap<>(active);
     }
 
     // --- Host hooks (package-private) ------------------------------------

@@ -43,15 +43,18 @@ public final class Remember {
 
     private Remember() {}
 
-    /** Host enters a boundary's composition before running its render fn. */
-    static void enter(Composition c) {
+    /** Host enters a boundary's composition before running its render fn.
+     *  Returns the previous composition so nested/re-entrant entries restore
+     *  it cleanly (matching State.track and CompositionLocal.swap). */
+    static Composition enter(Composition c) {
+        Composition prev = current;
         current = c;
-        c.cursor = 0;
-        c.effectCursor = 0;
+        c.beginRender();
+        return prev;
     }
 
-    static void exit() {
-        current = null;
+    static void exit(Composition prev) {
+        current = prev;
     }
 
     /** The current boundary's composition (shared with {@link Effects}). */
@@ -70,6 +73,15 @@ public final class Remember {
     @SuppressWarnings("unchecked")
     public static <T> T remember(String key, Supplier<T> init) {
         return (T) require().slot(key, init);
+    }
+
+    /** Key-invalidated memoization (Compose {@code remember(depKey) { ... }}):
+     *  computes {@code init} once and recomputes whenever {@code depKey}
+     *  changes by {@link java.util.Objects#equals}. Positional slot. */
+    @SuppressWarnings("unchecked")
+    public static <T> T rememberValue(Object depKey, Supplier<T> init) {
+        Composition c = require();
+        return (T) c.memoSlot(c.cursor++, depKey, init);
     }
 
     private static Composition require() {

@@ -58,11 +58,11 @@ public final class TransitionExample {
         return n;
     }
 
-    /** Pump the Java side for ms of wall time (16ms cadence). */
+    /** Pump the Java side for ms of wall time (blocking poll paces idle). */
     private static void run(RuntimePump pump, int ms) throws InterruptedException {
-        for (int t = 0; t < ms; t += 16) {
+        long deadline = System.nanoTime() + (long) ms * 1_000_000L;
+        while (System.nanoTime() < deadline) {
             pump.tick();
-            Thread.sleep(16);
         }
     }
 

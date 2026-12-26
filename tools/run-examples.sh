@@ -20,7 +20,7 @@ for ex in $PURE_JAVA; do
 done
 
 if [ -f build/cm/liblvjb_native.so ]; then
-    for ex in JniBridgeExample NativeEventsExample VectorRenderExample StyleLayoutExample FontTtfExample ImageLineExample FormExample NavigationExample DataDisplayExample MediaExample ShowcaseExample NativeDrawExample CustomWidgetExample DrawFamilyExample ClipShowcaseExample CanvasExample VectorExtExample TransitionExample AnimTimelineExample DeclarativeFoundationExample DeclarativeCounterExample KeyedShuffleExample CanvasDialExample DashboardDemoExample ExitTransitionExample SharedStyleExample RememberExample ThemeScopeExample DslExample EffectsExample; do
+    for ex in JniBridgeExample NativeEventsExample VectorRenderExample StyleLayoutExample FontTtfExample ImageLineExample FormExample NavigationExample DataDisplayExample MediaExample ShowcaseExample NativeDrawExample CustomWidgetExample DrawFamilyExample ClipShowcaseExample CanvasExample VectorExtExample TransitionExample AnimTimelineExample DeclarativeFoundationExample DeclarativeCounterExample KeyedShuffleExample CanvasDialExample DashboardDemoExample ExitTransitionExample SharedStyleExample RememberExample ThemeScopeExample DslExample EffectsExample DeclarativeV2Example; do
         echo "== $ex =="
         java -Djava.library.path=build/cm -cp "$CP" \
             "io.lvjb.examples.$ex" | tee /dev/stderr | grep -q "EXAMPLE OK"
@@ -34,6 +34,10 @@ if [ -f build/cm/liblvjb_native.so ] && [ -d build/demo-classes ]; then
     echo "== WidgetsDemo =="
     DEMO_SELFTEST=1 java -Dlvjb.demo.frames=3 -Djava.library.path=build/cm \
         -cp "build/classes:build/demo-classes" io.lvjb.demo.WidgetsDemo \
+        | tee /dev/stderr | grep -q "EXAMPLE OK"
+    echo "== SmartHomeApp =="
+    DEMO_SELFTEST=1 java -Dlvjb.demo.frames=3 -Djava.library.path=build/cm \
+        -cp "build/classes:build/demo-classes" io.lvjb.demo.SmartHomeApp \
         | tee /dev/stderr | grep -q "EXAMPLE OK"
 fi
 

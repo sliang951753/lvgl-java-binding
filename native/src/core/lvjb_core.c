@@ -310,8 +310,93 @@ static bool rd_value(cursor *c, lvjb_value_view *v)
             v->blob_len = n;
             return !c->bad;
         }
+        case LVJB_VT_UNSET:
+            return !c->bad;
         default:
             c->bad = true;
+            return false;
+    }
+}
+
+static bool unset_generic_prop(uint32_t id, lv_obj_t *obj, uint16_t prop)
+{
+    switch (prop) {
+        case LVJB_PROP_X:
+            lv_obj_remove_local_style_prop(obj, LV_STYLE_X, LV_PART_MAIN);
+            return true;
+        case LVJB_PROP_Y:
+            lv_obj_remove_local_style_prop(obj, LV_STYLE_Y, LV_PART_MAIN);
+            return true;
+        case LVJB_PROP_WIDTH:
+            lv_obj_remove_local_style_prop(obj, LV_STYLE_WIDTH, LV_PART_MAIN);
+            return true;
+        case LVJB_PROP_HEIGHT:
+            lv_obj_remove_local_style_prop(obj, LV_STYLE_HEIGHT, LV_PART_MAIN);
+            return true;
+        case LVJB_PROP_ALIGN:
+            lv_obj_remove_local_style_prop(obj, LV_STYLE_ALIGN, LV_PART_MAIN);
+            return true;
+        case LVJB_PROP_BG_COLOR:
+            lv_obj_remove_local_style_prop(obj, LV_STYLE_BG_COLOR, LV_PART_MAIN);
+            lv_obj_remove_local_style_prop(obj, LV_STYLE_BG_OPA, LV_PART_MAIN);
+            return true;
+        case LVJB_PROP_TEXT_COLOR:
+            lv_obj_remove_local_style_prop(obj, LV_STYLE_TEXT_COLOR, LV_PART_MAIN);
+            return true;
+        case LVJB_PROP_RADIUS:
+            lv_obj_remove_local_style_prop(obj, LV_STYLE_RADIUS, LV_PART_MAIN);
+            return true;
+        case LVJB_PROP_BORDER_WIDTH:
+            lv_obj_remove_local_style_prop(obj, LV_STYLE_BORDER_WIDTH, LV_PART_MAIN);
+            return true;
+        case LVJB_PROP_BORDER_COLOR:
+            lv_obj_remove_local_style_prop(obj, LV_STYLE_BORDER_COLOR, LV_PART_MAIN);
+            return true;
+        case LVJB_PROP_PAD_ALL:
+            lv_obj_remove_local_style_prop(obj, LV_STYLE_PAD_TOP, LV_PART_MAIN);
+            lv_obj_remove_local_style_prop(obj, LV_STYLE_PAD_BOTTOM, LV_PART_MAIN);
+            lv_obj_remove_local_style_prop(obj, LV_STYLE_PAD_LEFT, LV_PART_MAIN);
+            lv_obj_remove_local_style_prop(obj, LV_STYLE_PAD_RIGHT, LV_PART_MAIN);
+            return true;
+        case LVJB_PROP_OPA:
+            lv_obj_remove_local_style_prop(obj, LV_STYLE_OPA, LV_PART_MAIN);
+            return true;
+        case LVJB_PROP_BG_GRAD:
+            lv_obj_remove_local_style_prop(obj, LV_STYLE_BG_GRAD_COLOR, LV_PART_MAIN);
+            lv_obj_remove_local_style_prop(obj, LV_STYLE_BG_GRAD_DIR, LV_PART_MAIN);
+            lv_obj_remove_local_style_prop(obj, LV_STYLE_BG_MAIN_STOP, LV_PART_MAIN);
+            lv_obj_remove_local_style_prop(obj, LV_STYLE_BG_GRAD_STOP, LV_PART_MAIN);
+            return true;
+        case LVJB_PROP_SHADOW:
+            lv_obj_remove_local_style_prop(obj, LV_STYLE_SHADOW_WIDTH, LV_PART_MAIN);
+            lv_obj_remove_local_style_prop(obj, LV_STYLE_SHADOW_OFFSET_X, LV_PART_MAIN);
+            lv_obj_remove_local_style_prop(obj, LV_STYLE_SHADOW_OFFSET_Y, LV_PART_MAIN);
+            lv_obj_remove_local_style_prop(obj, LV_STYLE_SHADOW_SPREAD, LV_PART_MAIN);
+            lv_obj_remove_local_style_prop(obj, LV_STYLE_SHADOW_COLOR, LV_PART_MAIN);
+            lv_obj_remove_local_style_prop(obj, LV_STYLE_SHADOW_OPA, LV_PART_MAIN);
+            return true;
+        case LVJB_PROP_TEXT_STYLE:
+            lv_obj_remove_local_style_prop(obj, LV_STYLE_TEXT_FONT, LV_PART_MAIN);
+            lv_obj_remove_local_style_prop(obj, LV_STYLE_TEXT_ALIGN, LV_PART_MAIN);
+            lv_obj_remove_local_style_prop(obj, LV_STYLE_TEXT_LETTER_SPACE, LV_PART_MAIN);
+            lv_obj_remove_local_style_prop(obj, LV_STYLE_TEXT_LINE_SPACE, LV_PART_MAIN);
+            lv_obj_remove_local_style_prop(obj, LV_STYLE_TEXT_DECOR, LV_PART_MAIN);
+            return true;
+        case LVJB_PROP_FONT:
+            lvjb_fonts_forget(id);
+            lv_obj_remove_local_style_prop(obj, LV_STYLE_TEXT_FONT, LV_PART_MAIN);
+            return true;
+        case LVJB_PROP_FLEX:
+            lv_obj_set_layout(obj, LV_LAYOUT_NONE);
+            return true;
+        case LVJB_PROP_FLEX_ITEM:
+            lv_obj_remove_local_style_prop(obj, LV_STYLE_FLEX_GROW, LV_PART_MAIN);
+            lv_obj_remove_flag(obj, LV_OBJ_FLAG_FLEX_IN_NEW_TRACK);
+            return true;
+        case LVJB_PROP_STYLES:
+            lvjb_style_sheet_forget(id);
+            return true;
+        default:
             return false;
     }
 }
@@ -414,6 +499,11 @@ static int op_update(cursor *c)
             continue; /* registration errors must not kill the batch */
         }
         if (!obj) continue; /* node skipped earlier (unknown type): drain props */
+        /* P1.1: LVJB_VT_UNSET removes local style props / unbinds styles */
+        if (v.type == LVJB_VT_UNSET) {
+            unset_generic_prop(id, obj, prop);
+            continue;
+        }
         /* A1': binding-level anim props first (never widget-specific) */
         if (prop == LVJB_PROP_TRANSITION) continue;  /* installed in pre-pass */
         if (prop == LVJB_PROP_ANIM_TIMELINE) {

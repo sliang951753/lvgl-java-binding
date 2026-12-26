@@ -43,7 +43,8 @@ try {
             "CanvasDialExample", "DashboardDemoExample",
             "ExitTransitionExample", "SharedStyleExample",
             "RememberExample", "ThemeScopeExample",
-            "DslExample", "EffectsExample"
+            "DslExample", "EffectsExample",
+            "DeclarativeV2Example"
         )
         foreach ($ex in $jniExamples) {
             Write-Host "== $ex =="
@@ -73,6 +74,21 @@ try {
         $out | ForEach-Object { Write-Host $_ }
         if ($rc -ne 0 -or -not ($out -match "EXAMPLE OK")) {
             Write-Error "FAILED: WidgetsDemo (exit=$rc)"
+            exit 1
+        }
+
+        Write-Host "== SmartHomeApp =="
+        $env:DEMO_SELFTEST = "1"
+        try {
+            $out = & java "-Dlvjb.demo.frames=3" "-Djava.library.path=$NativeDir" `
+                -cp "build/classes;build/demo-classes" io.lvjb.demo.SmartHomeApp 2>&1
+            $rc = $LASTEXITCODE
+        } finally {
+            $env:DEMO_SELFTEST = $prevSelfTest
+        }
+        $out | ForEach-Object { Write-Host $_ }
+        if ($rc -ne 0 -or -not ($out -match "EXAMPLE OK")) {
+            Write-Error "FAILED: SmartHomeApp (exit=$rc)"
             exit 1
         }
     }

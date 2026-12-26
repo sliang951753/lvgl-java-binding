@@ -62,9 +62,12 @@ public final class El {
      *  Children/canvas on the placeholder are ignored (supplier is the
      *  single source of the subtree). */
     java.util.function.Supplier<El> scopeFn;
+    /** P1.2: optional dependency key for downward scope skipping (El.memo /
+     *  El.scope(key, depKey, fn)). Null = always re-run on parent update. */
+    boolean hasScopeDep;
+    Object scopeDep;
     /** Review r4: implicit context snapshot (CompositionLocal) captured
-     *  when this El was built inside a provider; descendant scope
-     *  boundaries inherit it when they run during reconcile. */
+     *  when this scope El was constructed inside a provider. */
     Map<CompositionLocal<?>, Object> context;
     /** Copy-on-share bookkeeping: true while this instance is still the
      *  exclusive tip of a builder chain (no external reference exists).
@@ -93,6 +96,8 @@ public final class El {
         this.commands = src.commands;
         this.blobCommands = src.blobCommands;
         this.scopeFn = src.scopeFn;
+        this.hasScopeDep = src.hasScopeDep;
+        this.scopeDep = src.scopeDep;
         this.context = src.context;
     }
 
@@ -110,14 +115,68 @@ public final class El {
         return c;
     }
 
-    // --- factories (the common widgets; extend freely, wire ids are stable) ---
-    public static El box()      { return new El(0); }
-    public static El label()    { return new El(1); }
-    public static El button()   { return new El(2); }
-    public static El slider()   { return new El(3); }
-    public static El bar()      { return new El(5); }
-    public static El checkbox() { return new El(6); }
-    public static El vector()   { return new El(10); }
+    // --- factories (typed sugar over WidgetType.wire — no bare magic ints) ---
+    public static El box()          { return new El(io.lvjb.runtime.WidgetType.OBJ.wire); }
+    public static El label()        { return new El(io.lvjb.runtime.WidgetType.LABEL.wire); }
+    public static El button()       { return new El(io.lvjb.runtime.WidgetType.BUTTON.wire); }
+    public static El slider()       { return new El(io.lvjb.runtime.WidgetType.SLIDER.wire); }
+    public static El arc()          { return new El(io.lvjb.runtime.WidgetType.ARC.wire); }
+    public static El bar()          { return new El(io.lvjb.runtime.WidgetType.BAR.wire); }
+    public static El switchBox()    { return new El(io.lvjb.runtime.WidgetType.SWITCH.wire); }
+    public static El checkbox()     { return new El(io.lvjb.runtime.WidgetType.CHECKBOX.wire); }
+    public static El image()        { return new El(io.lvjb.runtime.WidgetType.IMAGE.wire); }
+    public static El line()         { return new El(io.lvjb.runtime.WidgetType.LINE.wire); }
+    public static El vector()       { return new El(io.lvjb.runtime.WidgetType.VECTOR.wire); }
+    public static El dropdown()     { return new El(io.lvjb.runtime.WidgetType.DROPDOWN.wire); }
+    public static El textArea()     { return new El(io.lvjb.runtime.WidgetType.TEXTAREA.wire); }
+    public static El keyboard()     { return new El(io.lvjb.runtime.WidgetType.KEYBOARD.wire); }
+    public static El roller()       { return new El(io.lvjb.runtime.WidgetType.ROLLER.wire); }
+    public static El spinbox()      { return new El(io.lvjb.runtime.WidgetType.SPINBOX.wire); }
+    public static El buttonMatrix() { return new El(io.lvjb.runtime.WidgetType.BUTTONMATRIX.wire); }
+    public static El tabView()      { return new El(io.lvjb.runtime.WidgetType.TABVIEW.wire); }
+    public static El tabPage()      { return new El(io.lvjb.runtime.WidgetType.TAB_PAGE.wire); }
+    public static El tileView()     { return new El(io.lvjb.runtime.WidgetType.TILEVIEW.wire); }
+    public static El calendar()     { return new El(io.lvjb.runtime.WidgetType.CALENDAR.wire); }
+    public static El chart()        { return new El(io.lvjb.runtime.WidgetType.CHART.wire); }
+    public static El table()        { return new El(io.lvjb.runtime.WidgetType.TABLE.wire); }
+    public static El scale()        { return new El(io.lvjb.runtime.WidgetType.SCALE.wire); }
+    public static El led()          { return new El(io.lvjb.runtime.WidgetType.LED.wire); }
+    public static El spinner()      { return new El(io.lvjb.runtime.WidgetType.SPINNER.wire); }
+
+    // --- two-way controlled-input State bindings (P2.2 — SwiftUI $binding /
+    // Compose state-hoisting sugar; C1 sync prevents drag echo) ---
+    public static El slider(State<Integer> value) {
+        Objects.requireNonNull(value, "value");
+        return slider().value(value.get()).onValueChanged(value::set);
+    }
+    public static El arc(State<Integer> value) {
+        Objects.requireNonNull(value, "value");
+        return arc().value(value.get()).onValueChanged(value::set);
+    }
+    public static El checkbox(State<Boolean> checked) {
+        Objects.requireNonNull(checked, "checked");
+        return checkbox().checked(checked.get())
+                .onChecked(() -> checked.set(true))
+                .onUnchecked(() -> checked.set(false));
+    }
+    public static El switchBox(State<Boolean> checked) {
+        Objects.requireNonNull(checked, "checked");
+        return switchBox().checked(checked.get())
+                .onChecked(() -> checked.set(true))
+                .onUnchecked(() -> checked.set(false));
+    }
+    public static El dropdown(State<Integer> selected) {
+        Objects.requireNonNull(selected, "selected");
+        return dropdown().prop(io.lvjb.runtime.PropId.SELECTED, selected.get())
+                .onValueChanged(selected::set);
+    }
+
+    /** Conditional child helper (P2.1): returns {@code fn.get()} when
+     *  {@code cond} is true, else {@code null} (ignored by {@link #children}). */
+    public static El when(boolean cond, java.util.function.Supplier<El> fn) {
+        Objects.requireNonNull(fn, "fn");
+        return cond ? fn.get() : null;
+    }
 
     // --- first-class layout containers (review r4 DSL thickening) ----------
     // These are the high-frequency Compose/SwiftUI-style containers; El.of /
@@ -202,37 +261,52 @@ public final class El {
         return t;
     }
 
+    /** Children list (P2.1: {@code null} entries are silently skipped so
+     *  conditional UI can use {@link #when} or ternaries without dummy boxes). */
     public El children(El... kids) {
         El t = mut();
         // The kids escape into the parent's observable state: freeze them
         // (and their whole subtrees — an unfrozen grandchild could still
         // be mutated through a stale chain tip) so any later builder call
         // copies instead.
-        for (El k : kids) k.freezeTree();
-        List<El> list = Collections.unmodifiableList(new ArrayList<>(Arrays.asList(kids)));
+        List<El> filtered = new ArrayList<>(kids.length);
+        for (El k : kids) {
+            if (k == null) continue;
+            k.freezeTree();
+            filtered.add(k);
+        }
+        List<El> list = Collections.unmodifiableList(filtered);
         validateKeys(list);
         t.children = list;
         return t;
     }
 
-    /** Children variant for CanvasEl kids (their wrapper is immutable;
-     *  the underlying El is frozen exactly like a plain child). */
+    /** Children variant for CanvasEl kids (null entries ignored). */
     public El children(CanvasEl... kids) {
         El[] els = new El[kids.length];
-        for (int i = 0; i < kids.length; i++) els[i] = kids[i].element();
+        for (int i = 0; i < kids.length; i++) els[i] = kids[i] == null ? null : kids[i].element();
         return children(els);
     }
 
-    /** Mixed El / CanvasEl sibling list (CanvasEl is not an El). */
+    /** Mixed El / CanvasEl sibling list (null entries ignored). */
     public El children(Object... kids) {
         El[] els = new El[kids.length];
         for (int i = 0; i < kids.length; i++) {
             Object k = kids[i];
-            if (k instanceof El) els[i] = (El) k;
+            if (k == null) els[i] = null;
+            else if (k instanceof El) els[i] = (El) k;
             else if (k instanceof CanvasEl) els[i] = ((CanvasEl) k).element();
             else throw new IllegalArgumentException("child must be El or CanvasEl: " + k);
         }
         return children(els);
+    }
+
+    /** P2.1: explicitly freeze this element as a reusable immutable template.
+     *  Subsequent builder calls on it always copy instead of mutating in place,
+     *  even when reused across different parents. */
+    public El freeze() {
+        freezeTree();
+        return this;
     }
 
     /** Freeze this element and its subtree: builder calls after this
@@ -246,23 +320,6 @@ public final class El {
     El withCanvas(CanvasEl c) {
         El t = mut();
         t.canvas = c;
-        return t;
-    }
-
-    /** Review r4: attach an implicit-context snapshot (CompositionLocal).
-     *  Respects copy-on-share — a frozen El copies first. Propagates to
-     *  descendants so scope boundaries (which run later) inherit it; a
-     *  child that already carries its own snapshot (a nested provider)
-     *  keeps it. */
-    El attachContext(Map<CompositionLocal<?>, Object> ctx) {
-        El t = mut();
-        t.context = ctx;
-        if (!t.children.isEmpty()) {
-            List<El> kids = new ArrayList<>(t.children.size());
-            for (El c : t.children)
-                kids.add(c.context == null ? c.attachContext(ctx) : c);
-            t.children = Collections.unmodifiableList(kids);
-        }
         return t;
     }
 
@@ -323,12 +380,29 @@ public final class El {
         Objects.requireNonNull(fn, "scope supplier");
         El t = new El(0);
         t.scopeFn = fn;
+        t.context = CompositionLocal.snapshotActive();
         return t;
     }
 
     /** Keyed scope boundary — the key participates in keyed reconcile. */
     public static El scope(String key, java.util.function.Supplier<El> fn) {
         return scope(fn).key(key);
+    }
+
+    /** Skippable scope boundary (P1.2 — Compose skippable RecompositionScope):
+     *  when the parent re-renders, this subtree is SKIPPED if {@code depKey}
+     *  and the enclosing {@link CompositionLocal} context are equal to the
+     *  previous render (and no State read inside {@code fn} changed). */
+    public static El memo(Object depKey, java.util.function.Supplier<El> fn) {
+        El t = scope(fn);
+        t.hasScopeDep = true;
+        t.scopeDep = depKey;
+        return t;
+    }
+
+    /** Keyed + skippable scope boundary. */
+    public static El scope(String key, Object depKey, java.util.function.Supplier<El> fn) {
+        return memo(depKey, fn).key(key);
     }
 
     /**

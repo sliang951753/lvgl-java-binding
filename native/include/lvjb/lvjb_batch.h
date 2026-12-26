@@ -60,8 +60,9 @@ enum lvjb_value_type {
     LVJB_VT_I32  = 1,   /* i32 */
     LVJB_VT_U32  = 2,   /* u32 (colors: ARGB) */
     LVJB_VT_F32  = 3,   /* f32 raw bits */
-    LVJB_VT_STR  = 4,   /* len u16 + utf8 */
-    LVJB_VT_BLOB = 5,   /* len u32 + bytes */
+    LVJB_VT_STR   = 4,   /* len u16 + utf8 */
+    LVJB_VT_BLOB  = 5,   /* len u32 + bytes */
+    LVJB_VT_UNSET = 6,   /* 0 payload bytes: remove local style / reset prop */
 };
 
 /** Binding-level widget types (u16; mirrors WidgetType.java). */

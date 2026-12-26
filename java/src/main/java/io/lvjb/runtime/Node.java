@@ -81,6 +81,21 @@ public final class Node {
     public Node set(int propId, Color value)  { return set(propId, (Object) value); }
     public Node set(int propId, byte[] value) { return set(propId, (Object) value.clone()); }
 
+    /** P1.1: unset a previously set property (emits LVJB_VT_UNSET on the wire
+     *  so C removes the local style prop and restores theme/shared inheritance).
+     *  No-op if the prop was not set. */
+    public Node unset(int propId) {
+        checkAlive();
+        if (props.remove(propId) == null) return this;
+        if (created) {
+            dirtyProps.remove(propId);
+        } else {
+            dirtyProps.put(propId, BatchWriter.UNSET);
+            markDirty();
+        }
+        return this;
+    }
+
     /** Command-shaped prop: ALWAYS marks dirty, even when the value equals
      *  the previous one. For pull-style props whose VALUE is a trigger, not
      *  state (CAL_PICK: "read the pressed date NOW"). set() would dedupe the

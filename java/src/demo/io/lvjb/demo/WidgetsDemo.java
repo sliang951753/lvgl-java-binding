@@ -29,9 +29,9 @@ import io.lvjb.runtime.StateStore;
 import io.lvjb.runtime.StyleDescriptor;
 import io.lvjb.runtime.Style;
 import io.lvjb.runtime.StyleSlot;
-import io.lvjb.runtime.WidgetType;
 import io.lvjb.ui.El;
 import io.lvjb.ui.Host;
+import io.lvjb.ui.HostPump;
 import io.lvjb.ui.State;
 import io.lvjb.ui.draw.Brush;
 import io.lvjb.ui.draw.Stroke;
@@ -205,7 +205,7 @@ public final class WidgetsDemo {
         State<Integer> visitors = State.of(0);
         State<Boolean> expanded = State.of(false);
 
-        Host host = new Host(store, dispatcher, () -> {
+        try (HostPump pump = new HostPump(store, dispatcher, () -> {
             int primary = PALETTES[primaryIdx.get()];
             // S3/S2: drive the REAL LVGL theme instead of hand-copying its
             // values. lv_theme_default_init re-bakes every theme style and
@@ -219,13 +219,15 @@ public final class WidgetsDemo {
                     kbOpen, kbTarget, vw, vh);
             El analytics = analyticsTab(primary, fontLarge, revenue, sales, costs,
                     desktop, tablet, mobile, mbps, visitors, vw);
-            El shop = shopTab(fontLarge, vw);
+            // P1.2: Shop tab reads no dynamic State — memo skips rebuilding it
+            // on unrelated root re-renders.
+            El shop = El.memo(fontLarge, () -> shopTab(fontLarge, vw));
             // Original ta_event_cb (lv_demo_widgets_profile.c:378): on
             // textarea focus the TABVIEW shrinks by the keyboard height so
             // the screen-level keyboard always fits the display.
             boolean kbActive = kbOpen.get() && kbTarget.get() != 0;
             int kbH = vh / 3;
-            El tabs = El.of(WidgetType.TABVIEW.wire).key("tabs")
+            El tabs = El.tabView().key("tabs")
                     .width(vw).height(kbActive ? vh - kbH : vh)
                     .prop(PropId.TAB_BAR_POS, LvDir.TOP)
                     .prop(PropId.TAB_BAR_SIZE, barSize)
@@ -253,7 +255,7 @@ public final class WidgetsDemo {
                 String logo = Media.imagePath(new java.io.File(
                         System.getProperty("lvjb.demo.assets", "assets/images"),
                         "lvgl_logo.png").getAbsolutePath());
-                rootKids.add(El.of(WidgetType.IMAGE.wire).key("bar-logo")
+                rootKids.add(El.image().key("bar-logo")
                         .width(42).height(42).prop(PropId.IMG_SRC, logo)
                         .prop(PropId.FLOATING, 1)
                         .prop(PropId.ALIGN, LvAlign.TOP_LEFT).x(25).y(16));
@@ -290,7 +292,7 @@ public final class WidgetsDemo {
                         .scrollable(false).scrollbarMode(0));
                 int calW = vw <= 320 ? 180 : vw < 720 ? 200 : 300;
                 int calH = vw <= 320 ? 200 : vw < 720 ? 220 : 330;
-                rootKids.add(El.of(WidgetType.CALENDAR.wire).key("birthday-cal")
+                rootKids.add(El.calendar().key("birthday-cal")
                         .prop(PropId.FLOATING, 1)
                         .width(calW).height(calH)
                         // original: lv_obj_align(calendar, CENTER, 0, 30)
@@ -313,7 +315,7 @@ public final class WidgetsDemo {
                         }));
             }
             if (kbActive) {
-                rootKids.add(El.of(WidgetType.KEYBOARD.wire).key("kb")
+                rootKids.add(El.keyboard().key("kb")
                         .width(vw).height(kbH)
                         .prop(PropId.FLOATING, 1)
                         .prop(PropId.ALIGN, LvAlign.BOTTOM_MID)
@@ -329,57 +331,56 @@ public final class WidgetsDemo {
                     .prop(PropId.TEXT_STYLE, StyleDescriptor.text(fontNormal, 0, 0, 0))
                     .scrollable(false).scrollbarMode(0)
                     .children(rootKids.toArray(new El[0]));
-        });
+        }, 64)) {
+            Host host = pump.host();
+            // One declarative frame mounts the whole UI, then the main loop
+            // below owns ALL cadence (pump ~100ms ticks). No pumping between
+            // declaration steps — settle happens in the loop.
+            // W5d oscillation is DECLARED in the El tree (gaugeArc / g3-scale),
+            // gated by gaugesMounted: frame 1 ships the start poses, frame 2
+            // declares policy+target (must be a LATER record, else the reverse
+            // leg returns to the widget default). No imperative node.set().
+            submit(host.frame(null));
+            gaugesMounted.set(true);
+            submit(host.frame(null));
 
-        ByteBuffer eventBuf = ByteBuffer.allocateDirect(64 * EventRecord.SIZE)
-                .order(ByteOrder.LITTLE_ENDIAN);
-        // One declarative frame mounts the whole UI, then the main loop
-        // below owns ALL cadence (pump ~100ms ticks). No pumping between
-        // declaration steps — settle happens in the loop.
-        // W5d oscillation is DECLARED in the El tree (gaugeArc / g3-scale),
-        // gated by gaugesMounted: frame 1 ships the start poses, frame 2
-        // declares policy+target (must be a LATER record, else the reverse
-        // leg returns to the widget default). No imperative node.set().
-        submit(host.frame(null));
-        gaugesMounted.set(true);
-        submit(host.frame(null));
+            // Chart primitives: subscribe pressed feedback + pull the initial
+            // layout proxies (ids exist after the mount frame).
+            wireCharts(host, dispatcher);
+            submit(host.store().collectDiff());
 
-        // Chart primitives: subscribe pressed feedback + pull the initial
-        // layout proxies (ids exist after the mount frame).
-        wireCharts(host, dispatcher);
-        submit(host.store().collectDiff());
+            if (selftest) {
+                runSelfTest(pump, activeTab, experience, birthday, calOpen,
+                        primaryIdx, desktop, tablet, mobile, mbps, revenue, sales, costs);
+            }
 
-        if (selftest) {
-            runSelfTest(host, eventBuf, activeTab, experience, birthday, calOpen,
-                    primaryIdx, desktop, tablet, mobile, mbps, revenue, sales, costs);
-        }
-
-        // Main loop: periodic data update + pump. Also the headless gate
-        // path (lvjb.demo.frames bounds it; EXAMPLE OK on clean exit).
-        System.out.println("DEMO RUNNING" + (interactive ? " (interactive)" : ""));
-        long t0 = System.currentTimeMillis();
-        boolean d1 = false, d2 = false, d3 = false;
-        int dv = 2100, tv = 1800, mv = 3200;
-        int frame = 0;
-        // W5d: ring values + needle are C-driven (oscillate policies).
-        // Java only mirrors the ORIGINAL 100ms session timer + reads the
-        // animated values back for the legend labels (poll, no upcall).
-        while (frames <= 0 || frame < frames) {
-            frame++;
-            dv += d1 ? -137 : 116; if (dv > 4500) d1 = true; if (dv < 1400) d1 = false;
-            tv += d2 ? -3 : 9;     if (tv > 4500) d2 = true; if (tv < 1400) d2 = false;
-            mv += d3 ? -57 : 76;   if (mv > 4500) d3 = true; if (mv < 1400) d3 = false;
-            long ms = System.currentTimeMillis() - t0;
-            desktop.set(dv); tablet.set(tv); mobile.set(mv);
-            // legend text mirrors the C anim phases (no upcalls; the
-            // original reads the anim value in its exec cb — here the
-            // same waveforms are recomputed for the labels only).
-            revenue.set(20 + (int) (40 + 40 * Math.sin(ms / 4100.0 * Math.PI)));
-            sales.set(20 + (int) (40 + 40 * Math.sin(ms / 2600.0 * Math.PI + 1)));
-            costs.set(20 + (int) (40 + 40 * Math.sin(ms / 2800.0 * Math.PI + 2)));
-            mbps.set(10 + (int) (25 + 25 * Math.sin(ms / 4100.0 * Math.PI)));
-            visitors.set((int) (ms / 3000));
-            pumpFor(host, eventBuf, 10);
+            // Main loop: periodic data update + pump. Also the headless gate
+            // path (lvjb.demo.frames bounds it; EXAMPLE OK on clean exit).
+            System.out.println("DEMO RUNNING" + (interactive ? " (interactive)" : ""));
+            long t0 = System.currentTimeMillis();
+            boolean d1 = false, d2 = false, d3 = false;
+            int dv = 2100, tv = 1800, mv = 3200;
+            int frame = 0;
+            // W5d: ring values + needle are C-driven (oscillate policies).
+            // Java only mirrors the ORIGINAL 100ms session timer + reads the
+            // animated values back for the legend labels (poll, no upcall).
+            while (frames <= 0 || frame < frames) {
+                frame++;
+                dv += d1 ? -137 : 116; if (dv > 4500) d1 = true; if (dv < 1400) d1 = false;
+                tv += d2 ? -3 : 9;     if (tv > 4500) d2 = true; if (tv < 1400) d2 = false;
+                mv += d3 ? -57 : 76;   if (mv > 4500) d3 = true; if (mv < 1400) d3 = false;
+                long ms = System.currentTimeMillis() - t0;
+                desktop.set(dv); tablet.set(tv); mobile.set(mv);
+                // legend text mirrors the C anim phases (no upcalls; the
+                // original reads the anim value in its exec cb — here the
+                // same waveforms are recomputed for the labels only).
+                revenue.set(20 + (int) (40 + 40 * Math.sin(ms / 4100.0 * Math.PI)));
+                sales.set(20 + (int) (40 + 40 * Math.sin(ms / 2600.0 * Math.PI + 1)));
+                costs.set(20 + (int) (40 + 40 * Math.sin(ms / 2800.0 * Math.PI + 2)));
+                mbps.set(10 + (int) (25 + 25 * Math.sin(ms / 4100.0 * Math.PI)));
+                visitors.set((int) (ms / 3000));
+                pumpFor(pump, 10);
+            }
         }
 
         NativeBridge.stop();
@@ -395,13 +396,14 @@ public final class WidgetsDemo {
      * same advanceTime() pattern the feature examples use. The app path
      * (no env var) never calls this.
      */
-    private static void runSelfTest(Host host, ByteBuffer eventBuf,
+    private static void runSelfTest(HostPump pump,
             State<Integer> activeTab, State<Integer> experience,
             State<String> birthday, State<Boolean> calOpen,
             State<Integer> primaryIdx, State<Integer> desktop, State<Integer> tablet,
             State<Integer> mobile, State<Integer> mbps, State<Integer> revenue,
             State<Integer> sales, State<Integer> costs) throws InterruptedException {
-        pumpFor(host, eventBuf, 25);   // let the mount + osc policies settle
+        Host host = pump.host();
+        pumpFor(pump, 25);   // let the mount + osc policies settle
 
         Node tabsNode = host.node("tabs");
         if (tabsNode == null) throw new AssertionError("tabview must mount");
@@ -410,7 +412,7 @@ public final class WidgetsDemo {
         submit(host.frame(new EventRecord[]{ valueRecord(tabsId, 1) }));
         if (activeTab.get() != 1) throw new AssertionError("C1: tab sync");
         submit(host.frame(null));
-        pumpFor(host, eventBuf, 10);
+        pumpFor(pump, 10);
 
         Node slider = host.node("exp-slider");
         if (slider == null) throw new AssertionError("experience slider must mount");
@@ -419,7 +421,7 @@ public final class WidgetsDemo {
         assertNoValueEcho(accept, slider.id());
         submit(accept);
         submit(host.frame(null));
-        pumpFor(host, eventBuf, 6);
+        pumpFor(pump, 6);
 
         Node bdayTa = host.node("birthday-ta");
         if (bdayTa == null) throw new AssertionError("birthday textarea");
@@ -427,7 +429,7 @@ public final class WidgetsDemo {
                 io.lvjb.generated.LvEventCode.FOCUSED) }));
         if (!calOpen.get()) throw new AssertionError("calendar must open on focus");
         submit(host.frame(null));
-        pumpFor(host, eventBuf, 10);
+        pumpFor(pump, 10);
         Node cal = host.node("birthday-cal");
         if (cal == null) throw new AssertionError("calendar node");
         // Screen-level scrim must accompany the calendar (original
@@ -435,14 +437,16 @@ public final class WidgetsDemo {
         if (host.node("cal-scrim") == null) throw new AssertionError("calendar scrim");
         cal.command(PropId.CAL_PICK, 1);
         submit(host.store().collectDiff());
-        pumpFor(host, eventBuf, 8);
+        // Deliver synthetic date pick while calendar is still mounted (with
+        // store.setDispatcher wired by HostPump, pumping C's packed=0 first
+        // cleanly unmounts cal and drops its listener).
         submit(host.frame(new EventRecord[]{ valueRecord(cal.id(), 19900115) }));
         if (!"15.01.1990".equals(birthday.get()))
             throw new AssertionError("birthday format: " + birthday.get());
         if (calOpen.get()) throw new AssertionError("calendar must close after pick");
         if (host.node("cal-scrim") != null) throw new AssertionError("scrim must unmount with calendar");
         submit(host.frame(null));
-        pumpFor(host, eventBuf, 8);
+        pumpFor(pump, 8);
 
         Node redBtn = host.node("palette-4");
         if (redBtn == null) throw new AssertionError("palette buttons");
@@ -476,17 +480,17 @@ public final class WidgetsDemo {
         System.out.println("S3 re-skin ops: theme=" + kinds[6] + " styleDef=" + kinds[7]
                 + " update=" + kinds[2] + " create=" + kinds[1]);
         submit(reskin);
-        pumpFor(host, eventBuf, 8);
+        pumpFor(pump, 8);
         Node blueBtn = host.node("palette-0");
         submit(host.frame(new EventRecord[]{ clickRecord(blueBtn.id()) }));
         submit(host.frame(null));
-        pumpFor(host, eventBuf, 6);
+        pumpFor(pump, 6);
 
         int before = host.submitCount();
         desktop.set(3000); tablet.set(2000); mobile.set(4000); mbps.set(48);
         revenue.set(72); sales.set(55); costs.set(38);
         submit(host.frame(null));
-        pumpFor(host, eventBuf, 10);
+        pumpFor(pump, 10);
         if (host.submitCount() <= before) throw new AssertionError("gauge batch");
 
         // perf item 2 dogfood gate: a lone mbps tick must re-render ONLY
@@ -495,7 +499,7 @@ public final class WidgetsDemo {
         int scopeBefore = host.scopeRenderCount();
         mbps.set(49);
         submit(host.frame(null));
-        pumpFor(host, eventBuf, 4);
+        pumpFor(pump, 4);
         if (host.renderCount() != rootBefore)
             throw new AssertionError("mbps tick leaked into root render: "
                     + rootBefore + " -> " + host.renderCount());
@@ -510,7 +514,7 @@ public final class WidgetsDemo {
         // theme pad_normal on tabview pages (lv_theme_default.c:776,313-315):
         // pad_all / pad_row / pad_column = PAD_DEF = DPX(24|20|16)
         // S3: all three pads ride the SHARED page style.
-        return El.of(WidgetType.TAB_PAGE.wire).text(name)
+        return El.tabPage().text(name)
                 .style(PAGE_SLOT)
                 .scrollMode(LvDir.TOP | LvDir.BOTTOM).scrollbarMode(3)
                 .children(content);
@@ -526,7 +530,7 @@ public final class WidgetsDemo {
         String avatar = Media.imagePath(new java.io.File(
                 System.getProperty("lvjb.demo.assets", "assets/images"),
                 "avatar.png").getAbsolutePath());
-        El avatarImg = El.of(WidgetType.IMAGE.wire).key("avatar")
+        El avatarImg = El.image().key("avatar")
                 .prop(PropId.IMG_SRC, avatar);
         if (!large) avatarImg = avatarImg.width(80).height(77).prop(PropId.IMG_ZOOM, 128);
         El nameLbl = title("Elena Smith", fontLarge).key("p1-name");
@@ -611,7 +615,7 @@ public final class WidgetsDemo {
                             row(logoutBtn, inviteBtn).key("p1-btnrow"));
         }
 
-        El userNameTa = El.of(WidgetType.TEXTAREA.wire).key("username-ta")
+        El userNameTa = El.textArea().key("username-ta")
                 .width(Layout.pct(100))
                 .prop(PropId.ONE_LINE, 1).prop(PropId.PLACEHOLDER, "Your name")
                 .prop(PropId.MAX_LENGTH, 32)
@@ -624,7 +628,7 @@ public final class WidgetsDemo {
                 .onDefocused(() -> kbOpen.set(false))
                 .on(EventMask.READY, () -> kbOpen.set(false))
                 .on(EventMask.CANCEL, () -> kbOpen.set(false));
-        El passwordTa = El.of(WidgetType.TEXTAREA.wire).key("password-ta")
+        El passwordTa = El.textArea().key("password-ta")
                 .width(Layout.pct(100))
                 .prop(PropId.ONE_LINE, 1).prop(PropId.PASSWORD, 1)
                 .prop(PropId.PLACEHOLDER, "Min. 8 chars.")
@@ -636,12 +640,10 @@ public final class WidgetsDemo {
                 .onDefocused(() -> kbOpen.set(false))
                 .on(EventMask.READY, () -> kbOpen.set(false))
                 .on(EventMask.CANCEL, () -> kbOpen.set(false));
-        El genderDd = El.of(WidgetType.DROPDOWN.wire).key("gender-dd")
+        El genderDd = El.dropdown(gender).key("gender-dd")
                 .width(Layout.pct(100))
-                .prop(PropId.OPTIONS, Forms.options("Male", "Female", "Other"))
-                .prop(PropId.SELECTED, gender.get())
-                .onValueChanged(gender::set);
-        El birthdayTa = El.of(WidgetType.TEXTAREA.wire).key("birthday-ta")
+                .prop(PropId.OPTIONS, Forms.options("Male", "Female", "Other"));
+        El birthdayTa = El.textArea().key("birthday-ta")
                 .width(Layout.pct(100))
                 .prop(PropId.ONE_LINE, 1)
                 .text(birthday.get())
@@ -692,18 +694,10 @@ public final class WidgetsDemo {
 
         El p3Title = title("Your skills", fontLarge).key("p3-title");
         El expLbl = muted("Experience").key("p3-exp-lbl");
-        El slider = El.slider().key("exp-slider").width(Layout.pct(95))
-                .minValue(0).maxValue(100)
-                .value(experience.get())
-                .onValueChanged(experience::set);
-        El swTeam = El.of(WidgetType.SWITCH.wire).key("sw-team")
-                .checked(teamPlayer.get())
-                .onChecked(() -> teamPlayer.set(true))
-                .onUnchecked(() -> teamPlayer.set(false));
-        El swHard = El.of(WidgetType.SWITCH.wire).key("sw-hard")
-                .checked(hardWorking.get())
-                .onChecked(() -> hardWorking.set(true))
-                .onUnchecked(() -> hardWorking.set(false));
+        El slider = El.slider(experience).key("exp-slider").width(Layout.pct(95))
+                .minValue(0).maxValue(100);
+        El swTeam = El.switchBox(teamPlayer).key("sw-team");
+        El swHard = El.switchBox(hardWorking).key("sw-hard");
         El tpLbl = muted("Team player").key("p3-tp-lbl");
         El hwLbl = muted("Hard-working").key("p3-hw-lbl");
         El panel3;
@@ -793,7 +787,7 @@ public final class WidgetsDemo {
                 new int[]{GREY, primary}, new int[][]{rev, rev2});
         byte[] visSeries = Display.series(LvChartAxis.AXIS_PRIMARY_Y, primary, vis);
         El chart1 = chartCard("chart1", "Unique visitors", fontLarge,
-                El.of(WidgetType.CHART.wire).key("chart-vis")
+                El.chart().key("chart-vis")
                         .width(Layout.pct(200)).height(Layout.pct(100))
                         .borderWidth(0).radius(0)
                         .prop(PropId.CHART_TYPE, LvChartType.TYPE_LINE)
@@ -810,7 +804,7 @@ public final class WidgetsDemo {
                              "July", "Aug", "Sept", "Oct", "Nov", "Dec"}, vw,
                 visOverlay(primary, vis, fontNormalOf(fontLarge)));
         El chart2 = chartCard("chart2", "Monthly revenue", fontLarge,
-                El.of(WidgetType.CHART.wire).key("chart-rev")
+                El.chart().key("chart-rev")
                         .width(Layout.pct(200)).height(Layout.pct(100))
                         .borderWidth(0).radius(0)
                         .prop(PropId.CHART_TYPE, LvChartType.TYPE_BAR)
@@ -829,7 +823,7 @@ public final class WidgetsDemo {
         int innerW = (large ? (vw - 2 * pagePad - 2 * pagePad) / 3
                             : (vw - 2 * pagePad - pagePad) / 2) - 2 * cardPad;
         int gside = large ? innerW : 200;
-        El g1scale = El.of(WidgetType.SCALE.wire).key("g1-scale")
+        El g1scale = El.scale().key("g1-scale")
                 .width(Layout.pct(100)).height(gside)
                 .prop(PropId.SCALE_MODE, LvScaleMode.MODE_ROUND_OUTER)
                 .prop(PropId.SCALE_POST_DRAW, 1)
@@ -846,7 +840,7 @@ public final class WidgetsDemo {
 
         int all = desktop.get() + tablet.get() + mobile.get();
         float a1 = 354f * desktop.get() / all, a2 = 354f * tablet.get() / all;
-        El g2scale = El.of(WidgetType.SCALE.wire).key("g2-scale")
+        El g2scale = El.scale().key("g2-scale")
                 .width(Layout.pct(100)).height(gside)
                 .prop(PropId.SCALE_MODE, LvScaleMode.MODE_ROUND_INNER)
                 .prop(PropId.SCALE_POST_DRAW, 1)
@@ -865,7 +859,7 @@ public final class WidgetsDemo {
                 bullet(BLUE, "Tablet: " + tablet.get()),
                 bullet(GREEN, "Mobile: " + mobile.get()));
 
-        El g3scale = El.of(WidgetType.SCALE.wire).key("g3-scale")
+        El g3scale = El.scale().key("g3-scale")
                 .width(Layout.pct(100)).height(gside)
                 .prop(PropId.SCALE_MODE, LvScaleMode.MODE_ROUND_INNER)
                 .prop(PropId.SCALE_POST_DRAW, 1)
@@ -937,7 +931,7 @@ public final class WidgetsDemo {
         // start pose; frame 2 (mounted=true) declares policy+target. C must
         // see the start pose in an EARLIER record, else the reverse leg
         // returns to the widget default. No imperative node.set() escapes.
-        El arc = El.of(WidgetType.ARC.wire).key(key)
+        El arc = El.arc().key(key)
                 .width(Layout.pct(100)).height(Layout.pct(100))
                 .prop(PropId.ALIGN, LvAlign.CENTER)
                 .prop(PropId.STYLE_CLEAR, StyleDescriptor.selector(2, 0))
@@ -966,7 +960,7 @@ public final class WidgetsDemo {
                        Color.of(color));
         if (margin > 0)
             ext.num(StyleDescriptor.selector(0, 0), StyleDescriptor.STYLE_MARGIN_ALL, margin);
-        return El.of(WidgetType.ARC.wire).key(key)
+        return El.arc().key(key)
                 .width(Layout.pct(100)).height(Layout.pct(100))
                 .prop(PropId.ALIGN, LvAlign.CENTER)
                 .prop(PropId.CLICKABLE, 0)
@@ -1060,7 +1054,7 @@ public final class WidgetsDemo {
     private static El chartCard(String key, String title, int fontLarge,
                                 El chart, String[] horLabels, int vw,
                                 io.lvjb.ui.CanvasEl overlay) {
-        El verScale = El.of(WidgetType.SCALE.wire).key(key + "-vscale")
+        El verScale = El.scale().key(key + "-vscale")
                 .prop(PropId.SCALE_MODE, LvScaleMode.MODE_VERTICAL_LEFT)
                 .prop(PropId.TICK_COUNT, 11).prop(PropId.MAJOR_EVERY, 2)
                 .prop(PropId.MIN_VALUE, 0).prop(PropId.MAX_VALUE, 100)
@@ -1071,7 +1065,7 @@ public final class WidgetsDemo {
                              StyleDescriptor.STYLE_PAD_BOTTOM, 8).build())
                 .prop(PropId.GRID_CELL, Layout.gridCell(0, 1, 1, 1,
                         LvGridAlign.ALIGN_END, LvGridAlign.ALIGN_STRETCH));
-        El horScale = El.of(WidgetType.SCALE.wire).key(key + "-hscale")
+        El horScale = El.scale().key(key + "-hscale")
                 .width(Layout.pct(200)).height(40)
                 .prop(PropId.SCALE_MODE, LvScaleMode.MODE_HORIZONTAL_BOTTOM)
                 .prop(PropId.TICK_COUNT, 12).prop(PropId.MAJOR_EVERY, 1)
@@ -1144,7 +1138,7 @@ public final class WidgetsDemo {
         El sumAmount = title("$27,123.25", fontLarge).key("sum-amt");
         El sumHint = El.label().key("sum-hint")
                 .text("\uF077 17% growth this week").textColor(GREEN);
-        El shopChart = El.of(WidgetType.CHART.wire).key("chart-shop")
+        El shopChart = El.chart().key("chart-shop")
                 .width(Layout.pct(95)).height(180)
                 .prop(PropId.CHART_TYPE, LvChartType.TYPE_STACKED)
                 .prop(PropId.POINT_COUNT, 7)
@@ -1200,7 +1194,7 @@ public final class WidgetsDemo {
                             new int[]{Layout.GRID_CONTENT, 5, Layout.gridFr(1), Layout.gridFr(1)},
                             new int[]{Layout.gridFr(1), Layout.gridFr(1)}))
                     .children(
-                            El.of(WidgetType.IMAGE.wire).key("prod-img-" + i)
+                            El.image().key("prod-img-" + i)
                                     .prop(PropId.IMG_SRC, clothes)
                                     .prop(PropId.GRID_CELL, Layout.gridCell(0, 1, 0, 2,
                                             LvGridAlign.ALIGN_START, LvGridAlign.ALIGN_START)),
@@ -1235,13 +1229,13 @@ public final class WidgetsDemo {
                              StyleDescriptor.STYLE_MAX_HEIGHT, 300).build())
                 .children(keyAll("notif-",
                         title("Notification", fontLarge),
-                        El.of(WidgetType.CHECKBOX.wire).text("Item purchased"),
-                        El.of(WidgetType.CHECKBOX.wire).text("New connection"),
-                        El.of(WidgetType.CHECKBOX.wire).text("New subscriber").checked(true),
-                        El.of(WidgetType.CHECKBOX.wire).text("New message").disabled(true),
-                        El.of(WidgetType.CHECKBOX.wire).text("Milestone reached")
+                        El.checkbox().text("Item purchased"),
+                        El.checkbox().text("New connection"),
+                        El.checkbox().text("New subscriber").checked(true),
+                        El.checkbox().text("New message").disabled(true),
+                        El.checkbox().text("Milestone reached")
                                 .checked(true).disabled(true),
-                        El.of(WidgetType.CHECKBOX.wire).text("Out of stock")));
+                        El.checkbox().text("Out of stock")));
 
         products = products.prop(PropId.FLEX_ITEM, Layout.flexItem(1, true));
         notifications = notifications.prop(PropId.FLEX_ITEM, Layout.flexItem(1, vw <= 320));
@@ -1470,12 +1464,10 @@ public final class WidgetsDemo {
         }
     }
 
-    private static void pumpFor(Host host, ByteBuffer eventBuf, int ticks)
+    private static void pumpFor(HostPump pump, int ticks)
             throws InterruptedException {
         for (int i = 0; i < ticks; i++) {
-            int n = NativeBridge.pollEvents(eventBuf);
-            EventRecord[] rs = n > 0 ? EventRecord.decode(eventBuf, n) : null;
-            submit(host.frame(rs));
+            pump.tick();
             Thread.sleep(10);
         }
     }
@@ -1503,6 +1495,7 @@ public final class WidgetsDemo {
                     if (vt == 1 || vt == 2 || vt == 3) b.getInt();
                     else if (vt == 4) { int l = b.getShort(); b.position(b.position() + l); }
                     else if (vt == 5) { int l = b.getInt(); b.position(b.position() + l); }
+                    else if (vt == 6) { /* VT_UNSET: 0 payload bytes */ }
                     else throw new AssertionError("bad vt " + vt);
                 }
             }

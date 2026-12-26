@@ -61,6 +61,17 @@ public final class Host {
         DEFAULTS.put(PropId.SCROLLBAR_MODE, 3);    // LV_SCROLLBAR_MODE_AUTO
     }
 
+    /** P1.1: theme-inherited / layout props that support wire LVJB_VT_UNSET
+     *  (lv_obj_remove_local_style_prop / layout reset in C). Vanishing from
+     *  an El cleanly restores theme/shared-style inheritance instead of
+     *  leaving stale local styles behind. */
+    private static final java.util.Set<Integer> UNSETTABLE = new java.util.HashSet<>(
+            java.util.Arrays.asList(
+                    PropId.X, PropId.Y, PropId.WIDTH, PropId.HEIGHT, PropId.ALIGN,
+                    PropId.BG_COLOR, PropId.TEXT_COLOR, PropId.BORDER_COLOR,
+                    PropId.BG_GRAD, PropId.SHADOW, PropId.TEXT_STYLE,
+                    PropId.FONT, PropId.FLEX, PropId.FLEX_ITEM, PropId.STYLES));
+
     /** One mounted element: runtime node + current handlers + last El.
      *  A SCOPE SHELL (perf item 2) has node == null: the placeholder El
      *  never mounts; `child` holds the produced subtree's entry. */
@@ -115,6 +126,11 @@ public final class Host {
 
     /** Perf item 2: scope shells needing a local re-render this frame. */
     private final java.util.LinkedHashSet<Entry> scopeDirty = new java.util.LinkedHashSet<>();
+    /** P1.3: compositions rendered during this frame whose effects commit
+     *  together AFTER the entire tree reconcile completes. */
+    private final List<Composition> pendingCommits = new ArrayList<>();
+    /** O(1) lookup from runtime node id to mounted Entry (replaces per-event DFS). */
+    private final Map<Integer, Entry> byNodeId = new HashMap<>();
 
     /** Review r4: root-render slot table for Remember (component-local state
      *  declared directly in the root render function). Scope shells carry
@@ -184,23 +200,29 @@ public final class Host {
         // U1d: finished exit animations hard-delete at the frame boundary
         exit.sweep();
         // deliver deferred plain-cell notifications at the frame boundary
-        for (State<?> s : renderSubs) s.flushPending();
-        // perf item 2: scope dirt delivered at the same boundary
-        flushScopeSubs(root);
-        // U1c: draw-phase subscriptions flush into their canvas invalidators
-        canvas.flushSubs(root);
-        if (renderDirty) render();
-        // perf item 2: scope-local re-renders — only the dirty subtrees
-        // run, the rest of the tree is untouched (no root render).
-        if (!scopeDirty.isEmpty()) {
-            List<Entry> todo = new ArrayList<>(scopeDirty);
-            scopeDirty.clear();
-            for (Entry shell : todo) {
-                // review r4: only re-run shells still marked dirty — one
-                // already rendered by the root reconcile above was cleared
-                // (and removed from scopeDirty) by runScope.
-                if (shell.scope != null && shell.scopeDirty) updateScope(shell);
+        // P1.3: bounded post-effect loop (max 2 passes) so a LaunchedEffect
+        // mutating a State during commit takes effect in the SAME frame
+        // without a 1-frame flash of stale UI.
+        for (int pass = 0; pass < 2; pass++) {
+            for (State<?> s : renderSubs) s.flushPending();
+            flushScopeSubs(root);
+            canvas.flushSubs(root);
+            if (renderDirty) render();
+            if (!scopeDirty.isEmpty()) {
+                List<Entry> todo = new ArrayList<>(scopeDirty);
+                scopeDirty.clear();
+                for (Entry shell : todo) {
+                    if (shell.scope != null && shell.scopeDirty) updateScope(shell);
+                }
             }
+            if (!pendingCommits.isEmpty()) {
+                List<Composition> toCommit = new ArrayList<>(pendingCommits);
+                pendingCommits.clear();
+                for (Composition c : toCommit) c.commitEffects();
+                // If an effect mutated a State, loop once more to render it now
+                continue;
+            }
+            break;
         }
         // C4b draw-only fast path: re-run dirty canvas lambdas WITHOUT a
         // tree reconcile (render() already re-ran canvases it touched).
@@ -213,26 +235,31 @@ public final class Host {
     /** Convenience: frame with no incoming events. */
     public java.nio.ByteBuffer frame() { return frame(null); }
 
+    /** P2.3: Clean shutdown — unmounts the entire tree and runs all
+     *  DisposableEffect cleanups in LIFO order. */
+    public void dispose() {
+        for (State<?> s : renderSubs) s.removeDependent(renderInvalidator);
+        renderSubs.clear();
+        if (root != null) {
+            hardUnmount(root);
+            root = null;
+        }
+        rootComposition.clear();
+        pendingCommits.clear();
+        scopeDirty.clear();
+        byNodeId.clear();
+    }
+
     // --- event dispatch (C1 + C3) ---------------------------------------
 
-    private Entry findEntry(int nodeId) { return root == null ? null : find(root, nodeId); }
-
-    private static Entry find(Entry e, int nodeId) {
-        if (e.scope != null) return e.child == null ? null : find(e.child, nodeId);
-        if (e.node.id() == nodeId) return e;
-        for (Entry c : e.children) {
-            Entry r = find(c, nodeId);
-            if (r != null) return r;
-        }
-        return null;
-    }
+    private Entry findEntry(int nodeId) { return byNodeId.get(nodeId); }
 
     private void dispatchRecords(EventRecord[] records) {
         for (EventRecord r : records) {
             Entry e = findEntry(r.nodeId);
             // U1c C5: layout size feedback drives canvas (re)draw
             if (r.recordType == EventRecord.TYPE_SIZE) {
-                CanvasRuntime.CanvasState cs = canvas.find(root, r.nodeId);
+                CanvasRuntime.CanvasState cs = canvas.find(r.nodeId);
                 if (cs != null) canvas.onSize(cs, r.payload0, r.payload1);
             }
             // C1: adopt native truth BEFORE the callback runs.
@@ -261,7 +288,7 @@ public final class Host {
     private void render() {
         for (State<?> s : renderSubs) s.removeDependent(renderInvalidator);
         renderSubs.clear();
-        Remember.enter(rootComposition);
+        Composition prevComp = Remember.enter(rootComposition);
         java.util.Map<CompositionLocal<?>, Object> prevCtx =
                 CompositionLocal.swap(new java.util.HashMap<>());
         El newRoot;
@@ -272,7 +299,7 @@ public final class Host {
             }, renderFn);
         } finally {
             CompositionLocal.swap(prevCtx);
-            Remember.exit();
+            Remember.exit(prevComp);
         }
         renderCount++;
         renderDirty = false;
@@ -285,7 +312,7 @@ public final class Host {
         } else {
             update(root, newRoot);
         }
-        rootComposition.commitEffects();   // review r4: effects run after commit
+        pendingCommits.add(rootComposition);   // P1.3: unified post-reconcile commit
     }
 
     // --- perf item 2: scoped sub-rendering -------------------------------
@@ -294,7 +321,7 @@ public final class Host {
     private El runScope(Entry shell) {
         for (State<?> s : shell.scopeSubs) s.removeDependent(shell.scopeInvalidator);
         shell.scopeSubs.clear();
-        Remember.enter(shell.composition);
+        Composition prevComp = Remember.enter(shell.composition);
         java.util.Map<CompositionLocal<?>, Object> prevCtx =
                 CompositionLocal.swap(CompositionLocal.copyOf(shell.el.context));
         El produced;
@@ -305,7 +332,7 @@ public final class Host {
             }, shell.el.scopeFn);
         } finally {
             CompositionLocal.swap(prevCtx);
-            Remember.exit();
+            Remember.exit(prevComp);
         }
         shell.scopeDirty = false;
         // review r4: a root reconcile may re-run this scope via update()
@@ -332,7 +359,7 @@ public final class Host {
     private void mountScopeChild(Entry shell, Node parent) {
         El produced = runScope(shell);
         shell.child = mount(produced, parent);
-        shell.composition.commitEffects();   // review r4: effects after commit
+        pendingCommits.add(shell.composition);   // P1.3: unified post-reconcile commit
     }
 
     /** Re-run a dirty scope and reconcile ONLY its subtree. The shell's
@@ -356,7 +383,7 @@ public final class Host {
         } else {
             update(c, produced);
         }
-        shell.composition.commitEffects();   // review r4: effects after commit
+        pendingCommits.add(shell.composition);   // P1.3: unified post-reconcile commit
     }
 
     private Entry mount(El el, Node parent) {
@@ -370,6 +397,7 @@ public final class Host {
         }
         Node n = store.create(widgetType(el.type), parent);
         Entry e = new Entry(n, el, this);
+        byNodeId.put(n.id(), e);
         applyProps(e, el, true);
         installHandlers(e, el);
         if (el.canvas != null) canvas.mount(e, el.canvas);
@@ -381,11 +409,16 @@ public final class Host {
 
     private void update(Entry e, El el) {
         if (e.scope != null) {
-            // scope shell: parent reconcile swaps the placeholder (the
-            // supplier may be a NEW lambda capturing new render locals),
-            // then the subtree updates locally — never a root-driven
-            // rebuild of the scope's contents.
+            // P1.2: skippable scope (El.memo / El.scope(key, depKey, fn)).
+            // If depKey and enclosing CompositionLocal context are unchanged
+            // and the scope itself is not dirty, skip re-running its subtree.
+            El prev = e.el;
             e.el = el;
+            if (el.hasScopeDep && prev.hasScopeDep && !e.scopeDirty
+                    && java.util.Objects.equals(prev.scopeDep, el.scopeDep)
+                    && java.util.Objects.equals(prev.context, el.context)) {
+                return;
+            }
             updateScope(e);
             return;
         }
@@ -519,7 +552,10 @@ public final class Host {
             e.scope = null;
             return;
         }
+        // Cancel any exiting descendants before deleting this parent node
+        exit.cancelSubtree(e.node);
         for (Entry c : e.children) hardUnmount(c);
+        byNodeId.remove(e.node.id());
         if (e.canvas != null) canvas.unmount(e);
         if (e.el.ref != null) e.el.ref.accept(null);
         // proxies die with the node: StateStore.delete → forgetNode (H1)
@@ -539,12 +575,13 @@ public final class Host {
             e.node.set(p.getKey(), p.getValue());
         }
         if (!mounting) {
-            // C2: vanished props reset to their default (when one exists)
+            // C2 + P1.1: vanished props reset to their default (DEFAULTS)
+            // or emit LVJB_VT_UNSET (UNSETTABLE) to restore theme inheritance.
             for (Integer old : e.el.props.keySet()) {
                 if (!el.props.containsKey(old)) {
                     Object def = DEFAULTS.get(old);
                     if (def != null) e.node.set(old, def);
-                    // else: theme-inherited — documented no-reset (C2)
+                    else if (UNSETTABLE.contains(old)) e.node.unset(old);
                 }
             }
         }

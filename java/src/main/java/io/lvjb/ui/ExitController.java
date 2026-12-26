@@ -51,8 +51,14 @@ final class ExitController {
         e.node.set(PropId.OPA, 0);
         e.node.set(PropId.HEIGHT, 0);
         e.node.set(PropId.CLICKABLE, 0);   // no input while exiting
-        // lifecycle subscriptions (C3-style stable proxies, exit-only)
+        // lifecycle subscriptions (C3-style stable proxies, exit-only).
+        // Unregister any pre-existing user proxy on these bits first so
+        // listeners never leak or double-fire.
         int nodeId = e.node.id();
+        EventDispatcher.Listener prevReady = e.proxies.remove(EventMask.ANIM_READY);
+        if (prevReady != null) dispatcher.off(nodeId, EventMask.ANIM_READY, prevReady);
+        EventDispatcher.Listener prevCancel = e.proxies.remove(EventMask.ANIM_CANCEL);
+        if (prevCancel != null) dispatcher.off(nodeId, EventMask.ANIM_CANCEL, prevCancel);
         EventDispatcher.Listener done = ev -> e.exiting = false; // marked; swept in frame()
         e.proxies.put(EventMask.ANIM_READY, done);
         e.proxies.put(EventMask.ANIM_CANCEL, done);
@@ -61,6 +67,34 @@ final class ExitController {
         e.internalMask |= EventMask.ANIM_READY | EventMask.ANIM_CANCEL;
         e.node.enableEvents(EventMask.ANIM_READY | EventMask.ANIM_CANCEL);
         return true;
+    }
+
+    /** True if the runtime node currently belongs to an exiting entry. */
+    boolean isExiting(io.lvjb.runtime.Node node) {
+        for (Host.Entry e : exiting) if (e.node == node) return true;
+        return false;
+    }
+
+    /** Cancel and hard-unmount any exiting entries whose node is a
+     *  descendant of {@code ancestor} (called when a parent hard-unmounts
+     *  so exiting children are not left orphaned in {@code exiting}). */
+    void cancelSubtree(io.lvjb.runtime.Node ancestor) {
+        if (ancestor == null || exiting.isEmpty()) return;
+        for (int i = exiting.size() - 1; i >= 0; i--) {
+            Host.Entry e = exiting.get(i);
+            if (isDescendantOf(e.node, ancestor)) {
+                exiting.remove(i);
+                e.exiting = false;
+                hardUnmount.accept(e);
+            }
+        }
+    }
+
+    private static boolean isDescendantOf(io.lvjb.runtime.Node n, io.lvjb.runtime.Node ancestor) {
+        for (io.lvjb.runtime.Node p = n.parent(); p != null; p = p.parent()) {
+            if (p == ancestor) return true;
+        }
+        return false;
     }
 
     /** True when the policy animates OPA or HEIGHT with duration > 0 —

@@ -5481,6 +5481,55 @@ static void test_bridge_pool_blocking(void)
     lvjb_bridge_stop();
 }
 
+/* --- P1.1: LVJB_VT_UNSET removes local style prop & restores theme --------- */
+static void test_prop_unset(void)
+{
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {320, 240, "unset"};
+    CHECK(port->init(&cfg) == 0);
+
+    /* CREATE obj 310 */
+    uint8_t b[32] = {0};
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=1;
+    b[16]=LVJB_OP_CREATE; b[17]=(uint8_t)(310 & 0xFF); b[18]=(uint8_t)(310 >> 8);
+    CHECK(lvjb_apply_batch(b, 31) == 0);
+    lv_obj_t *obj = lvjb_registry_get(310);
+    CHECK(obj != NULL);
+
+    lv_color_t orig_bg = lv_obj_get_style_bg_color(obj, LV_PART_MAIN);
+
+    /* Set local BG_COLOR = pure red (0xFFFF0000) */
+    uint8_t u[64];
+    memset(u, 0, sizeof u);
+    u[0]='L'; u[1]='J'; u[2]='B'; u[3]='1'; u[4]=1; u[6]=1;
+    u[16]=LVJB_OP_UPDATE;
+    u[17]=(uint8_t)(310 & 0xFF); u[18]=(uint8_t)(310 >> 8);
+    u[21]=1;
+    u[23]=LVJB_PROP_BG_COLOR; u[24]=0;
+    u[25]=LVJB_VT_U32;
+    u[26]=0x00; u[27]=0x00; u[28]=0xFF; u[29]=0xFF;
+    CHECK(lvjb_apply_batch(u, 30) == 0);
+    lv_color_t red_bg = lv_obj_get_style_bg_color(obj, LV_PART_MAIN);
+    CHECK(red_bg.red == 255 && red_bg.green == 0 && red_bg.blue == 0);
+
+    /* Unset BG_COLOR via LVJB_VT_UNSET (0 payload bytes -> total 26B) */
+    memset(u, 0, sizeof u);
+    u[0]='L'; u[1]='J'; u[2]='B'; u[3]='1'; u[4]=1; u[6]=1;
+    u[16]=LVJB_OP_UPDATE;
+    u[17]=(uint8_t)(310 & 0xFF); u[18]=(uint8_t)(310 >> 8);
+    u[21]=1;
+    u[23]=LVJB_PROP_BG_COLOR; u[24]=0;
+    u[25]=LVJB_VT_UNSET;
+    CHECK(lvjb_apply_batch(u, 26) == 0);
+    lv_color_t after_bg = lv_obj_get_style_bg_color(obj, LV_PART_MAIN);
+    CHECK(after_bg.red == orig_bg.red && after_bg.green == orig_bg.green
+          && after_bg.blue == orig_bg.blue);
+
+    lvjb_core_deinit();
+    port->deinit();
+}
+
 int main(int argc, char **argv)
 {
     printf("RUN ring tests\n");
@@ -5598,6 +5647,8 @@ int main(int argc, char **argv)
     test_dl_family_order();
     printf("RUN bridge grow-only pool + blocking poll (perf items 4/5)\n");
     test_bridge_pool_blocking();
+    printf("RUN LVJB_VT_UNSET local style removal (P1.1)\n");
+    test_prop_unset();
 
     if (argc > 1) {
         fprintf(stderr, "W4 step 18-pre: entering wire block\n"); fflush(stderr);

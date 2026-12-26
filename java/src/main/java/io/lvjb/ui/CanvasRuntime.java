@@ -26,6 +26,8 @@ final class CanvasRuntime {
 
     /** Canvases needing a draw-only pass this frame (C4b fast path). */
     private final LinkedHashSet<CanvasState> drawDirty = new LinkedHashSet<>();
+    /** O(1) lookup from any owned node id (owner/static/dyn) to its CanvasState. */
+    private final java.util.Map<Integer, CanvasState> byNodeId = new java.util.HashMap<>();
 
     CanvasRuntime(StateStore store) {
         this.store = store;
@@ -50,22 +52,9 @@ final class CanvasRuntime {
         CanvasState(Host.Entry owner) { this.owner = owner; }
     }
 
-    /** Depth-first search for the canvas owning a node id (null if none). */
-    CanvasState find(Host.Entry root, int nodeId) {
-        return root == null ? null : findIn(root, nodeId);
-    }
-
-    private CanvasState findIn(Host.Entry e, int nodeId) {
-        if (e.scope != null) return e.child == null ? null : findIn(e.child, nodeId);
-        CanvasState cs = e.canvas;
-        if (cs != null && (cs.owner.node.id() == nodeId
-                || (cs.staticNode != null && cs.staticNode.id() == nodeId)
-                || (cs.dynNode != null && cs.dynNode.id() == nodeId))) return cs;
-        for (Host.Entry c : e.children) {
-            CanvasState r = findIn(c, nodeId);
-            if (r != null) return r;
-        }
-        return null;
+    /** O(1) lookup for the canvas owning a node id (null if none). */
+    CanvasState find(int nodeId) {
+        return byNodeId.get(nodeId);
     }
 
     /** C5: layout size feedback marks both layers dirty for a redraw. */
@@ -97,9 +86,12 @@ final class CanvasRuntime {
             // dual-layer: owner is a plain container; two stacked VECTORs
             cs.staticNode = store.create(WidgetType.VECTOR, e.node);
             cs.dynNode = store.create(WidgetType.VECTOR, e.node);
+            byNodeId.put(cs.staticNode.id(), cs);
+            byNodeId.put(cs.dynNode.id(), cs);
         } else {
             cs.dynNode = e.node;             // single layer draws on the owner
         }
+        byNodeId.put(e.node.id(), cs);
         // explicit size = known immediately; else C5 gates on SIZE_CHANGED.
         // PCT / SIZE_CONTENT encodings are NOT pixels — they resolve in C
         // layout; treating them as px would bake the raw 0x2000xxxx word
@@ -160,7 +152,10 @@ final class CanvasRuntime {
         for (State<?> s : cs.dynSubs) s.removeDependent(cs.dynInvalidator);
         for (State<?> s : cs.staticSubs) s.removeDependent(cs.staticInvalidator);
         drawDirty.remove(cs);
+        byNodeId.remove(e.node.id());
         if (cs.staticNode != null) {
+            byNodeId.remove(cs.staticNode.id());
+            byNodeId.remove(cs.dynNode.id());
             store.delete(cs.staticNode);
             store.delete(cs.dynNode);
         }

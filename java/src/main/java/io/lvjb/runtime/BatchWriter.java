@@ -30,6 +30,12 @@ public final class BatchWriter {
     public static final int VT_F32 = 3;
     public static final int VT_STR = 4;
     public static final int VT_BLOB = 5;
+    public static final int VT_UNSET = 6;
+
+    /** Sentinel value in Node.dirtyProps for VT_UNSET (0 payload bytes). */
+    public static final Object UNSET = new Object() {
+        @Override public String toString() { return "UNSET"; }
+    };
 
     private ByteBuffer buf;
     private int opCount;
@@ -131,7 +137,8 @@ public final class BatchWriter {
         int need = 7;
         for (Object v : props.values()) {
             need += 3;
-            if (v instanceof String) need += 2 + ((String) v).getBytes(StandardCharsets.UTF_8).length;
+            if (v == UNSET) { /* 0 payload bytes */ }
+            else if (v instanceof String) need += 2 + ((String) v).getBytes(StandardCharsets.UTF_8).length;
             else if (v instanceof byte[]) need += 4 + ((byte[]) v).length;
             else need += 4;
         }
@@ -141,7 +148,9 @@ public final class BatchWriter {
             int propId = e.getKey();
             Object v = e.getValue();
             buf.putShort((short) propId);
-            if (v instanceof Color) {
+            if (v == UNSET) {
+                buf.put((byte) VT_UNSET);
+            } else if (v instanceof Color) {
                 buf.put((byte) VT_U32).putInt(((Color) v).argb);
             } else if (v instanceof Integer) {
                 buf.put((byte) VT_I32).putInt((Integer) v);

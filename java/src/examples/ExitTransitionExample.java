@@ -71,7 +71,9 @@ public final class ExitTransitionExample {
         //    deferred) and no READY has arrived yet. Java owns TARGETS only
         //    — the rendered value converges in C (state-driven red line:
         //    no prop read-back upcall exists, by design).
-        pumpFor(host, eventBuf, 8);                     // ~80ms into 250ms
+        //    pollEvents blocks up to 16ms + 10ms sleep => ~26-32ms/tick;
+        //    2 ticks stays safely mid-flight (~60ms into 250ms) on Windows/Linux.
+        pumpFor(host, eventBuf, 2);
         if (store.get(id) == null)
             throw new AssertionError("mid-flight: node must stay alive until READY");
         if (host.node("card") != null)
@@ -112,6 +114,7 @@ public final class ExitTransitionExample {
                     if (vt == 1 || vt == 2 || vt == 3) b.getInt();
                     else if (vt == 4) b.position(b.position() + b.getShort());
                     else if (vt == 5) b.position(b.position() + b.getInt());
+                    else if (vt == 6) { /* VT_UNSET: 0 payload bytes */ }
                     else throw new AssertionError("bad vt " + vt);
                 }
             }

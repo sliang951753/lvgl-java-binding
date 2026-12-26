@@ -1,8 +1,10 @@
 package io.lvjb.ui;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
+import java.util.Set;
 import java.util.function.Supplier;
 
 /**
@@ -45,19 +47,19 @@ public final class State<T> implements Dependent {
     }
 
     private T value;
-    private final List<Dependent> dependents = new ArrayList<>();
+    private final Set<Dependent> dependents = new LinkedHashSet<>();
     /** Review round 3: scope dirt awaiting the frame boundary, PER SCOPE.
      *  The old single boolean was cleared by flushPendingTo only when no
      *  OTHER scope dependent remained — two canvases sharing a draw-phase
      *  cell each saw "someone else still pending", the flag never cleared,
      *  and every subsequent frame redrew both canvases forever. A set
      *  makes each flush remove exactly its own target. */
-    private final java.util.Set<Dependent> pendingScopes = new java.util.LinkedHashSet<>();
+    private final Set<Dependent> pendingScopes = new LinkedHashSet<>();
 
     // derived machinery (null for plain cells)
     private final Supplier<T> compute;
     private boolean dirty;                 // derived: needs recompute
-    private final List<State<?>> sources = new ArrayList<>();
+    private final Set<State<?>> sources = new LinkedHashSet<>();
     private boolean computing;             // cycle guard
 
     private State(T initial, Supplier<T> compute) {
@@ -105,22 +107,35 @@ public final class State<T> implements Dependent {
         }
     }
 
-    /** Host frame boundary: deliver deferred scope notifications. */
+    /** Host frame boundary: deliver deferred scope notifications.
+     *  For derived cells, recompute first and suppress scope invalidation
+     *  when the derived output is equal to the previously observed value. */
     void flushPending() {
         if (pendingScopes.isEmpty()) return;
+        if (compute != null && dirty && !recompute()) {
+            pendingScopes.clear();
+            return;
+        }
         List<Dependent> todo = new ArrayList<>(pendingScopes);
         pendingScopes.clear();
         for (Dependent d : todo) d.invalidate();
     }
 
     /** U1c: flush deferred dirt into ONE specific scope dependent (the
-     *  canvas draw invalidator). Removes exactly this target's pending
-     *  mark — other scopes keep theirs until their own flush. */
+     *  canvas draw invalidator or a scoped sub-render). Removes exactly
+     *  this target's pending mark — other scopes keep theirs until their
+     *  own flush. Derived cells short-circuit when output is unchanged. */
     void flushPendingTo(Dependent target) {
+        if (!pendingScopes.contains(target)) return;
+        if (compute != null && dirty && !recompute()) {
+            pendingScopes.clear();
+            return;
+        }
         if (pendingScopes.remove(target)) target.invalidate();
     }
 
-    private void recompute() {
+    /** Recompute a derived cell; returns true iff the value changed. */
+    private boolean recompute() {
         if (computing) throw new IllegalStateException("derived cycle");
         computing = true;
         try {
@@ -132,28 +147,45 @@ public final class State<T> implements Dependent {
             if (!Objects.equals(value, nv)) {
                 value = nv;
                 notifyDependents();
+                return true;
             }
+            // output unchanged: drop any pending scope notifications armed
+            // by upstream invalidate() so scopes don't re-render spuriously
+            pendingScopes.clear();
+            return false;
         } finally {
             computing = false;
         }
     }
 
     private void onRead(State<?> s) {
-        if (s != this && !sources.contains(s)) {
-            sources.add(s);
+        if (s != this && sources.add(s)) {
             s.dependents.add(this);
         }
     }
 
     // --- subscription (Host render/draw scopes register here) ---
     void addDependent(Dependent d) {
-        if (!dependents.contains(d)) dependents.add(d);
+        dependents.add(d);
     }
 
     void removeDependent(Dependent d) {
         dependents.remove(d);
         pendingScopes.remove(d);   // an unsubscribed scope must not stay dirty
+        // P0 leak fix: when a derived cell has no remaining dependents
+        // (e.g. its owning component unmounted), detach from all upstream
+        // sources so long-lived root cells do not pin orphaned derived cells.
+        if (compute != null && dependents.isEmpty() && !sources.isEmpty()) {
+            for (State<?> s : new ArrayList<>(sources)) {
+                s.removeDependent(this);
+            }
+            sources.clear();
+            dirty = true;
+        }
     }
+
+    /** Package-private diagnostic: active dependent count (for leak tests). */
+    int dependentCount() { return dependents.size(); }
 
     @Override public void invalidate() {   // derived cells: push dirt onward
         if (compute != null && !dirty) {
