@@ -183,3 +183,188 @@ latency because they appear on discrete press events, not every frame.
 | Props order matters (STYLE_CLEAR etc.) | Prop maps are LinkedHashMap — declaration order IS wire order |
 | Assembling children in pieces | One `children()` call — it REPLACES, not appends |
 | Any of the above | State thread only (§5) |
+
+## 8. Case studies
+
+Working patterns, each distilled from a gated example or the widgets
+demo. All snippets use the real API (`io.lvjb.ui.*`, `io.lvjb.runtime.*`)
+and assume the canonical loop of §4.
+
+### 8.1 Minimal app: counter + controlled slider
+
+Source: `DeclarativeCounterExample` (runs in `tools/run-examples.sh`).
+Shows mount-once, derived state, and the C1 controlled-input contract.
+
+```java
+State<Integer> count  = State.of(0);
+State<Integer> volume = State.of(20);
+State<String>  title  = State.derived(() -> "count=" + count.get() + " vol=" + volume.get());
+
+Host host = new Host(store, dispatcher, () ->
+    El.box().width(300).height(220).bgColor(0xFFF2F2F7).padAll(12)
+        .children(
+            El.label().text(title.get()),
+            El.button().width(120).height(44)
+                .onClicked(() -> count.set(count.get() + 1))
+                .children(El.label().text("+1")),
+            El.slider().width(260).minValue(0).maxValue(100)
+                .value(volume.get())
+                .onValueChanged(volume::set)));
+
+submit(host.frame(null));            // one frame mounts the whole tree
+while (running) pump(host, eventBuf); // poll -> dispatch -> diff -> submit
+```
+
+Points:
+- `State.derived` is pull-on-read and diamond-safe: the title updates
+  when EITHER input changes, no manual wiring.
+- The slider is **controlled**: its value prop comes from State. When a
+  drag event is accepted (`volume::set` adopts it), the next diff emits
+  ZERO value echo — no drag jitter. A rejecting callback (clamp) emits
+  one correcting UPDATE instead.
+- Button clicks mutate State inside the dispatcher; the re-render and
+  the diff ride the SAME frame as the event (§1).
+
+### 8.2 Periodic data: the live chart
+
+Source: `WidgetsDemo` Analytics tab. The visitors line re-shapes every
+3 s with no special machinery — just a State tick in the main loop:
+
+```java
+// main loop (the ONLY periodic pumper, §4)
+long ms = System.currentTimeMillis() - t0;
+visitors.set((int) (ms / 3000));                 // tick every 3 s
+pumpFor(host, eventBuf, 10);
+
+// render lambda: data is a pure function of the tick
+int tick = visitors.get();
+int[] vis = new int[12];
+for (int i = 0; i < 12; i++) vis[i] = 10 + ((i * 37 + tick * 11) % 70);
+El.of(WidgetType.CHART.wire).key("chart-vis")
+    .prop(PropId.CHART_TYPE, LvChartType.TYPE_LINE)
+    .prop(PropId.POINT_COUNT, 12)
+    .prop(PropId.SERIES, Display.series(LvChartAxis.AXIS_PRIMARY_Y, primary, vis))
+    .prop(PropId.CHART_AREA_FILL, 1);            // gradient under the line (§6c)
+```
+
+Only the SERIES blob re-ships when the tick changes; the chart card,
+axes and labels stay untouched. Static charts (the revenue bars) simply
+have no tick term in their data formula.
+
+### 8.3 High-frequency readout: scope isolation
+
+Source: `WidgetsDemo` Mbps gauge label (~20 Hz). Without a scope, every
+tick would re-render the 150-node tree; with one, only the label:
+
+```java
+El.box().key("g3-val").scope(() ->
+    El.label().text(mbps.get() + " Mbps"))
+```
+
+The demo's perf gate asserts exactly this: a lone mbps tick adds
++1 scope render and +0 root renders. Use scopes for any value that
+changes faster than the rest of the UI (§6b).
+
+### 8.4 Chart selection overlay: press ring + value bubble
+
+Source: `WidgetsDemo.visOverlay` / `revOverlay`. The area fill is a
+series style (§6c), but *selection* decorations are a sibling canvas —
+discrete press events tolerate a beat of latency:
+
+```java
+El.canvas().key("chart-vis-overlay")
+    .width(Layout.pct(200)).height(Layout.pct(100))
+    .prop(PropId.CLICKABLE, 0)                   // taps fall through to the chart
+    .draw((scope, size) -> {
+        ChartProxy p = visProxy.get();           // geometry readback, not mirrors
+        int pressed = visPressed.get();          // CHART_PRESSED event state
+        if (p == null || pressed < 0) return;
+        float cx = p.ofsX + p.xOf(pressed), cy = p.ofsY + p.yOf(vis[pressed]);
+        scope.drawCircle(cx, cy, r, new Stroke(2, 0xFFFFFFFF));
+        // bubble: shape FIRST, text SECOND — DL order is paint order (§8.5)
+        scope.fillRoundRect(tx - pad, ty - pad, w, h, rad, Brush.solid(primary));
+        scope.drawText(text, tx, ty, TextStyle.builtin(fontSize, 0xFFFFFFFF));
+    });
+```
+
+Rules:
+- Geometry comes from `ChartProxy` (xOf/yOf/barColX…) — the SAME integer
+  math lv_chart uses; never re-derive point positions from raw data.
+- The overlay is a normal grid child, NOT floating: floating children
+  are skipped by grid item_repos (no cell size, no scroll sync).
+- Line-chart bubbles use `yOf(value)`; bar-chart shadows use the BAR
+  helpers (`barBlockW/barColW/barColX`) and `yOf(value, series)`.
+
+### 8.5 Custom canvas drawing: two families, one paint order
+
+Source: lesson 100 regression (`test_dl_family_order`). A canvas draw
+lambda mixes vector shapes (`fillRoundRect`, paths, gradients) and
+native ops (`drawText`, `drawImage`, `raw().boxShadow`). They render in
+**declaration order** — the replay engine flushes pending vector work
+before every native op:
+
+```java
+.draw((scope, size) -> {
+    scope.fillRoundRect(x, y, w, h, rad, Brush.solid(0xFF2196F3)); // below
+    scope.drawText("58", tx, ty, TextStyle.builtin(16, 0xFFFFFFFF)); // above
+})
+```
+
+Before the fix, vector ops ALWAYS painted over native ops of the same
+segment regardless of order — a bubble erased its own digits. If you
+ever see text vanish under a shape, check you are on a build with
+lesson 100, not the draw order.
+
+### 8.6 C-driven animation: declare once, oscillate forever
+
+Source: `WidgetsDemo` gauge needles (W5d). The animation runs entirely
+in C — no per-frame Java traffic:
+
+```java
+// mount gate: the start pose must EXIST in C before the policy lands (§3)
+arc.applyIf(gaugesMounted.get(), a -> a
+    .transition(Transition.oscillate(PropId.VALUE, fwdMs, revMs,
+                                     Transition.Curve.EASE_IN_OUT))
+    .prop(PropId.VALUE, target));
+```
+
+`Transition.oscillate(prop, fwd, rev, curve)` loops start↔target forever;
+`Transition.none()` cancels. Java only mirrors the waveform for legend
+TEXT (poll, no upcalls). Ordering rule: submit the mount diff FIRST,
+then the policy diff — no pump between them (§3).
+
+### 8.7 Forms: textarea + dropdown + keyboard
+
+Source: `WidgetsDemo` Profile tab. Form values are controlled State;
+the on-screen keyboard binds to whichever textarea has focus:
+
+```java
+El.of(WidgetType.TEXTAREA.wire).key("username-ta")
+    .prop(PropId.TEXT, username.get())
+    .onValueChanged(username::set),
+El.of(WidgetType.DROPDOWN.wire).key("gender-dd")
+    .prop(PropId.OPTIONS, "Male\nFemale\nOther")
+    .prop(PropId.SELECTED, gender.get()),
+El.of(WidgetType.KEYBOARD.wire).key("kb")
+    .prop(PropId.KB_TEXTAREA, kbTarget.get())    // node id of the active textarea
+```
+
+The calendar picker is a command, not state (§6):
+`cal.command(PropId.CAL_PICK, day)` fires once; a snapshot replay never
+re-fires it. The demo selftest asserts the picked date formats back
+into the birthday textarea and the calendar closes.
+
+### 8.8 Theme re-skin: one op, zero per-node updates
+
+Source: `WidgetsDemo` palette buttons (S3 gate). A palette switch is a
+single `OP_THEME_SET` that re-bakes every themed widget in C:
+
+```java
+store.setTheme(primaryArgb, secondaryArgb, dark, /*montserrat*/ 16);
+// rides the NEXT collectDiff — no per-node UPDATEs needed
+```
+
+The gate asserts exactly 1 THEME_SET and 0 node UPDATEs in the re-skin
+batch. Same-frame revert (A→B→A before submit) withdraws the pending
+change. Don't hand-repaint themed widgets with per-node bgColor —
+that fights the theme and bloats the wire.
