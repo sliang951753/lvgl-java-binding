@@ -1245,7 +1245,10 @@ wire IDs; per-type C vtable; facades stay state-only).
     the tabs. Dark Mode uses a self-drawn vector icon (ExplorerIcons.
     themeIconCanvas: crescent moon in light mode, rayed sun in dark mode) —
     LVGL's built-in symbol font has no moon/sun glyph, and CanvasEl positions
-    via .prop(PropId.ALIGN, ...) (it has no fluent .align()).
+    via .prop(PropId.ALIGN, ...) (it has no fluent .align()). The desktop
+    top-tab-strip toggle (exp-theme-btn) uses the same icon + label (built
+    inline, since actionPill's icon slot only takes a symbol string), so all
+    resolutions share one moon/sun affordance.
 
 
 

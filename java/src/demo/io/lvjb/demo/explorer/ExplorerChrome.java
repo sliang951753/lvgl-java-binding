@@ -91,11 +91,19 @@ public final class ExplorerChrome {
                 .onClicked(() -> state.openNewTab(null))
                 .children(El.label().text(PLUS).textColor(t.text).align(LvAlign.CENTER)));
 
-        // Spacer + Light/Dark theme toggle
+        // Spacer + Light/Dark theme toggle (vector moon/sun icon + label,
+        // consistent with the compact side-rail toggle).
         items.add(El.spacer().key("exp-tab-sp").style(PLAIN_SLOT).height(1).flexGrow(1));
         boolean dark = state.darkMode.get();
-        items.add(actionPill("exp-theme-btn", null, dark ? "Light mode" : "Dark mode",
-                true, hoverBg(t), t.text, t.text, 0, () -> state.darkMode.set(!dark), t, compact));
+        items.add(El.row(compact ? 4 : 6).key("exp-theme-btn")
+                .width(Layout.contentSize()).height(compact ? 28 : 34).padAll(compact ? 5 : 8).radius(6)
+                .bgColor(hoverBg(t)).borderWidth(0)
+                .prop(PropId.CLICKABLE, 1)
+                .mainAlign(LvFlexAlign.ALIGN_CENTER).crossAlign(LvFlexAlign.ALIGN_CENTER)
+                .scrollable(false).scrollbarMode(0)
+                .onClicked(() -> state.darkMode.set(!dark))
+                .children(ExplorerIcons.themeIconCanvas(compact ? 16 : 18, dark, hoverBg(t)),
+                        styledText(dark ? "Light mode" : "Dark mode", compact ? 11 : 12, false, t.text)));
 
         return El.row(6).key("exp-tabs")
                 .width(Layout.pct(100)).height(compact ? 34 : 48)
