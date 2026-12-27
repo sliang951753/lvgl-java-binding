@@ -66,6 +66,10 @@ static lvjb_mutex *g_q_mutex;
  * time — the queue still transfers ownership under g_q_mutex (H1). Wire
  * bytes are identical (same memcpy); this is purely an allocation change. */
 #define POOL_CAP 32
+/* review r5: a single pooled buffer above this byte ceiling is returned to
+ * the OS on release instead of lingering forever (a one-off 200 KiB asset
+ * batch must not pin a huge block for the life of the process). */
+#define POOL_MAX_BUF (64 * 1024)
 typedef struct { uint8_t *data; uint32_t cap; } pool_buf;
 static pool_buf g_pool[POOL_CAP];
 static uint32_t g_pool_n;
@@ -75,15 +79,24 @@ static lvjb_atomic_u32 g_pool_reuses;   /* diagnostic: acquire hits */
 static uint8_t *pool_acquire(uint32_t len, uint32_t *cap_out)
 {
     lvjb_mutex_lock(g_pool_mutex);
+    /* review r5: best-fit within a 4x size band. First-fit let a few-dozen-
+     * byte frame grab (and keep) the largest pooled block; pick the SMALLEST
+     * buffer that fits, and refuse one more than 4x the request so tiny
+     * frames never squat on a big block (malloc a right-sized one instead). */
+    uint32_t max_fit = (len > 0xFFFFFFFFu / 4) ? 0xFFFFFFFFu : len * 4;
+    uint32_t best = 0xFFFFFFFFu;
+    int bi = -1;
     for (uint32_t i = 0; i < g_pool_n; i++) {
-        if (g_pool[i].cap >= len) {
-            pool_buf b = g_pool[i];
-            g_pool[i] = g_pool[--g_pool_n];
-            lvjb_mutex_unlock(g_pool_mutex);
-            lvjb_atomic_fetch_add(&g_pool_reuses, 1);
-            *cap_out = b.cap;
-            return b.data;
-        }
+        uint32_t c = g_pool[i].cap;
+        if (c >= len && c <= max_fit && c < best) { best = c; bi = (int)i; }
+    }
+    if (bi >= 0) {
+        pool_buf b = g_pool[bi];
+        g_pool[bi] = g_pool[--g_pool_n];
+        lvjb_mutex_unlock(g_pool_mutex);
+        lvjb_atomic_fetch_add(&g_pool_reuses, 1);
+        *cap_out = b.cap;
+        return b.data;
     }
     lvjb_mutex_unlock(g_pool_mutex);
     uint8_t *d = malloc(len);
@@ -94,6 +107,7 @@ static uint8_t *pool_acquire(uint32_t len, uint32_t *cap_out)
 static void pool_release(uint8_t *data, uint32_t cap)
 {
     if (!data) return;
+    if (cap > POOL_MAX_BUF) { free(data); return; }  /* oversized: back to OS */
     lvjb_mutex_lock(g_pool_mutex);
     if (g_pool_n < POOL_CAP) {
         g_pool[g_pool_n].data = data;
@@ -335,3 +349,19 @@ bool lvjb_bridge_emit_event(const lvjb_event_rec *rec, bool coalescible)
 bool lvjb_bridge_running(void) { return lvjb_atomic_load(&g_running) != 0; }
 uint32_t lvjb_bridge_batches_applied(void) { return lvjb_atomic_load(&g_applied); }
 uint32_t lvjb_bridge_pool_reuses(void) { return lvjb_atomic_load(&g_pool_reuses); }
+uint32_t lvjb_bridge_pool_count(void)
+{
+    lvjb_mutex_lock(g_pool_mutex);
+    uint32_t n = g_pool_n;
+    lvjb_mutex_unlock(g_pool_mutex);
+    return n;
+}
+uint32_t lvjb_bridge_pool_max_cap(void)
+{
+    lvjb_mutex_lock(g_pool_mutex);
+    uint32_t m = 0;
+    for (uint32_t i = 0; i < g_pool_n; i++)
+        if (g_pool[i].cap > m) m = g_pool[i].cap;
+    lvjb_mutex_unlock(g_pool_mutex);
+    return m;
+}

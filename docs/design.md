@@ -1265,6 +1265,27 @@ wire IDs; per-type C vtable; facades stay state-only).
     keying ONLY the Date header among unkeyed sibling header cells trips
     El.validateKeys "mixed keyed/unkeyed siblings" — key ALL header cells
     (name/date/type/size/menu) consistently.
+115. **Batch-buffer pool: single-buf ceiling + best-fit (review r5)**: the
+    grow-only submit pool (lvjb_bridge.c) had two embedded-memory hazards.
+    (a) pool_release returned EVERY freed buffer to the pool (up to POOL_CAP
+    count) with no byte ceiling, so a one-off 200 KiB asset batch pinned a
+    huge block for the process lifetime. Fix: POOL_MAX_BUF (64 KiB); any
+    single buffer above it is free()d straight back to the OS on release.
+    (b) pool_acquire was first-fit, so a few-dozen-byte frame could grab and
+    keep the largest pooled block. Fix: best-fit within a 4x size band —
+    pick the SMALLEST buffer with len <= cap <= len*4, else malloc a
+    right-sized one (guard len*4 against u32 overflow). Wire bytes unchanged
+    (pure allocation policy). Public diagnostic hooks lvjb_bridge_pool_count
+    / pool_max_cap added; test_pool_policy asserts an oversized batch never
+    lingers (pool_max_cap <= 64 KiB) and small-frame reuse is unaffected.
+    Phase 0 Batch 0.1 (same review): root-type switch must NOT clear
+    rootComposition (it owns the renderFn's Remember/Effect state; stale
+    slots prune via commitEffects/touchedSlots); updatePositional type
+    replacement must topNode(fresh).reorder(i) (mount appends at end);
+    Host.dispose() must ExitController.cancelAll() to drain orphaned exiting
+    roots that cancelSubtree(newRoot) cannot reach. ReviewR5FixTest pins all
+    three (note: a disposed node leaves the store map only on the next
+    collectDiff, so the test drains before asserting nodeCount==0).
 
 
 

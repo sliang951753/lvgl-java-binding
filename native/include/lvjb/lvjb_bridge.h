@@ -46,6 +46,10 @@ uint32_t lvjb_bridge_batches_applied(void);
 
 /** Test/diagnostic hook: batch-buffer pool reuse hits (perf item 4). */
 uint32_t lvjb_bridge_pool_reuses(void);
+/** Test/diagnostic hooks (review r5): number of pooled buffers and the
+ *  largest pooled capacity, to assert the oversized-buf ceiling. */
+uint32_t lvjb_bridge_pool_count(void);
+uint32_t lvjb_bridge_pool_max_cap(void);
 
 #ifdef __cplusplus
 }

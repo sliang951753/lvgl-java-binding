@@ -5530,6 +5530,90 @@ static void test_prop_unset(void)
     port->deinit();
 }
 
+/* --- review r5: pool single-buf ceiling + best-fit policy --------------------
+ * A one-off oversized batch (> POOL_MAX_BUF) must be returned to the OS on
+ * release, not pinned in the pool forever; normal small-frame reuse must be
+ * unaffected. Uses the public diagnostic hooks pool_count/pool_max_cap. */
+static void test_pool_policy(void)
+{
+    CHECK(lvjb_bridge_start(320, 240, "pool-policy") == 0);
+
+    /* minimal valid UPDATE batch (config node 0, OPA=255), ~30 bytes */
+    uint8_t b[32];
+    memset(b, 0, sizeof b);
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=1;
+    uint8_t *p = b + 16;
+    *p++ = LVJB_OP_UPDATE; p += 4;
+    *p++ = 1; *p++ = 0;
+    *p++ = 17 & 0xFF; *p++ = 17 >> 8;
+    *p++ = LVJB_VT_I32;
+    *p++ = 255; *p++ = 0; *p++ = 0; *p++ = 0;
+    uint32_t small = (uint32_t)(p - b);
+
+    /* pace small batches so buffers cycle back through the pool */
+    for (int i = 0; i < 32; i++) {
+        uint32_t before = lvjb_bridge_batches_applied();
+        CHECK(lvjb_bridge_submit_batch(b, small) == 0);
+        int ok = 0;
+        for (int w = 0; w < 400; w++) {
+            if (lvjb_bridge_batches_applied() > before) { ok = 1; break; }
+            sleep_ms(2);
+        }
+        CHECK(ok);
+    }
+    CHECK(lvjb_bridge_pool_reuses() > 0);                 /* reuse happened */
+    uint32_t reuses_before_big = lvjb_bridge_pool_reuses();
+    CHECK(lvjb_bridge_pool_max_cap() <= 64 * 1024);       /* only small bufs */
+
+    /* one-off ~200 KiB ASSET_SRC batch (decoder-free opaque bytes) */
+    uint32_t payload = 200 * 1024;
+    uint32_t name_len = 4;
+    uint32_t blob_len = 6 + name_len + 4 + payload;
+    uint32_t total = 16 + 7 + 3 + 4 + blob_len;
+    uint8_t *big = calloc(1, total);
+    CHECK(big != NULL);
+    big[0]='L'; big[1]='J'; big[2]='B'; big[3]='1'; big[4]=1; big[6]=1;
+    uint8_t *q = big + 16;
+    *q++ = LVJB_OP_UPDATE; q += 4;                        /* id 0 = config */
+    *q++ = 1; *q++ = 0;
+    *q++ = LVJB_PROP_ASSET_SRC & 0xFF; *q++ = LVJB_PROP_ASSET_SRC >> 8;
+    *q++ = LVJB_VT_BLOB;
+    *q++ = blob_len & 0xFF; *q++ = (blob_len >> 8) & 0xFF;
+    *q++ = (blob_len >> 16) & 0xFF; *q++ = blob_len >> 24;
+    *q++ = 1; *q++ = 0; *q++ = 0; *q++ = 0;               /* ver, flags, pad */
+    *q++ = name_len & 0xFF; *q++ = 0;
+    memcpy(q, "big1", 4); q += 4;
+    *q++ = payload & 0xFF; *q++ = (payload >> 8) & 0xFF;
+    *q++ = (payload >> 16) & 0xFF; *q++ = payload >> 24;
+    memset(q, 0xAB, payload);
+    {
+        uint32_t before = lvjb_bridge_batches_applied();
+        CHECK(lvjb_bridge_submit_batch(big, total) == 0);
+        int ok = 0;
+        for (int w = 0; w < 600; w++) {
+            if (lvjb_bridge_batches_applied() > before) { ok = 1; break; }
+            sleep_ms(2);
+        }
+        CHECK(ok);
+    }
+    free(big);
+    /* the oversized buffer must NOT linger in the pool */
+    CHECK(lvjb_bridge_pool_max_cap() <= 64 * 1024);
+
+    /* small-frame reuse still works after the oversized batch */
+    for (int i = 0; i < 8; i++) {
+        uint32_t before = lvjb_bridge_batches_applied();
+        CHECK(lvjb_bridge_submit_batch(b, small) == 0);
+        for (int w = 0; w < 400; w++) {
+            if (lvjb_bridge_batches_applied() > before) break;
+            sleep_ms(2);
+        }
+    }
+    CHECK(lvjb_bridge_pool_reuses() > reuses_before_big);
+    CHECK(lvjb_bridge_pool_max_cap() <= 64 * 1024);
+    lvjb_bridge_stop();
+}
+
 int main(int argc, char **argv)
 {
     printf("RUN ring tests\n");
@@ -5647,6 +5731,8 @@ int main(int argc, char **argv)
     test_dl_family_order();
     printf("RUN bridge grow-only pool + blocking poll (perf items 4/5)\n");
     test_bridge_pool_blocking();
+    printf("RUN pool single-buf ceiling + best-fit (review r5)\n");
+    test_pool_policy();
     printf("RUN LVJB_VT_UNSET local style removal (P1.1)\n");
     test_prop_unset();
 
