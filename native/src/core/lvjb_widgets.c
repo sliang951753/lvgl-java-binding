@@ -584,6 +584,11 @@ static bool chart_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
         case LVJB_PROP_CHART_CURSOR_POS:
             return v->type == LVJB_VT_BLOB &&
                    lvjb_display_chart_cursor_pos(o, lvjb_registry_id_of(o), v->blob, v->blob_len);
+        case LVJB_PROP_CHART_CURSOR_STYLE:
+            return v->type == LVJB_VT_BLOB &&
+                   lvjb_display_chart_cursor_style(o, lvjb_registry_id_of(o), v->blob, v->blob_len);
+        case LVJB_PROP_CHART_GESTURE:
+            return lvjb_display_chart_gesture(o, lvjb_registry_id_of(o), v->i32 != 0);
         case LVJB_PROP_CHART_AXIS:
             return v->type == LVJB_VT_BLOB &&
                    lvjb_display_chart_axis(o, v->blob, v->blob_len);

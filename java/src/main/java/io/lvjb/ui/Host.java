@@ -654,8 +654,8 @@ public final class Host {
         int newMask = 0;
         for (Map.Entry<Integer, Object> h : el.handlers.entrySet()) {
             int bit = h.getKey();
-            boolean chart = (bit == El.CHART_PRESSED_BIT);
-            if (!chart) newMask |= bit;                 // chart bit is not an LVGL event
+            int chartRec = chartRecordType(bit);        // 0 = a normal LVGL event bit
+            if (chartRec == 0) newMask |= bit;          // chart bits are not LVGL events
             e.handlers.put(bit, h.getValue());          // in-place swap
             if (!e.proxies.containsKey(bit)) {
                 final int fbit = bit;
@@ -666,7 +666,7 @@ public final class Host {
                     else if (cur instanceof El.Handler) ((El.Handler) cur).onEvent();
                 };
                 e.proxies.put(bit, proxy);
-                if (chart) dispatcher.onChart(e.node.id(), io.lvjb.runtime.EventRecord.TYPE_CHART_PRESSED, proxy);
+                if (chartRec != 0) dispatcher.onChart(e.node.id(), chartRec, proxy);
                 else dispatcher.on(e.node.id(), bit, proxy);
             }
         }
@@ -676,8 +676,8 @@ public final class Host {
                 e.handlers.remove(bit);
                 EventDispatcher.Listener p = e.proxies.remove(bit);
                 if (p != null) {
-                    if (bit == El.CHART_PRESSED_BIT)
-                        dispatcher.offChart(e.node.id(), io.lvjb.runtime.EventRecord.TYPE_CHART_PRESSED, p);
+                    int chartRec = chartRecordType(bit);
+                    if (chartRec != 0) dispatcher.offChart(e.node.id(), chartRec, p);
                     else dispatcher.off(e.node.id(), bit, p);
                 }
             }
@@ -685,6 +685,13 @@ public final class Host {
         // internal bits (canvas SIZE_CHANGED, exit lifecycle) survive
         // reconcile updates — the user mask alone must never silence them
         e.node.setEvents(newMask | e.internalMask);
+    }
+
+    /** Map a synthetic chart handler bit to its EventRecord type (0 = not chart). */
+    private static int chartRecordType(int bit) {
+        if (bit == El.CHART_PRESSED_BIT) return io.lvjb.runtime.EventRecord.TYPE_CHART_PRESSED;
+        if (bit == El.CHART_GESTURE_BIT) return io.lvjb.runtime.EventRecord.TYPE_GESTURE;
+        return 0;
     }
 
     private static WidgetType widgetType(int wire) {

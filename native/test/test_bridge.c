@@ -5023,7 +5023,10 @@ static void test_chart_primitives(void)
     }
     CHECK(found);
     CHECK(got_idx == 6);
-    CHECK(got_val == 10 + 6*5);         /* series value at index 6 */
+    /* payload1 now carries the plot-relative pixel x (drag-to-pan), not the
+     * series value: x = press_x - coords.x1 - pad_left (+scroll_left=0). */
+    int32_t pad_l = lv_obj_get_style_pad_left(chart, LV_PART_MAIN);
+    CHECK(got_val == (w * 6) / 11 - pad_l);
     /* dedupe: same point pressed again -> no new record */
     lv_indev_read(indev);
     n = lvjb_bridge_poll_events(ev, 32);
@@ -5391,6 +5394,22 @@ static void test_chart_cursor(void)
 
     /* short blob (<8): handler returns false, applier skips (batch succeeds) */
     CHECK(lvjb_apply_batch(u, blob_update(u, 261, LVJB_PROP_CHART_CURSOR, cur, 4)) == 0);
+
+    /* CHART_CURSOR_STYLE: 28B blob sets LV_PART_CURSOR line/point style */
+    uint8_t cs[28] = {0};
+    int32_t lw = 3, lo = 200, dw = 8, dg = 6, ps = 16, pr = 8, po = 255;
+    memcpy(cs, &lw, 4); memcpy(cs+4, &lo, 4); memcpy(cs+8, &dw, 4); memcpy(cs+12, &dg, 4);
+    memcpy(cs+16, &ps, 4); memcpy(cs+20, &pr, 4); memcpy(cs+24, &po, 4);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 261, LVJB_PROP_CHART_CURSOR_STYLE, cs, 28)) == 0);
+    CHECK(lv_obj_get_style_line_width(chart, LV_PART_CURSOR) == 3);
+    CHECK(lv_obj_get_style_line_dash_width(chart, LV_PART_CURSOR) == 8);
+    CHECK(lv_obj_get_style_width(chart, LV_PART_CURSOR) == 16);
+    /* short style blob (<28) skipped */
+    CHECK(lvjb_apply_batch(u, blob_update(u, 261, LVJB_PROP_CHART_CURSOR_STYLE, cs, 12)) == 0);
+
+    /* CHART_GESTURE subscribe (swipe-to-pan feedback) */
+    CHECK(lvjb_apply_batch(u, i32_update(u, 261, LVJB_PROP_CHART_GESTURE, 1)) == 0);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 261, LVJB_PROP_CHART_GESTURE, 0)) == 0);
 
     /* cleanup: delete the chart + deinit so later pixel tests start clean */
     uint8_t d[32] = {0};

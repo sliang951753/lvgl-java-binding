@@ -1489,5 +1489,26 @@ wire IDs; per-type C vtable; facades stay state-only).
     stolen by scroll takeover. Gate: ctest 3/3 (test_chart_cursor), Java 337/337,
     examples ALL OK; SDL drag verified (cursor tracks pointer to release point).
 
+129. **Cursor style + pixel-drag swipe-to-pan (Batch 4.3 polish)**: (a) LVGL draws the
+    chart cursor line + point marker from the LV_PART_CURSOR part styles
+    (lv_chart.c draw_cursors: line dsc + rect dsc + point size = part width/2), but
+    overrides their COLOUR with cursor->color. So expose CHART_CURSOR_STYLE(159,
+    BLOB 28B: line_width/line_opa/dash_width/dash_gap/point_size/point_radius/
+    point_opa) writing those part styles via lv_obj_set_style_*; colour stays from
+    CHART_CURSOR(156). dash_width 0 = solid. (b) Swipe-to-pan must NOT rely on LVGL's
+    velocity-gated LV_EVENT_GESTURE — it needs a fast flick (gesture_min_velocity)
+    that synthetic/slow input never reaches, and it fights cursor-drag on the same
+    surface. Instead carry the plot-relative PIXEL X in the pressed feedback
+    (CHART_PRESSED payload1 = x, replacing the unused series value; dedupe on
+    (index,x) so a pan that keeps the same decimated index still emits). Java model
+    B: anchor (startX,startWin,startIdx,startCursor) on first press; after ~8px
+    travel, press-on-cursor (|startIdx-cursorPoint|<=3) -> drag moves cursor, else
+    drag pans by Δwin = -(x-startX)*winSpan/plotWidth (data follows finger, stable
+    because it uses the fixed start anchor, not the shifting decimated index — no
+    oscillation); no travel = tap places cursor on release. Pan pauses live-follow
+    and clears the cursor. CHART_GESTURE(160)+El.onChartGesture remain as an optional
+    flick alternative. Gate: ctest 3/3, Java 337/337, base-only OK, examples ALL OK;
+    SDL verified tap-places-cursor / drag-empty-pans / drag-cursor-moves-cursor.
+
 
 

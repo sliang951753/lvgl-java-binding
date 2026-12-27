@@ -375,6 +375,17 @@ enum lvjb_prop_id {
     LVJB_PROP_CHART_CURSOR_POS = 158, /* BLOB 8B: x i32 | y i32. Sets the cursor
                                        * coordinate relative to the chart plot
                                        * (free positioning, not point-snapped). */
+    LVJB_PROP_CHART_CURSOR_STYLE = 159, /* BLOB 28B: line_width i32 | line_opa i32
+                                       * | dash_width i32 | dash_gap i32 |
+                                       * point_size i32 | point_radius i32 |
+                                       * point_opa i32. Applied to LV_PART_CURSOR
+                                       * (line dsc + point rect dsc). Color stays
+                                       * from CHART_CURSOR. dash_width 0 = solid. */
+    LVJB_PROP_CHART_GESTURE  = 160, /* I32 0/1: subscribe LV_EVENT_GESTURE on the
+                                       * chart; emits LVJB_REC_GESTURE with the
+                                       * swipe direction (lv_dir_t) in payload0.
+                                       * A fast flick pans; a slow drag still moves
+                                       * the cursor (CHART_PRESSED). */
 };
 
 /** Event mask bits (mirrors EventMask.java). */

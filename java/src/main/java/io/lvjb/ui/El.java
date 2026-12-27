@@ -664,6 +664,24 @@ public final class El {
     public El chartCursorPos(int x, int y) {
         return prop(PropId.CHART_CURSOR_POS, PropId.chartCursorPos(x, y));
     }
+    /** Customize the chart cursor style (LV_PART_CURSOR): line width/opacity/dash
+     *  + point marker size/radius/opacity. Color stays from {@link #chartCursor}.
+     *  dashWidth 0 = solid line. */
+    public El chartCursorStyle(int lineWidth, int lineOpa, int dashWidth, int dashGap,
+                               int pointSize, int pointRadius, int pointOpa) {
+        return prop(PropId.CHART_CURSOR_STYLE, PropId.chartCursorStyle(
+                lineWidth, lineOpa, dashWidth, dashGap, pointSize, pointRadius, pointOpa));
+    }
+    /** Chart swipe-gesture feedback (swipe-to-pan). Sets CHART_GESTURE(160) and
+     *  routes TYPE_GESTURE to {@code h}: value = lv_dir_t direction (LV_DIR_LEFT=1,
+     *  RIGHT=2, TOP=4, BOTTOM=8). A fast flick fires this; a slow drag still moves
+     *  the cursor via {@link #onChartPressed}. */
+    public El onChartGesture(IntHandler h) {
+        prop(PropId.CHART_GESTURE, 1);
+        return withHandler(CHART_GESTURE_BIT, h);
+    }
+    /** Sentinel handler bit routing to EventDispatcher.onChart (TYPE_GESTURE). */
+    public static final int CHART_GESTURE_BIT = 1 << 21;
 
     @Override public String toString() {
         return "El(type=" + type + (key != null ? ", key=" + key : "")

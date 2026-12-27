@@ -139,15 +139,56 @@ public final class TrendApp {
             cursorSample.set(-1);
             cursorPoint.set(-1);
         }
-        void onCursor(int decimatedIdx, int chartValue, int buckets) {
-            if (decimatedIdx < 0) return;   // release/press-lost: keep last cursor (sticky readout)
+        // ---- pointer interaction (model B): drag-on-cursor moves the cursor,
+        // drag-on-empty pans the window, a tap places the cursor. Driven by the
+        // plot-relative pixel x (not a velocity-gated flick) so it is reliable
+        // with both mouse and touch. ----
+        int dragMode = 0;          // 0 idle, 1 deciding, 2 cursor-drag, 3 pan
+        int dragStartX, dragStartWin, dragStartIdx, dragStartCursor, lastIdx;
+        static final int DRAG_THRESHOLD = 8;   // px of travel before a press is a drag
+
+        void onChartPoint(int idx, int x, int buckets, int plotW) {
+            if (idx < 0) {                       // release / press-lost
+                if (dragMode == 1) placeCursor(lastIdx, buckets);  // it was a tap
+                dragMode = 0;
+                return;
+            }
+            lastIdx = idx;
+            if (dragMode == 0) {                 // first press: anchor the gesture
+                dragMode = 1;
+                dragStartX = x; dragStartWin = winStart.get();
+                dragStartIdx = idx; dragStartCursor = cursorPoint.get();
+                return;
+            }
+            int dx = x - dragStartX;
+            if (dragMode == 1) {
+                if (Math.abs(dx) < DRAG_THRESHOLD) return;       // still maybe a tap
+                if (dragStartCursor >= 0 && Math.abs(dragStartIdx - dragStartCursor) <= 3)
+                    dragMode = 2;                                // grabbed the cursor line
+                else { dragMode = 3; pauseFollow(); }            // dragging empty -> pan
+            }
+            if (dragMode == 2) {
+                placeCursor(idx, buckets);                       // move the cursor
+            } else if (dragMode == 3) {
+                // data follows the finger: drag right (dx>0) -> earlier samples
+                long shift = (long) dx * winSpan.get() / Math.max(plotW, 1);
+                winStart.set(clamp(dragStartWin - (int) shift, 0, histSize - 1));
+            }
+        }
+
+        /** Place the cursor at a decimated index (tap or cursor-drag). */
+        void placeCursor(int decimatedIdx, int buckets) {
             Decimator.Result r = query(buckets);
-            if (decimatedIdx >= r.size()) return;
-            histLive.set(false);            // inspecting a point pauses following
+            if (decimatedIdx < 0 || decimatedIdx >= r.size()) return;
+            histLive.set(false);                 // inspecting a point pauses following
             int src = r.sourceIndex[decimatedIdx];
             cursorSample.set(src);
             cursorValue.set(hist[src]);
             cursorPoint.set(decimatedIdx);
+        }
+        /** Primitive used by the selftest: place the cursor at a decimated index. */
+        void onCursor(int decimatedIdx, int chartValue, int buckets) {
+            placeCursor(decimatedIdx, buckets);
         }
         static int clamp(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
         static String timeOf(long sample) {
@@ -231,8 +272,9 @@ public final class TrendApp {
                                 .children(chart("hist-chart", cw - 12, ch - 12, r.size(),
                                         r.yMin, r.yMax, r.values, null, 1)
                                         .chartCursor(0xFFFFC857, 12)
+                                        .chartCursorStyle(2, 255, 8, 6, 16, 8, 255)
                                         .chartCursorPoint(0, st.cursorPoint.get())
-                                        .onChartPressed((idx, val) -> st.onCursor(idx, val, buckets))),
+                                        .onChartPressed((idx, x) -> st.onChartPoint(idx, x, buckets, cw - 28))),
                         El.label().key("hist-readout").text(readout)
                                 .textColor(cs < 0 ? DIM : GREEN)
                                 .prop(PropId.TEXT_STYLE, io.lvjb.runtime.StyleDescriptor.text(20, 0, 0, 0)),
@@ -324,6 +366,21 @@ public final class TrendApp {
         for (int i = 0; i < 20; i++) { st.liveTick(); pump.tick(); }
         if (st.winStart.get() != wsFrozen) throw new AssertionError("paused window must stay frozen");
         if (st.histSize <= sizeFrozen) throw new AssertionError("data must still accumulate while paused");
+
+        // drag-to-pan (pixel-based): dragging empty space pans + pauses following
+        st.goLive();
+        st.cursorPoint.set(-1);                  // no cursor -> a drag pans
+        int wsBeforeDrag = st.winStart.get();
+        int plotW = Math.max(vw - 52, 1);
+        st.onChartPoint(10, 100, buckets, plotW);   // press anchor
+        st.onChartPoint(10, 20, buckets, plotW);    // drag left 80px -> later data
+        if (st.winStart.get() <= wsBeforeDrag) throw new AssertionError("drag-left must pan forward");
+        if (st.histLive.get()) throw new AssertionError("drag pan must pause following");
+        st.onChartPoint(-1, 0, buckets, plotW);     // release
+        // a tap (press + release, no travel) places the cursor
+        st.onChartPoint(5, 50, buckets, plotW);
+        st.onChartPoint(-1, 0, buckets, plotW);
+        if (st.cursorPoint.get() != 5) throw new AssertionError("tap must place the cursor");
 
         // back to realtime keepAlive-ish: tab switch re-mounts cleanly
         st.tab.set(0); pump.tick();

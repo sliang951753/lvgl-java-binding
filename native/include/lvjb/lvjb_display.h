@@ -77,6 +77,11 @@ bool lvjb_display_chart_cursor_point(lv_obj_t *chart, uint32_t node_id,
 /** CHART_CURSOR_POS (prop 158): BLOB x i32 | y i32. Free cursor positioning. */
 bool lvjb_display_chart_cursor_pos(lv_obj_t *chart, uint32_t node_id,
                                    const uint8_t *blob, uint32_t len);
+/** CHART_CURSOR_STYLE (prop 159): BLOB 28B line/point style on LV_PART_CURSOR. */
+bool lvjb_display_chart_cursor_style(lv_obj_t *chart, uint32_t node_id,
+                                     const uint8_t *blob, uint32_t len);
+/** CHART_GESTURE (prop 160): subscribe swipe gestures (LVJB_REC_GESTURE, dir). */
+bool lvjb_display_chart_gesture(lv_obj_t *chart, uint32_t node_id, bool on);
 
 /* --- W5: scale content (append-only) --- */
 

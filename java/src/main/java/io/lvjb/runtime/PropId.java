@@ -271,6 +271,13 @@ public final class PropId {
     /** Batch 4.3 BLOB 8B (x i32 | y i32): free cursor positioning relative to
      *  the chart plot (not point-snapped). */
     public static final int CHART_CURSOR_POS = 158;
+    /** Batch 4.3 BLOB 28B: cursor line/point style on LV_PART_CURSOR —
+     *  line_width, line_opa, dash_width, dash_gap, point_size, point_radius,
+     *  point_opa (each i32). Color stays from CHART_CURSOR; dash_width 0 = solid. */
+    public static final int CHART_CURSOR_STYLE = 159;
+    /** Batch 4.3 I32 0/1: subscribe chart swipe gestures (TYPE_GESTURE, payload0
+     *  = lv_dir_t direction). A fast flick pans; a slow drag still moves the cursor. */
+    public static final int CHART_GESTURE = 160;
 
     /** CHART_CURSOR descriptor: argb color + direction (LV_DIR_VER=12). */
     public static byte[] chartCursor(int argb, int dir) {
@@ -286,6 +293,13 @@ public final class PropId {
     public static byte[] chartCursorPos(int x, int y) {
         return java.nio.ByteBuffer.allocate(8).order(java.nio.ByteOrder.LITTLE_ENDIAN)
                 .putInt(x).putInt(y).array();
+    }
+    /** CHART_CURSOR_STYLE descriptor: line width/opa/dash + point size/radius/opa. */
+    public static byte[] chartCursorStyle(int lineWidth, int lineOpa, int dashWidth, int dashGap,
+                                         int pointSize, int pointRadius, int pointOpa) {
+        return java.nio.ByteBuffer.allocate(28).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                .putInt(lineWidth).putInt(lineOpa).putInt(dashWidth).putInt(dashGap)
+                .putInt(pointSize).putInt(pointRadius).putInt(pointOpa).array();
     }
 
     /** Scroll-by descriptor: raw pixel offsets, optional animation. */

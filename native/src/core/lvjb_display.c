@@ -56,11 +56,14 @@ typedef struct {
     /* CHART_PRESSED subscription state */
     bool pressed_on;
     int32_t last_pressed;           /* dedupe; -2 = never reported */
+    int32_t last_x;                 /* last emitted plot-relative pixel x (drag-to-pan) */
     /* CHART_AREA_FILL: bit i = fade-fill series i (see lvjb_display.c cb) */
     uint32_t fill_mask;
     bool fill_on;                   /* DRAW_TASK_ADDED cb installed */
     /* CHART_CURSOR: one lazily-created cursor per chart (dies with the chart) */
     lv_chart_cursor_t *cursor;
+    /* CHART_GESTURE: LV_EVENT_GESTURE cb installed (swipe-to-pan feedback) */
+    bool gesture_on;
 } chart_ent;
 
 #define CHART_CAP 32
@@ -282,6 +285,7 @@ static void chart_pressed_cb(lv_event_t *e)
     chart_ent *ent = chart_slot(id, false);
     if (!ent || ent->node_id != id || !ent->pressed_on) return;
     int32_t idx;
+    int32_t x_rel = 0;   /* plot-relative pixel x, for drag-to-pan */
     if (code == LV_EVENT_RELEASED || code == LV_EVENT_PRESS_LOST) {
         /* review r4: PRESS_LOST fires when a press is stolen by scroll
          * takeover or dragged out of bounds (no RELEASED follows) — reset
@@ -301,6 +305,7 @@ static void chart_pressed_cb(lv_event_t *e)
             int32_t w = lv_obj_get_content_width(obj);
             int32_t pad_left = lv_obj_get_style_pad_left(obj, LV_PART_MAIN);
             int32_t x = p.x - a.x1 - pad_left + lv_obj_get_scroll_left(obj);
+            x_rel = x;
             lv_chart_type_t type = lv_chart_get_type(obj);
             if (x < 0) idx = 0;
             else if (x > w) idx = (int32_t)cnt - 1;
@@ -318,15 +323,14 @@ static void chart_pressed_cb(lv_event_t *e)
             idx = (pp == LV_CHART_POINT_NONE) ? -1 : (int32_t)pp;
         }
     }
-    if (idx == ent->last_pressed) return;
+    /* Dedupe on (index, pixel-x): a drag that pans the window can keep the same
+     * decimated index while x moves, so x alone must still emit (drag-to-pan). */
+    if (idx == ent->last_pressed && x_rel == ent->last_x) return;
     ent->last_pressed = idx;
-    int32_t value = 0;
-    if (idx >= 0 && ent->nser > 0 && ent->series[0]) {
-        int32_t *ys = lv_chart_get_series_y_array(obj, ent->series[0]);
-        uint32_t cnt = lv_chart_get_point_count(obj);
-        if (ys && (uint32_t)idx < cnt) value = ys[idx];
-    }
-    chart_emit(id, 0, idx, value, LVJB_REC_CHART_PRESSED);
+    ent->last_x = x_rel;
+    /* payload1 carries the plot-relative pixel x (the data value is recoverable
+     * Java-side from the decimated array); this drives drag-to-pan + cursor. */
+    chart_emit(id, 0, idx, x_rel, LVJB_REC_CHART_PRESSED);
 }
 
 bool lvjb_display_chart_pressed(lv_obj_t *chart, uint32_t node_id, bool on)
@@ -386,6 +390,56 @@ bool lvjb_display_chart_cursor_pos(lv_obj_t *chart, uint32_t node_id,
     if (!e || e->node_id != node_id || !e->cursor) return false;
     lv_point_t p = { rd_i32_at(blob), rd_i32_at(blob + 4) };
     lv_chart_set_cursor_pos(chart, e->cursor, &p);
+    return true;
+}
+
+/* CHART_CURSOR_STYLE: LVGL draws the cursor line + point from LV_PART_CURSOR
+ * styles (lv_chart.c draw_cursors). Expose line width/opa/dash + point
+ * size/radius/opa; the color still comes from CHART_CURSOR. */
+bool lvjb_display_chart_cursor_style(lv_obj_t *chart, uint32_t node_id,
+                                     const uint8_t *blob, uint32_t len)
+{
+    if (len < 28) return false;
+    if (!lv_obj_has_class(chart, &lv_chart_class)) return false;
+    int32_t lw = rd_i32_at(blob), lo = rd_i32_at(blob + 4);
+    int32_t dw = rd_i32_at(blob + 8), dg = rd_i32_at(blob + 12);
+    int32_t ps = rd_i32_at(blob + 16), pr = rd_i32_at(blob + 20);
+    int32_t po = rd_i32_at(blob + 24);
+    lv_obj_set_style_line_width(chart, lw, LV_PART_CURSOR);
+    lv_obj_set_style_line_opa(chart, (lv_opa_t)lo, LV_PART_CURSOR);
+    lv_obj_set_style_line_dash_width(chart, dw, LV_PART_CURSOR);
+    lv_obj_set_style_line_dash_gap(chart, dg, LV_PART_CURSOR);
+    lv_obj_set_style_width(chart, ps, LV_PART_CURSOR);   /* point marker size */
+    lv_obj_set_style_radius(chart, pr, LV_PART_CURSOR);
+    lv_obj_set_style_bg_opa(chart, (lv_opa_t)po, LV_PART_CURSOR);
+    lv_obj_invalidate(chart);
+    return true;
+}
+
+/* CHART_GESTURE: a fast horizontal flick emits its direction so the app can pan
+ * the time window. A slow drag still drives CHART_PRESSED (cursor). */
+static void chart_gesture_cb(lv_event_t *e)
+{
+    lv_obj_t *obj = lv_event_get_target(e);
+    if (lv_event_get_code(e) != LV_EVENT_GESTURE) return;
+    uint32_t id = lvjb_registry_id_of(obj);
+    chart_ent *ent = chart_slot(id, false);
+    if (!ent || ent->node_id != id || !ent->gesture_on) return;
+    lv_indev_t *indev = lv_indev_active();
+    if (!indev) return;
+    lv_dir_t dir = lv_indev_get_gesture_dir(indev);
+    if (dir == LV_DIR_NONE) return;
+    chart_emit(id, 0, (int32_t)dir, 0, LVJB_REC_GESTURE);
+}
+
+bool lvjb_display_chart_gesture(lv_obj_t *chart, uint32_t node_id, bool on)
+{
+    if (!lv_obj_has_class(chart, &lv_chart_class)) return false;
+    chart_ent *e = chart_slot(node_id, true);
+    if (!e) return false;
+    if (on && !e->gesture_on)
+        lv_obj_add_event_cb(chart, chart_gesture_cb, LV_EVENT_GESTURE, NULL);
+    e->gesture_on = on;
     return true;
 }
 

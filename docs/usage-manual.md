@@ -554,15 +554,30 @@ Rules:
 - Pan/zoom = change the window and re-query+re-decimate (LVGL 9.6.1 has no built-in
   chart zoom; zoom lives in the data domain). Cache the Result by window so a
   cursor-only change does not re-decimate.
-- `El.onChartPressed` wires CHART_PRESSED(151): x = point index (-1 on release),
-  y = first-series value. The feedback recomputes the nearest point from the live
-  indev pointer on PRESSED **and PRESSING**, so the cursor follows a DRAG (LVGL's
-  own pressed_point only updates on PRESSED). Ignore the -1 RELEASED emit to keep
-  the cursor sticky after a click.
+- `El.onChartPressed` wires CHART_PRESSED(151): the handler receives
+  `(index, x)` — `index` = nearest decimated point (-1 on release/press-lost),
+  `x` = the **plot-relative pixel x** of the pointer (not the series value; the
+  value is recoverable from the decimated array). The feedback recomputes both
+  from the live indev pointer on PRESSED **and PRESSING** and dedupes on
+  `(index, x)`, so a drag that pans the window still emits as x moves.
 - Visible cursor marker: `El.chartCursor(argb, dir)` (prop 156) lazily creates a
   crosshair (dir 12 = LV_DIR_VER vertical line); `El.chartCursorPoint(series, id)`
   (157) sticks it to a data point (line + dot), id -1 detaches; `El.chartCursorPos(x,y)`
   (158) free-positions it. Drive the point id from the onChartPressed index.
+- Cursor **style** is customizable: `El.chartCursorStyle(lineWidth, lineOpa,
+  dashWidth, dashGap, pointSize, pointRadius, pointOpa)` (prop 159) writes the
+  LVGL `LV_PART_CURSOR` part styles — the cursor line width/opacity/dash and the
+  point-marker size/radius/opacity. `dashWidth 0` = solid. The colour still comes
+  from `chartCursor` (LVGL overrides the part colour with the cursor colour).
+- **Swipe-to-pan / cursor drag (TrendApp model B)** — driven by the pixel x, not a
+  velocity-gated flick, so it is reliable with mouse and touch: on the first press
+  anchor `(startX, startWin, startIdx, startCursor)`; once travel exceeds ~8px,
+  decide — if the press landed on the cursor (|startIdx − cursorPoint| ≤ 3) drag
+  **moves the cursor**, otherwise drag **pans the window** by
+  `Δwin = −(x − startX)·winSpan/plotWidth` (data follows the finger); a press with
+  no travel is a **tap** that places the cursor on release. Panning pauses
+  live-follow and clears the cursor. `El.onChartGesture` (prop 160, TYPE_GESTURE)
+  is an *optional* LVGL velocity-gated flick alternative; pixel-drag is the default.
 - Historical live-follow: keep a growable sample buffer + a `histLive` flag. A live
   tick appends samples and, while following, slides the window to the tail; any
   pan/zoom/query/cursor interaction pauses following (freezes the view while data
@@ -572,8 +587,8 @@ Rules:
   The default Montserrat font lacks `· ◀ ▶ − °` glyphs; use ASCII in labels. Valid
   `StyleDescriptor.text` sizes are 12/14/16/18/20/24/28 (others throw).
 
-Source: `TrendApp` (realtime ring + 200000-sample historical, query/pan/zoom/cursor);
-`DecimatorTest`. See lessons 126–127.
+Source: `TrendApp` (realtime ring + 200000-sample historical, query/pan/zoom/cursor,
+cursor style + pixel-drag pan); `DecimatorTest`. See lessons 126–129.
 
 ## 7. Quick checklist
 

@@ -104,7 +104,8 @@ public final class EventDispatcher {
      *  filter on eventCode/payload as needed. */
     public void onChart(int nodeId, int recordType, Listener l) {
         if (recordType != EventRecord.TYPE_CHART_POINTS
-                && recordType != EventRecord.TYPE_CHART_PRESSED)
+                && recordType != EventRecord.TYPE_CHART_PRESSED
+                && recordType != EventRecord.TYPE_GESTURE)
             throw new IllegalArgumentException("not a chart record type: " + recordType);
         byNodeChart.computeIfAbsent(nodeId, k -> new java.util.HashMap<>())
                    .computeIfAbsent(recordType, k -> new ArrayList<>())
@@ -124,7 +125,8 @@ public final class EventDispatcher {
     public void dispatch(EventRecord[] records) {
         for (EventRecord r : records) {
             if (r.recordType == EventRecord.TYPE_CHART_POINTS
-                    || r.recordType == EventRecord.TYPE_CHART_PRESSED) {
+                    || r.recordType == EventRecord.TYPE_CHART_PRESSED
+                    || r.recordType == EventRecord.TYPE_GESTURE) {
                 Map<Integer, List<Listener>> cm = byNodeChart.get(r.nodeId);
                 if (cm != null) {
                     List<Listener> cls = cm.get(r.recordType);
