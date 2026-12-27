@@ -1506,7 +1506,10 @@ wire IDs; per-type C vtable; facades stay state-only).
     drag pans by Δwin = -(x-startX)*winSpan/plotWidth (data follows finger, stable
     because it uses the fixed start anchor, not the shifting decimated index — no
     oscillation); no travel = tap places cursor on release. Pan pauses live-follow
-    and clears the cursor. CHART_GESTURE(160)+El.onChartGesture remain as an optional
+    and clears the cursor. CRITICAL: winStart must clamp to [0, histSize-winSpan]
+    (NOT histSize-1) — otherwise panning to the right edge shrinks the visible
+    window (looks like zoom). Panning translates the window; the time width
+    (winSpan) is invariant, only +/- zoom changes it. CHART_GESTURE(160)+El.onChartGesture remain as an optional
     flick alternative. Gate: ctest 3/3, Java 337/337, base-only OK, examples ALL OK;
     SDL verified tap-places-cursor / drag-empty-pans / drag-cursor-moves-cursor.
 

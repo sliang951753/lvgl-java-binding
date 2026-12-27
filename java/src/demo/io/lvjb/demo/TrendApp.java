@@ -119,7 +119,8 @@ public final class TrendApp {
 
         void pan(int deltaSamples) {
             pauseFollow();
-            winStart.set(clamp(winStart.get() + deltaSamples, 0, histSize - 1));
+            // keep the FULL time width visible: winStart in [0, histSize-winSpan]
+            winStart.set(clamp(winStart.get() + deltaSamples, 0, Math.max(0, histSize - winSpan.get())));
         }
         void zoom(double factor) {
             pauseFollow();
@@ -170,9 +171,11 @@ public final class TrendApp {
             if (dragMode == 2) {
                 placeCursor(idx, buckets);                       // move the cursor
             } else if (dragMode == 3) {
-                // data follows the finger: drag right (dx>0) -> earlier samples
+                // data follows the finger: drag right (dx>0) -> earlier samples.
+                // Clamp to [0, histSize-winSpan] so the FULL time width stays visible
+                // (panning translates the window; it must never shrink/zoom it).
                 long shift = (long) dx * winSpan.get() / Math.max(plotW, 1);
-                winStart.set(clamp(dragStartWin - (int) shift, 0, histSize - 1));
+                winStart.set(clamp(dragStartWin - (int) shift, 0, Math.max(0, histSize - winSpan.get())));
             }
         }
 
@@ -330,9 +333,9 @@ public final class TrendApp {
         if (r.size() >= TrendState.HIST_N)
             throw new AssertionError("must not load all samples");
 
-        // pan + zoom + range query
+        // pan + zoom + range query (start at the live tail = right edge, so pan left)
         int s0 = st.winStart.get();
-        st.pan(5000); pump.tick();
+        st.pan(-5000); pump.tick();
         if (st.winStart.get() == s0) throw new AssertionError("pan must move window");
         int span0 = st.winSpan.get();
         st.zoom(0.5); pump.tick();
@@ -341,6 +344,15 @@ public final class TrendApp {
         if (st.winSpan.get() != 1000) throw new AssertionError("range query must set span");
         Decimator.Result r2 = st.query(buckets);
         if (r2.size() > 2 * buckets) throw new AssertionError("still bounded after query");
+
+        // panning to the right edge keeps the FULL time width (translate, never zoom)
+        st.setRange(1000);
+        int spanEdge = st.winSpan.get();
+        st.pan(st.histSize);                       // far past the right edge
+        if (st.winStart.get() != st.histSize - spanEdge)
+            throw new AssertionError("pan must clamp to histSize-winSpan (full width)");
+        if (st.winSpan.get() != spanEdge)
+            throw new AssertionError("pan must not change the time width");
 
         // cursor mapping (decimated index -> original sample) + chart cursor point
         st.onCursor(0, 0, buckets);
@@ -367,14 +379,15 @@ public final class TrendApp {
         if (st.winStart.get() != wsFrozen) throw new AssertionError("paused window must stay frozen");
         if (st.histSize <= sizeFrozen) throw new AssertionError("data must still accumulate while paused");
 
-        // drag-to-pan (pixel-based): dragging empty space pans + pauses following
+        // drag-to-pan (pixel-based): dragging empty space pans + pauses following.
+        // goLive sits at the right edge, so drag RIGHT (backward in time) to move.
         st.goLive();
         st.cursorPoint.set(-1);                  // no cursor -> a drag pans
         int wsBeforeDrag = st.winStart.get();
         int plotW = Math.max(vw - 52, 1);
         st.onChartPoint(10, 100, buckets, plotW);   // press anchor
-        st.onChartPoint(10, 20, buckets, plotW);    // drag left 80px -> later data
-        if (st.winStart.get() <= wsBeforeDrag) throw new AssertionError("drag-left must pan forward");
+        st.onChartPoint(10, 180, buckets, plotW);   // drag right 80px -> earlier data
+        if (st.winStart.get() >= wsBeforeDrag) throw new AssertionError("drag-right must pan backward");
         if (st.histLive.get()) throw new AssertionError("drag pan must pause following");
         st.onChartPoint(-1, 0, buckets, plotW);     // release
         // a tap (press + release, no travel) places the cursor
