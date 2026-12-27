@@ -513,6 +513,56 @@ memo effectiveness (scopeSkipCount grows on stable re-render), and scope
 isolation (a high-frequency State dirtying only its own scope, not the root).
 Source: `DumpTreeTest`; see lesson 115.
 
+## 6l. Trend charts: real-time + historical (Decimator)
+
+Industrial trends come in two flavors with different scaling needs:
+
+**Real-time** — a bounded ring buffer (e.g. last 120 samples), streamed into an
+`El.chart()` and refreshed periodically. No virtualization needed: the data is
+already small. This is the Compose/SwiftUI sliding-window approach.
+
+**Historical** — potentially millions of samples. You cannot load or draw them
+all (LVGL's SERIES blob also caps at 512 points). Instead virtualize in the DATA
+domain: query the visible time window and *decimate* it to ~chart-width points.
+Render cost becomes O(visible pixels), not O(total samples) — the Vico / SwiftUI
+Charts / TradingView pattern.
+
+```java
+// Decimator (io.lvjb.ui): pure Java, reusable.
+int[] raw = ...;                                  // e.g. 200000 samples
+Decimator.Result r = Decimator.minMax(raw, from, to, 256);  // <=512 pts, keeps spikes
+// r.values / r.sourceIndex / r.yMin / r.yMax
+El.chart().width(w).height(h).bgColor(0xFF141922)
+    .prop(PropId.CHART_TYPE, LvChartType.TYPE_LINE)
+    .prop(PropId.POINT_COUNT, r.size())
+    .prop(PropId.CHART_AXIS, Display.chartAxis(LvChartAxis.AXIS_PRIMARY_Y, r.yMin, r.yMax))
+    .prop(PropId.SERIES, Display.seriesMulti(axes, colors, new int[][]{r.values}))
+    .prop(PropId.CHART_AREA_FILL, 1)
+    .onChartPressed((idx, value) -> {             // cursor value reading
+        if (idx < 0) return;                      // ignore release; keep sticky cursor
+        int sample = r.sourceIndex[idx];          // decimated index -> original sample
+        readout.set(timeOf(sample) + "  " + raw[sample]);
+    });
+```
+
+Rules:
+- `Decimator.minMax` (min/max per bucket) preserves transients — the industrial
+  default; `Decimator.lttb` preserves smooth shape at exactly `buckets` points.
+  Keep `buckets <= 256` so minMax output stays within the 512-point SERIES cap.
+- `sourceIndex[k]` maps each output point back to its original sample, so a cursor
+  reading recovers the true timestamp/value (not the decimated approximation).
+- Pan/zoom = change the window and re-query+re-decimate (LVGL 9.6.1 has no built-in
+  chart zoom; zoom lives in the data domain). Cache the Result by window so a
+  cursor-only change does not re-decimate.
+- `El.onChartPressed` wires CHART_PRESSED(151): x = point index (-1 on release),
+  y = first-series value. LVGL emits the index on PRESSED and -1 on RELEASED, so
+  ignore the -1 to keep the cursor sticky after a click.
+- Style: LVGL chart defaults to a white plot — set `bgColor` dark for a dark theme.
+  The default Montserrat font lacks `· ◀ ▶ − °` glyphs; use ASCII in labels.
+
+Source: `TrendApp` (realtime ring + 200000-sample historical, query/pan/zoom/cursor);
+`DecimatorTest`. See lessons 126–127.
+
 ## 7. Quick checklist
 
 | Situation | Rule |

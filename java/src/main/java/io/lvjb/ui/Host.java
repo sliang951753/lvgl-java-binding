@@ -654,7 +654,8 @@ public final class Host {
         int newMask = 0;
         for (Map.Entry<Integer, Object> h : el.handlers.entrySet()) {
             int bit = h.getKey();
-            newMask |= bit;
+            boolean chart = (bit == El.CHART_PRESSED_BIT);
+            if (!chart) newMask |= bit;                 // chart bit is not an LVGL event
             e.handlers.put(bit, h.getValue());          // in-place swap
             if (!e.proxies.containsKey(bit)) {
                 final int fbit = bit;
@@ -665,7 +666,8 @@ public final class Host {
                     else if (cur instanceof El.Handler) ((El.Handler) cur).onEvent();
                 };
                 e.proxies.put(bit, proxy);
-                dispatcher.on(e.node.id(), bit, proxy);
+                if (chart) dispatcher.onChart(e.node.id(), io.lvjb.runtime.EventRecord.TYPE_CHART_PRESSED, proxy);
+                else dispatcher.on(e.node.id(), bit, proxy);
             }
         }
         // bits that disappeared: drop handler + proxy
@@ -673,7 +675,11 @@ public final class Host {
             if (!el.handlers.containsKey(bit)) {
                 e.handlers.remove(bit);
                 EventDispatcher.Listener p = e.proxies.remove(bit);
-                if (p != null) dispatcher.off(e.node.id(), bit, p);
+                if (p != null) {
+                    if (bit == El.CHART_PRESSED_BIT)
+                        dispatcher.offChart(e.node.id(), io.lvjb.runtime.EventRecord.TYPE_CHART_PRESSED, p);
+                    else dispatcher.off(e.node.id(), bit, p);
+                }
             }
         }
         // internal bits (canvas SIZE_CHANGED, exit lifecycle) survive

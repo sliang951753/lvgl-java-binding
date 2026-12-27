@@ -1448,6 +1448,31 @@ wire IDs; per-type C vtable; facades stay state-only).
     estimate-and-converge route (unknown heights, measured on layout) is Batch 4.2.
     Gate: HeightIndexTest 5/5 + LazyVariableHeightTest 4/4 + LazyVariableHeightExample
     (5000 rows 30/50/70px, mounted 11/13). Java 330/330.
+126. **Charts virtualize in the DATA domain, not the view domain (Batch 4.4)**: a
+    list virtualizes by mounting only visible item VIEWS; a chart virtualizes by
+    loading/decimating only the visible DATA WINDOW into a fixed-resolution plot.
+    Decimator (pure Java, io.lvjb.ui) renders ~O(pixel width) points regardless of
+    whether the window spans 100 or 100M samples — the Vico / SwiftUI Charts /
+    TradingView pattern. minMax (min/max per bucket, ≤2*buckets pts) preserves
+    spikes/transients (industrial default); lttb (exactly buckets pts) preserves
+    smooth shape. Each Result keeps sourceIndex per output point so a cursor
+    reading maps back to the original sample/timestamp. LVGL SERIES blob caps at
+    512 points, so buckets ≤ 256. Real-time trends need NO virtualization (bounded
+    ring buffer, periodic refresh). Gate: DecimatorTest 7/7.
+127. **TrendApp + chart-pressed cursor bridge (Batch 4.5)**: El.onChartPressed
+    sets CHART_PRESSED(151) and routes a sentinel handler bit (1<<20) through
+    Host.installHandlers to EventDispatcher.onChart(TYPE_CHART_PRESSED) — kept OUT
+    of the LVGL event mask (it is a synthetic chart record, not an LvEventCode).
+    payload0 = data-domain point index, payload1 = first-series value. CURSOR
+    STICKINESS: LVGL emits the index on PRESSED then -1 on RELEASED; a quick click
+    would set-then-clear the readout, so the demo ignores the -1 (release) and keeps
+    the last cursor (pan/zoom reset it). Layout lesson: a flex ROW header with a
+    flexGrow label ballooned vertically and pushed the chart off-screen; a plain
+    label header + explicit control-row height fixed it (mirror the working pane).
+    LVGL chart default bg is white — set bgColor dark for a dark theme. Default
+    Montserrat lacks ·/◀▶/−/° glyphs (tofu) — use ASCII in demo labels. Gate:
+    TrendApp selftest 480x320/640x480/1024x768/1920x1080; Java 337/337; SDL visual
+    (realtime stream, historical decimation+spikes, green cursor readout, range query).
 
 
 

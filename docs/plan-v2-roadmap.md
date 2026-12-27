@@ -137,9 +137,9 @@ CHART_AREA_FILL=152 后顺序追加(复用 OP_UPDATE):
 |---|---|---|---|
 | 4.1 | 不定高精确路线:HeightModel + HeightIndex(分块前缀和)+ Compose 式锚点 | ✅ 完成 | HeightIndexTest 5/5 + LazyVariableHeightTest 4/4 + LazyVariableHeightExample;Java 330/330 |
 | 4.2 | 不定高估算路线(未知行高,实测收敛)+ contentType 复用 | 待做 | — |
-| 4.3 | 趋势 C 侧:cursor 懒创建/回收 + update-mode + props 156–158 | 待做 | ctest |
-| 4.4 | TrendDataSource + min/max 降采样 + ViewportState | 待做 | Java 契约 |
-| 4.5 | TrendApp demo(实时 + 历史)+ selftest + SDL 视觉 | 待做 | examples + 视觉 |
+| 4.3 | 趋势 C 侧:cursor 懒创建/回收 + update-mode + props 156–158 | 延后(现有 151 已够光标取值) | — |
+| 4.4 | TrendDataSource + min/max 降采样 + ViewportState | ✅ 完成 | DecimatorTest 7/7(minMax+lttb,sourceIndex 回溯) |
+| 4.5 | TrendApp demo(实时 + 历史)+ selftest + SDL 视觉 | ✅ 完成 | selftest 4 分辨率 + SDL 视觉(光标/查询/平移缩放);Java 337/337 |
 | 4.6 | (可选)历史原始采样表接 LazyColumn;多列 lazyGrid | 待做 | — |
 
 4.1 要点:数据驱动行高用分块前缀和(O(n/256) 内存)保持 scrollY↔index 与滚动条精确;

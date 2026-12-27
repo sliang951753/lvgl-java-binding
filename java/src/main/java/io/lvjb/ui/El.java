@@ -637,6 +637,19 @@ public final class El {
         return withHandler(singleBitMask, h);
     }
 
+    /** Chart pressed-point feedback (cursor value reading). Sets CHART_PRESSED
+     *  (151) so C emits TYPE_CHART_PRESSED, and routes it to {@code h}:
+     *  x = data-domain point index (-1 = released/none), y = first-series value
+     *  at that index. Synthetic chart record space — not an LVGL event bit. */
+    public El onChartPressed(PointHandler h) {
+        prop(PropId.CHART_PRESSED, 1);
+        return withHandler(CHART_PRESSED_BIT, h);
+    }
+
+    /** Sentinel handler bit routing to EventDispatcher.onChart (TYPE_CHART_PRESSED),
+     *  kept out of the LVGL event mask. */
+    public static final int CHART_PRESSED_BIT = 1 << 20;
+
     @Override public String toString() {
         return "El(type=" + type + (key != null ? ", key=" + key : "")
                 + ", props=" + props.size() + ", children=" + children.size() + ")";
