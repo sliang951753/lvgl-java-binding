@@ -91,4 +91,27 @@ class FrameworkReviewP2Test {
         assertNull(host.frame(new EventRecord[]{ chk }));
         assertTrue(mute.get());
     }
+
+    @Test
+    void viewportResizeUpdatesHostStateAndRecomposes() {
+        StateStore store = new StateStore();
+        EventDispatcher disp = new EventDispatcher();
+        final Host[] ref = new Host[1];
+        Host host = new Host(store, disp, () -> {
+            int w = ref[0] != null ? ref[0].viewportWidth().get() : 0;
+            int h = ref[0] != null ? ref[0].viewportHeight().get() : 0;
+            return El.label().key("sz").text(w + "x" + h);
+        });
+        ref[0] = host;
+        host.frame();
+        assertEquals("0x0", host.node("sz").get(PropId.TEXT));
+
+        // Simulate display LV_EVENT_RESOLUTION_CHANGED (TYPE_SIZE on nodeId=0)
+        EventRecord resize = new EventRecord(EventRecord.TYPE_SIZE, LvEventCode.SIZE_CHANGED,
+                io.lvjb.runtime.Node.SCREEN, 1280, 720, 0);
+        assertNotNull(host.frame(new EventRecord[]{ resize }));
+        assertEquals(1280, host.viewportWidth().get());
+        assertEquals(720, host.viewportHeight().get());
+        assertEquals("1280x720", host.node("sz").get(PropId.TEXT));
+    }
 }

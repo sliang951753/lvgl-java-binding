@@ -1,5 +1,7 @@
 package io.lvjb.demo.win11settings;
 
+import io.lvjb.demo.win11settings.SettingsState.Section;
+import io.lvjb.generated.LvAlign;
 import io.lvjb.generated.LvFlexAlign;
 import io.lvjb.runtime.Display;
 import io.lvjb.runtime.Forms;
@@ -11,14 +13,16 @@ import io.lvjb.ui.Remember;
 import io.lvjb.ui.State;
 import io.lvjb.ui.Theme;
 import io.lvjb.ui.ThemeScope;
+import io.lvjb.ui.draw.Brush;
+import io.lvjb.ui.draw.Stroke;
 
 import static io.lvjb.demo.win11settings.FluentTheme.*;
 
 /**
- * Windows 11 Settings — System page:
- * Expandable Display, Sound, and Storage cards (component-local {@link Remember}
- * state, two-way {@link State} bindings, animated {@link El#bar}, and LVGL
- * {@link El#table} storage breakdown).
+ * Windows 11 Settings — System page (modeled on the Windows 11 24H2 reference):
+ * Top device banner (monitor-framed Bloom wallpaper, PC name, Rename link, and
+ * Windows Update quick status) followed by tightly-spaced icon-prefixed setting
+ * cards (Display, Sound, Notifications, Power &amp; battery, Storage).
  */
 public final class SystemPage {
 
@@ -28,32 +32,87 @@ public final class SystemPage {
         return render(state, accent, 740);
     }
 
-    /** {@code contentW} is the content-pane width (vw - nav rail); the storage
-     *  table's Category column absorbs the remaining width so the columns fill
-     *  the card (LVGL 9.6 tables have fixed column widths with no auto-fill,
-     *  so a pct(100) table with short columns left an empty right strip). */
     public static El render(SettingsState state, int accent, int contentW) {
-        return vstack(12).key("pg-system").width(Layout.pct(100)).children(
+        Theme t = ThemeScope.current();
+        return vstack(8).key("pg-system").width(Layout.pct(100)).children(
+                deviceBanner(state, accent, t),
                 displayCard(state),
                 soundCard(state),
+                notificationsCard(state),
+                powerCard(state),
                 storageCard(accent, contentW));
+    }
+
+    /** Authentic Windows 11 System top banner: monitor wallpaper + PC name/Rename + Windows Update badge. */
+    private static El deviceBanner(SettingsState state, int accent, Theme t) {
+        boolean dark = isDark(t);
+        return hstack(16).key("sys-banner").width(Layout.pct(100))
+                .crossAlign(LvFlexAlign.ALIGN_CENTER)
+                .children(
+                        // Monitor-framed Windows 11 Bloom wallpaper thumbnail
+                        El.canvas().key("sys-wall").width(116).height(72).draw((g, sz) -> {
+                            // Monitor bezel
+                            g.fillRoundRect(0, 0, sz.w, sz.h, 6, Brush.solid(0xFF0B0E14));
+                            // Screen wallpaper
+                            int top = dark ? 0xFF60B5FF : 0xFF8EC5FC;
+                            int bot = dark ? 0xFF1A4B9C : 0xFF3B82F6;
+                            g.fillRoundRect(3, 3, sz.w - 6, sz.h - 6, 4,
+                                    Brush.linear(3, 3, sz.w - 3, sz.h - 3, Brush.stop(top, 0), Brush.stop(bot, 255)));
+                            // Win11 Bloom petals
+                            g.fillCircle(sz.w * 0.56f, sz.h * 0.54f, 22, Brush.solid(0xCC0A4FD6));
+                            g.fillCircle(sz.w * 0.48f, sz.h * 0.48f, 16, Brush.solid(0xBB38BDF8));
+                            g.fillCircle(sz.w * 0.52f, sz.h * 0.58f, 11, Brush.solid(0xDD1D4ED8));
+                            g.drawRoundRect(0, 0, sz.w, sz.h, 6, new Stroke(1.5f, 0xFF334155));
+                        }),
+                        vstack(3).key("sys-pc-info").flexGrow(1).children(
+                                El.label().text(state.pcName.get()).textColor(t.text)
+                                        .prop(PropId.TEXT_STYLE, StyleDescriptor.text(20, 0, 0, 0)),
+                                El.label().text("Windows 11 Pro • 24H2").textColor(secondaryText(t)),
+                                El.row(0).style(PLAIN_SLOT).width(Layout.contentSize()).height(Layout.contentSize())
+                                        .prop(PropId.CLICKABLE, 1)
+                                        .scrollable(false).scrollbarMode(0)
+                                        .onClicked(state::openRenameDialog)
+                                        .children(El.label().text("Rename").textColor(accent)
+                                                .prop(PropId.TEXT_STYLE, StyleDescriptor.text(14, 0, 0, 0)))),
+                        // Right-side Windows Update quick status (matches Win11 System header)
+                        El.row(12).key("sys-upd-badge").style(PLAIN_SLOT)
+                                .width(230).height(Layout.contentSize()).padAll(8).radius(6)
+                                .prop(PropId.CLICKABLE, 1)
+                                .crossAlign(LvFlexAlign.ALIGN_CENTER)
+                                .scrollable(false).scrollbarMode(0)
+                                .onClicked(() -> state.selectSection(Section.UPDATE))
+                                .children(
+                                        El.box().width(28).height(28).radius(14).padAll(0).borderWidth(0)
+                                                .bgColor(0xFF0EA5E9).prop(PropId.CLICKABLE, 0)
+                                                .scrollable(false).scrollbarMode(0)
+                                                .children(El.label().text(SYM_UPDATE).textColor(0xFFFFFFFF)
+                                                        .align(LvAlign.CENTER)),
+                                        vstack(2).flexGrow(1).children(
+                                                El.label().text("Windows Update").textColor(t.text),
+                                                El.label().text(state.lastChecked.get()).textColor(secondaryText(t))
+                                                        .prop(PropId.TEXT_STYLE, StyleDescriptor.text(12, 0, 0, 0)))));
     }
 
     private static El displayCard(SettingsState state) {
         return El.scope("sys-display", () -> {
             Theme t = ThemeScope.current();
-            State<Boolean> open = Remember.remember(() -> State.of(true));
+            State<Boolean> open = Remember.remember(() -> State.of(false));
             return card(12).children(
-                    hstack(10).width(Layout.pct(100)).crossAlign(LvFlexAlign.ALIGN_CENTER).children(
-                            vstack(2).flexGrow(1).children(
-                                    groupHeader("Display", t),
-                                    El.label().text("Brightness " + state.brightness.get() + "% • Night light "
-                                                    + (state.nightLight.get() ? "On" : "Off"))
-                                            .textColor(secondaryText(t))
-                                            .prop(PropId.TEXT_STYLE, StyleDescriptor.text(12, 0, 0, 0))),
-                            El.button().height(28).padAll(6)
-                                    .onClicked(() -> open.set(!open.get()))
-                                    .children(El.label().text(open.get() ? "v" : ">"))),
+                    El.row(14).width(Layout.pct(100)).height(Layout.contentSize()).padAll(0)
+                            .style(PLAIN_SLOT).prop(PropId.CLICKABLE, 1)
+                            .crossAlign(LvFlexAlign.ALIGN_CENTER)
+                            .scrollable(false).scrollbarMode(0)
+                            .onClicked(() -> open.set(!open.get()))
+                            .children(
+                                    El.label().text(SYM_IMAGE).textColor(secondaryText(t)).width(22),
+                                    vstack(2).flexGrow(1).children(
+                                            groupHeader("Display", t),
+                                            El.label().text("Monitors, brightness (" + state.brightness.get()
+                                                            + "%), night light " + (state.nightLight.get() ? "On" : "Off"))
+                                                    .textColor(secondaryText(t))
+                                                    .prop(PropId.TEXT_STYLE, StyleDescriptor.text(12, 0, 0, 0))),
+                                    El.label().text(open.get() ? "v" : ">").textColor(secondaryText(t))),
+                    El.when(open.get(), () -> divider(t)),
                     El.when(open.get(), () -> vstack(10).width(Layout.pct(100)).children(
                             hstack(12).width(Layout.pct(100)).crossAlign(LvFlexAlign.ALIGN_CENTER).children(
                                     El.label().text("Brightness").textColor(t.text).width(140),
@@ -77,21 +136,34 @@ public final class SystemPage {
         return El.scope("sys-sound", () -> {
             Theme t = ThemeScope.current();
             State<Boolean> open = Remember.remember(() -> State.of(false));
+            boolean effectivelyMuted = state.muted.get() || state.volume.get() == 0;
             return card(12).children(
-                    hstack(10).width(Layout.pct(100)).crossAlign(LvFlexAlign.ALIGN_CENTER).children(
-                            vstack(2).flexGrow(1).children(
-                                    groupHeader("Sound", t),
-                                    El.label().text("Volume " + (state.muted.get() ? "Muted" : state.volume.get() + "%"))
-                                            .textColor(secondaryText(t))
-                                            .prop(PropId.TEXT_STYLE, StyleDescriptor.text(12, 0, 0, 0))),
-                            El.button().height(28).padAll(6)
-                                    .onClicked(() -> open.set(!open.get()))
-                                    .children(El.label().text(open.get() ? "v" : ">"))),
+                    El.row(14).width(Layout.pct(100)).height(Layout.contentSize()).padAll(0)
+                            .style(PLAIN_SLOT).prop(PropId.CLICKABLE, 1)
+                            .crossAlign(LvFlexAlign.ALIGN_CENTER)
+                            .scrollable(false).scrollbarMode(0)
+                            .onClicked(() -> open.set(!open.get()))
+                            .children(
+                                    El.label().text(SYM_AUDIO).textColor(secondaryText(t)).width(22),
+                                    vstack(2).flexGrow(1).children(
+                                            groupHeader("Sound", t),
+                                            El.label().text("Volume levels (" + (effectivelyMuted ? "Muted" : state.volume.get() + "%")
+                                                            + "), output, input, sound devices")
+                                                    .textColor(secondaryText(t))
+                                                    .prop(PropId.TEXT_STYLE, StyleDescriptor.text(12, 0, 0, 0))),
+                                    El.label().text(open.get() ? "v" : ">").textColor(secondaryText(t))),
+                    El.when(open.get(), () -> divider(t)),
                     El.when(open.get(), () -> vstack(10).width(Layout.pct(100)).children(
                             hstack(12).width(Layout.pct(100)).crossAlign(LvFlexAlign.ALIGN_CENTER).children(
                                     El.label().text("Volume").textColor(t.text).width(140),
-                                    El.slider(state.volume).flexGrow(1).minValue(0).maxValue(100),
-                                    El.label().text(state.volume.get() + "%").textColor(secondaryText(t)).width(44)),
+                                    El.slider().flexGrow(1).minValue(0).maxValue(100)
+                                            .value(state.muted.get() ? 0 : state.volume.get())
+                                            .onValueChanged(v -> {
+                                                state.volume.set(v);
+                                                if (v > 0 && state.muted.peek()) state.muted.set(false);
+                                            }),
+                                    El.label().text(effectivelyMuted ? "Muted" : state.volume.get() + "%")
+                                            .textColor(secondaryText(t)).width(48)),
                             hstack(12).width(Layout.pct(100)).crossAlign(LvFlexAlign.ALIGN_CENTER).children(
                                     El.label().text("Mute audio").textColor(t.text).flexGrow(1),
                                     El.switchBox(state.muted)),
@@ -102,11 +174,41 @@ public final class SystemPage {
         });
     }
 
+    private static El notificationsCard(SettingsState state) {
+        Theme t = ThemeScope.current();
+        return El.row(14).key("sys-notif").style(CARD_SLOT)
+                .width(Layout.pct(100)).height(Layout.contentSize())
+                .crossAlign(LvFlexAlign.ALIGN_CENTER)
+                .scrollable(false).scrollbarMode(0)
+                .children(
+                        El.label().text(SYM_BELL).textColor(secondaryText(t)).width(22),
+                        vstack(2).flexGrow(1).children(
+                                groupHeader("Notifications", t),
+                                El.label().text("Alerts from apps and system, do not disturb")
+                                        .textColor(secondaryText(t))
+                                        .prop(PropId.TEXT_STYLE, StyleDescriptor.text(12, 0, 0, 0))),
+                        El.switchBox(state.notificationsOn));
+    }
+
+    private static El powerCard(SettingsState state) {
+        Theme t = ThemeScope.current();
+        return El.row(14).key("sys-power").style(CARD_SLOT)
+                .width(Layout.pct(100)).height(Layout.contentSize())
+                .crossAlign(LvFlexAlign.ALIGN_CENTER)
+                .scrollable(false).scrollbarMode(0)
+                .children(
+                        El.label().text(SYM_POWER).textColor(secondaryText(t)).width(22),
+                        vstack(2).flexGrow(1).children(
+                                groupHeader("Power & battery", t),
+                                El.label().text("Screen and sleep, battery usage, power mode, energy saver")
+                                        .textColor(secondaryText(t))
+                                        .prop(PropId.TEXT_STYLE, StyleDescriptor.text(12, 0, 0, 0))),
+                        El.dropdown(state.powerModeIdx).width(170)
+                                .prop(PropId.OPTIONS, Forms.options("Best power efficiency", "Balanced", "Best performance")));
+    }
+
     private static El storageCard(int accent, int contentW) {
         Theme t = ThemeScope.current();
-        // Card content width = contentW - body pad(56) - card pad(32). Size the
-        // Category column to absorb what the fixed Size(140)/Share(160) columns
-        // leave, so the table fills the card edge-to-edge at any viewport.
         int catW = Math.max(180, contentW - 88 - 140 - 160);
         El table = El.table().key("sys-storage-tbl")
                 .width(Layout.pct(100)).height(Layout.contentSize())
@@ -131,10 +233,15 @@ public final class SystemPage {
                 .command(PropId.CELL, Display.cell(4, 2, 0, "2%"));
 
         return card(10).key("sys-storage").children(
-                hstack(10).key("st-hdr").width(Layout.pct(100)).crossAlign(LvFlexAlign.ALIGN_CENTER).children(
-                        groupHeader("Storage (Local Disk C:)", t).flexGrow(1),
-                        El.label().text("350 GB used of 512 GB").textColor(accent)),
-                El.bar().key("st-bar").width(Layout.pct(100)).height(10)
+                hstack(14).key("st-hdr").width(Layout.pct(100)).crossAlign(LvFlexAlign.ALIGN_CENTER).children(
+                        El.label().text(SYM_DRIVE).textColor(secondaryText(t)).width(22),
+                        vstack(2).flexGrow(1).children(
+                                groupHeader("Storage", t),
+                                El.label().text("Storage space, drives, configuration rules • 350 GB of 512 GB")
+                                        .textColor(secondaryText(t))
+                                        .prop(PropId.TEXT_STYLE, StyleDescriptor.text(12, 0, 0, 0))),
+                        El.label().text("68%").textColor(accent)),
+                El.bar().key("st-bar").width(Layout.pct(100)).height(8)
                         .minValue(0).maxValue(100).transition(ANIM_VALUE).value(68),
                 table);
     }

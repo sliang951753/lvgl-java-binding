@@ -28,6 +28,7 @@
  * takes the same lock internally.
  */
 #include "lvjb/lvjb_bridge.h"
+#include "lvjb/lvjb_batch.h"
 #include "lvjb/lvjb_focus.h"
 #include "lvjb/lvjb_core.h"
 #include "lvjb/lvjb_os.h"
@@ -159,6 +160,26 @@ static lvjb_atomic_u32 g_init_result;   /* int stored as u32 */
  * Without this the headless render loop never advances LVGL time:
  * timers/anims freeze. (lvjb_os_tick_ms matches lv_tick_get_cb_t.) */
 
+/* --- display resize notification (platform-independent) -------------------- */
+
+static void on_disp_resized(lv_event_t *e)
+{
+    lv_display_t *disp = (lv_display_t *)lv_event_get_target(e);
+    if (!disp) return;
+    int32_t w = lv_display_get_horizontal_resolution(disp);
+    int32_t h = lv_display_get_vertical_resolution(disp);
+    if (w <= 0 || h <= 0) return;
+    lvjb_event_rec rec;
+    memset(&rec, 0, sizeof rec);
+    rec.record_type = LVJB_REC_SIZE;
+    rec.event_code = (uint16_t)LV_EVENT_SIZE_CHANGED;
+    rec.node_id = LVJB_PARENT_SCREEN;   /* 0 = screen/viewport resize */
+    rec.payload0 = w;
+    rec.payload1 = h;
+    rec.timestamp_ms = lv_tick_get();
+    lvjb_bridge_emit_event(&rec, true); /* coalescible while dragging edge */
+}
+
 /* --- render loop ------------------------------------------------------------ */
 
 static void render_main(void *arg)
@@ -168,6 +189,12 @@ static void render_main(void *arg)
     int rc = lvjb_core_init();
     lvjb_port_cfg cfg = { g_width, g_height, g_title };
     if (rc == 0) rc = port->init(&cfg);
+    if (rc == 0) {
+        lv_lock();
+        lv_display_t *disp = lv_display_get_default();
+        if (disp) lv_display_add_event_cb(disp, on_disp_resized, LV_EVENT_RESOLUTION_CHANGED, NULL);
+        lv_unlock();
+    }
     lvjb_atomic_store(&g_init_result, (uint32_t)rc);
     lvjb_sem_post(g_init_sem);
     if (rc != 0) { lvjb_atomic_store(&g_running, 0); return; }

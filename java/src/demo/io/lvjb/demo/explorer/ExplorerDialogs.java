@@ -157,19 +157,17 @@ public final class ExplorerDialogs {
             boolean sel = p.equals(draft);
             chips[i] = chipBtn("nf-" + i, p, sel, accent, () -> state.dialogDraftName.set(p), t);
         }
+        boolean kbOpen = state.keyboardOpen.get();
         El body = vstack(10).width(Layout.pct(100)).children(
                 styledText("Create in: " + state.activeTab().currentDir, 12, false, secondaryText(t)),
-                El.box().width(Layout.pct(100)).height(38).padAll(8).radius(6)
-                        .bgColor(surfaceBg(t)).borderWidth(1).prop(PropId.BORDER_COLOR, Color.of(accent))
-                        .prop(PropId.CLICKABLE, 0)
-                        .scrollable(false).scrollbarMode(0)
-                        .children(styledText(draft, 14, true, t.text).align(LvAlign.LEFT_MID)),
+                textInputField(draft, kbOpen, accent, () -> state.keyboardOpen.set(true), t),
                 styledText("Quick touch presets:", 12, false, secondaryText(t)),
                 hstack(8).width(Layout.pct(100)).children(chips[0], chips[1]),
                 hstack(8).width(Layout.pct(100)).children(chips[2], chips[3]));
 
         return modalShell("exp-modal", "Create new folder", 440, body,
-                "Create", accent, state::confirmNewFolder, "Cancel", state::dismissDialog, vw, vh, t);
+                "Create", accent, state::confirmNewFolder, "Cancel", state::dismissDialog,
+                vw, vh, kbOpen, t);
     }
 
     private static El renameDialog(ExplorerState state, FileEntry target, int accent, int vw, int vh, Theme t) {
@@ -191,19 +189,17 @@ public final class ExplorerDialogs {
             chips[i] = chipBtn("rn-" + i, cand, cand.equals(draft), accent,
                     () -> state.dialogDraftName.set(cand), t);
         }
+        boolean kbOpen = state.keyboardOpen.get();
         El body = vstack(10).width(Layout.pct(100)).children(
                 styledText("Original: " + target.name, 12, false, secondaryText(t)),
-                El.box().width(Layout.pct(100)).height(38).padAll(8).radius(6)
-                        .bgColor(surfaceBg(t)).borderWidth(1).prop(PropId.BORDER_COLOR, Color.of(accent))
-                        .prop(PropId.CLICKABLE, 0)
-                        .scrollable(false).scrollbarMode(0)
-                        .children(styledText(draft, 14, true, t.text).align(LvAlign.LEFT_MID)),
+                textInputField(draft, kbOpen, accent, () -> state.keyboardOpen.set(true), t),
                 styledText("Tap a new name:", 12, false, secondaryText(t)),
                 hstack(8).width(Layout.pct(100)).children(chips[0], chips[1]),
                 hstack(8).width(Layout.pct(100)).children(chips[2], chips[3]));
 
         return modalShell("exp-modal", "Rename item", 440, body,
-                "Rename", accent, state::confirmRename, "Cancel", state::dismissDialog, vw, vh, t);
+                "Rename", accent, state::confirmRename, "Cancel", state::dismissDialog,
+                vw, vh, kbOpen, t);
     }
 
     /** Touch-friendly Move-to destination picker (replaces drag-and-drop / right-click Send To). */
@@ -272,12 +268,41 @@ public final class ExplorerDialogs {
                 "Delete", 0xFFC42B1C, state::confirmDelete, "Cancel", state::dismissDialog, vw, vh, t);
     }
 
+    private static El textInputField(String draft, boolean focused, int accent,
+                                     El.Handler onFocus, Theme t) {
+        String display = (draft == null || draft.isEmpty())
+                ? (focused ? "|" : "Tap to type...")
+                : (focused ? draft + "|" : draft);
+        int textColor = (draft == null || draft.isEmpty()) && !focused ? secondaryText(t) : t.text;
+        return El.row(8)
+                .width(Layout.pct(100)).height(40)
+                .padAll(8).radius(6)
+                .bgColor(surfaceBg(t))
+                .borderWidth(focused ? 2 : 1)
+                .prop(PropId.BORDER_COLOR, Color.of(accent))
+                .prop(PropId.CLICKABLE, 1)
+                .crossAlign(LvFlexAlign.ALIGN_CENTER)
+                .scrollable(false).scrollbarMode(0)
+                .onClicked(onFocus)
+                .children(
+                        styledText(display, 14, true, textColor).flexGrow(1),
+                        El.label().text("\uF11C").textColor(focused ? accent : secondaryText(t)));
+    }
+
     // --- Reusable Fluent ContentDialog shell ---
 
     private static El modalShell(String key, String title, int width, El body,
                                  String primaryLabel, int primaryColor, El.Handler onPrimary,
                                  String secondaryLabel, El.Handler onDismiss,
                                  int vw, int vh, Theme t) {
+        return modalShell(key, title, width, body, primaryLabel, primaryColor, onPrimary,
+                secondaryLabel, onDismiss, vw, vh, false, t);
+    }
+
+    private static El modalShell(String key, String title, int width, El body,
+                                 String primaryLabel, int primaryColor, El.Handler onPrimary,
+                                 String secondaryLabel, El.Handler onDismiss,
+                                 int vw, int vh, boolean shiftUpForKeyboard, Theme t) {
         // Small-screen (480x272) adaptation: cap the card to the viewport with
         // a margin, give it a bounded height and a SCROLLABLE content area so
         // tall dialogs (Action Sheet / Move-to / Properties) never overflow the
@@ -294,7 +319,7 @@ public final class ExplorerDialogs {
         int footerBg = isDark(t) ? 0xFF202020 : 0xFFF3F3F3;
 
         El scrim = El.box().key(key + "-scrim")
-                .width(vw).height(vh).padAll(0).radius(0).borderWidth(0)
+                .width(Layout.pct(100)).height(Layout.pct(100)).padAll(0).radius(0).borderWidth(0)
                 .bgColor(0x88000000)
                 .prop(PropId.CLICKABLE, 1)
                 .scrollable(false).scrollbarMode(0)
@@ -355,7 +380,8 @@ public final class ExplorerDialogs {
 
         El surface = El.column(0).key(key + "-surface")
                 .width(cardW).height(cardH).padAll(0)
-                .align(LvAlign.CENTER)
+                .align(shiftUpForKeyboard ? LvAlign.TOP_MID : LvAlign.CENTER)
+                .y(shiftUpForKeyboard ? 16 : 0)
                 .bgColor(cardBg).radius(8)
                 .borderWidth(1).prop(PropId.BORDER_COLOR, Color.of(dividerColor(t)))
                 .prop(PropId.SHADOW, StyleDescriptor.shadow(28, 0, 10, 0, Color.of(0xFF000000), 115))
@@ -366,7 +392,7 @@ public final class ExplorerDialogs {
                 .children(content, hDivider(dividerColor(t)).key(key + "-div"), footer);
 
         return El.stack().key(key)
-                .width(vw).height(vh).padAll(0)
+                .width(Layout.pct(100)).height(Layout.pct(100)).padAll(0)
                 .style(PLAIN_SLOT)
                 .scrollable(false).scrollbarMode(0)
                 .children(scrim, surface);

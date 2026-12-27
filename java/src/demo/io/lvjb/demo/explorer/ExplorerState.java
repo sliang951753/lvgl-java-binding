@@ -104,9 +104,12 @@ public final class ExplorerState {
     public final State<ClipboardMode> clipboardMode = State.of(ClipboardMode.NONE);
     public final State<Path> clipboardPath = State.of(null);
 
-    // Declarative modal dialog & form scratch state
+    // Declarative modal dialog & form scratch state + Fluent Touch Keyboard
     public final State<ModalDialog> activeDialog = State.of(null);
     public final State<String> dialogDraftName = State.of("New Folder");
+    public final State<Boolean> keyboardOpen = State.of(false);
+    public final State<Boolean> kbShift = State.of(false);
+    public final State<Boolean> kbNumbers = State.of(false);
     public final State<String> statusMessage = State.of("Ready • Tap item to select, tap again to open folder");
 
     public ExplorerState(Path initialDir) {
@@ -351,20 +354,38 @@ public final class ExplorerState {
         }
     }
 
+    public void appendDraftChar(String ch) {
+        String cur = dialogDraftName.peek();
+        if (cur.length() < 64) dialogDraftName.set(cur + ch);
+        if (kbShift.peek()) kbShift.set(false);
+    }
+
+    public void backspaceDraft() {
+        String cur = dialogDraftName.peek();
+        if (!cur.isEmpty()) dialogDraftName.set(cur.substring(0, cur.length() - 1));
+    }
+
+    public void clearDraft() {
+        dialogDraftName.set("");
+    }
+
     public void openNewFolderDialog() {
         dialogDraftName.set("New Folder");
+        keyboardOpen.set(true);
         activeDialog.set(ModalDialog.newFolder());
     }
 
     public void confirmNewFolder() {
         try {
             Path created = FileOps.createFolder(peekActiveTab().currentDir, dialogDraftName.peek());
+            keyboardOpen.set(false);
             activeDialog.set(null);
             refreshAllTabs();
             selectPathInActiveTab(created);
             statusMessage.set("Created folder '" + created.getFileName() + "'");
         } catch (IOException ex) {
             statusMessage.set("Create folder failed: " + ex.getMessage());
+            keyboardOpen.set(false);
             activeDialog.set(null);
         }
     }
@@ -373,6 +394,7 @@ public final class ExplorerState {
         FileEntry sel = peekActiveTab().selectedEntry();
         if (sel == null) return;
         dialogDraftName.set(sel.name);
+        keyboardOpen.set(true);
         activeDialog.set(ModalDialog.rename(sel));
     }
 
@@ -381,12 +403,14 @@ public final class ExplorerState {
         if (dlg == null || dlg.target == null) return;
         try {
             Path renamed = FileOps.rename(dlg.target.path, dialogDraftName.peek());
+            keyboardOpen.set(false);
             activeDialog.set(null);
             refreshAllTabs();
             selectPathInActiveTab(renamed);
             statusMessage.set("Renamed to '" + renamed.getFileName() + "'");
         } catch (IOException ex) {
             statusMessage.set("Rename failed: " + ex.getMessage());
+            keyboardOpen.set(false);
             activeDialog.set(null);
         }
     }
@@ -429,6 +453,7 @@ public final class ExplorerState {
     }
 
     public void dismissDialog() {
+        keyboardOpen.set(false);
         activeDialog.set(null);
     }
 

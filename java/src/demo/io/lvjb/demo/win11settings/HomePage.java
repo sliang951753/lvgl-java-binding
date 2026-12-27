@@ -50,9 +50,13 @@ public final class HomePage {
                                         El.label().text(state.connectedBtCount.get() + " Bluetooth connected")
                                                 .textColor(accent)
                                                 .prop(PropId.TEXT_STYLE, StyleDescriptor.text(12, 0, 0, 0)),
-                                        El.button().height(24).padAll(6).radius(4)
+                                        El.row(0).width(Layout.contentSize()).height(24).padAll(6).radius(4)
                                                 .bgColor(subtleFill(t)).borderWidth(1)
                                                 .prop(PropId.BORDER_COLOR, Color.of(dividerColor(t)))
+                                                .prop(PropId.CLICKABLE, 1)
+                                                .mainAlign(LvFlexAlign.ALIGN_CENTER)
+                                                .crossAlign(LvFlexAlign.ALIGN_CENTER)
+                                                .scrollable(false).scrollbarMode(0)
                                                 .onClicked(state::openRenameDialog)
                                                 .children(El.label().text("Rename").textColor(accent)
                                                         .prop(PropId.TEXT_STYLE, StyleDescriptor.text(12, 0, 0, 0))))),
@@ -60,10 +64,17 @@ public final class HomePage {
                         // Width matches the Cloud storage card column (260) so
                         // the right-column left edges align across rows.
                         vstack(6).key("home-badges").width(260).children(
-                                statusLink("Wi-Fi: " + (state.wifiOn.get() ? "Office-5G" : "Off"),
-                                        () -> state.section.set(Section.NETWORK), t),
-                                statusLink("Windows Update: Up to date",
-                                        () -> state.section.set(Section.UPDATE), t))),
+                                statusLink(state.airplaneMode.get()
+                                                ? "Airplane mode: On"
+                                                : ("Wi-Fi: " + (state.wifiOn.get() && !state.connectedSsid.get().isEmpty()
+                                                        ? state.connectedSsid.get() : "Off")),
+                                        () -> state.selectSection(Section.NETWORK), t),
+                                statusLink(state.checkingUpdates.get()
+                                                ? "Windows Update: Checking..."
+                                                : (state.lastChecked.get().contains("Restart")
+                                                        ? "Windows Update: Restart pending"
+                                                        : "Windows Update: Up to date"),
+                                        () -> state.selectSection(Section.UPDATE), t))),
 
                 // Row 1 Bento: Recommended settings + Cloud storage.
                 // The row needs a DEFINITE height for the cards' pct(100) to
@@ -92,9 +103,7 @@ public final class HomePage {
                                         .transition(ANIM_VALUE)
                                         .value(14),
                                 El.spacer().style(PLAIN_SLOT).width(1).flexGrow(1),
-                                El.button().height(32).bgColor(accent)
-                                        .onClicked(() -> state.section.set(Section.SYSTEM))
-                                        .children(El.label().text("Manage storage").textColor(0xFFFFFFFF)))),
+                                primaryBtn("Manage storage", accent, () -> state.section.set(Section.SYSTEM), t))),
 
                 // Row 2 Bento: Personalize your device (Theme quick presets)
                 card(10).key("home-themes").children(
@@ -107,11 +116,17 @@ public final class HomePage {
     }
 
     private static El statusLink(String text, El.Handler onClick, Theme t) {
-        return El.button().width(Layout.pct(100)).height(30).padAll(6)
+        return El.row(8).width(Layout.pct(100)).height(32).padAll(8)
                 .bgColor(subtleFill(t)).borderWidth(1).prop(PropId.BORDER_COLOR, Color.of(dividerColor(t)))
-                .radius(6).onClicked(onClick)
-                .children(El.label().text(text).textColor(t.text).align(LvAlign.LEFT_MID)
-                        .prop(PropId.TEXT_STYLE, StyleDescriptor.text(12, 0, 0, 0)));
+                .radius(6).prop(PropId.CLICKABLE, 1)
+                .crossAlign(LvFlexAlign.ALIGN_CENTER)
+                .scrollable(false).scrollbarMode(0)
+                .onClicked(onClick)
+                .children(
+                        El.label().text(text).textColor(t.text).flexGrow(1)
+                                .prop(PropId.TEXT_STYLE, StyleDescriptor.text(12, 0, 0, 0)),
+                        El.label().text(">").textColor(secondaryText(t))
+                                .prop(PropId.TEXT_STYLE, StyleDescriptor.text(12, 0, 0, 0)));
     }
 
     private static El quickNavRow(String label, El.Handler onClick, Theme t) {
@@ -131,7 +146,7 @@ public final class HomePage {
     private static El themePreset(String name, boolean dark, int accentIdx,
                                   int c1, int c2, SettingsState state, Theme t) {
         boolean active = state.darkMode.get() == dark && state.accentIdx.get() == accentIdx;
-        int ring = ACCENTS[accentIdx];
+        int ring = dark ? ACCENTS_DARK[accentIdx] : ACCENTS[accentIdx];
         // Constant 3px border on EVERY swatch (inactive blends into the bg) so
         // the inner content box is identical — the BOTTOM_LEFT label sits on a
         // common baseline whether or not the swatch is selected.

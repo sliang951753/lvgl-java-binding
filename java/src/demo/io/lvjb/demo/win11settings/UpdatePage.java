@@ -72,16 +72,9 @@ public final class UpdatePage {
                                             El.label().text(state.lastChecked.get())
                                                     .textColor(secondaryText(t))
                                                     .prop(PropId.TEXT_STYLE, StyleDescriptor.text(12, 0, 0, 0))),
-                                    El.button().height(36).padAll(10)
-                                            .bgColor(subtleFill(t)).borderWidth(1)
-                                            .prop(PropId.BORDER_COLOR, Color.of(dividerColor(t))).radius(6)
-                                            .onClicked(state::openRestartDialog)
-                                            .children(El.label().text("Restart now").textColor(t.text)),
-                                    El.button().height(36).padAll(10)
-                                            .bgColor(accent).radius(6)
-                                            .onClicked(state::triggerUpdateCheck)
-                                            .children(El.label().text(checking ? "Finish check" : "Check for updates")
-                                                    .textColor(0xFFFFFFFF))),
+                                    secondaryBtn("Restart now", t.text, state::openRestartDialog, t),
+                                    primaryBtn(checking ? "Finish check" : "Check for updates",
+                                            accent, state::triggerUpdateCheck, t)),
                             El.bar().width(Layout.pct(100)).height(6)
                                     .minValue(0).maxValue(100)
                                     .transition(ANIM_VALUE)

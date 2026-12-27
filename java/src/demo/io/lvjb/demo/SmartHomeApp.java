@@ -73,13 +73,13 @@ public final class SmartHomeApp {
                 return () -> state.lifecycleLog.add("app-exit");
             });
 
-            return El.row(0).width(vw).height(vh)
+            return El.row(0).width(Layout.pct(100)).height(Layout.pct(100))
                     .style(PLAIN_SLOT).scrollable(false).scrollbarMode(0)
                     .children(
                             ThemeScope.provide(Theme.DARK, () ->
-                                    sidebar(state, accent, vh)),
+                                    sidebar(state, accent)),
                             ThemeScope.provide(mainTheme, () ->
-                                    workspace(state, accent, vw - SIDEBAR_W, vh)));
+                                    workspace(state, accent)));
         }, HostPump.DEFAULT_EVENT_BUF_RECORDS)) {
             pump.tick(); // mount
 
@@ -107,11 +107,11 @@ public final class SmartHomeApp {
 
     // --- Sidebar (always dark via ThemeScope) --------------------------------
 
-    private static El sidebar(AppState state, int accent, int vh) {
+    private static El sidebar(AppState state, int accent) {
         Theme t = ThemeScope.current();
         Page cur = state.page.get();
         return El.column(8).key("sidebar")
-                .width(SIDEBAR_W).height(vh).padAll(16)
+                .width(SIDEBAR_W).height(Layout.pct(100)).padAll(16)
                 .bgColor(t.bg).borderWidth(0).radius(0)
                 .scrollable(false).scrollbarMode(0)
                 .children(
@@ -144,7 +144,7 @@ public final class SmartHomeApp {
 
     // --- Workspace Router (cross-fade + slide page transition) ---------------
 
-    private static El workspace(AppState state, int accent, int w, int h) {
+    private static El workspace(AppState state, int accent) {
         Theme t = ThemeScope.current();
         Page cur = state.page.get();
         El screen;
@@ -169,7 +169,7 @@ public final class SmartHomeApp {
                 .children(screen);
 
         return El.stack().key("workspace")
-                .width(w).height(h).padAll(0)
+                .flexGrow(1).height(Layout.pct(100)).padAll(0)
                 .bgColor(t.bg).borderWidth(0).radius(0)
                 .scrollable(false).scrollbarMode(0)
                 .children(pageSlot);

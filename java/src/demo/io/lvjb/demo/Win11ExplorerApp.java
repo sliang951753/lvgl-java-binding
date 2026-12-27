@@ -3,6 +3,7 @@ package io.lvjb.demo;
 import io.lvjb.demo.explorer.ExplorerChrome;
 import io.lvjb.demo.explorer.ExplorerDialogs;
 import io.lvjb.demo.explorer.ExplorerIcons;
+import io.lvjb.demo.explorer.ExplorerKeyboard;
 import io.lvjb.demo.explorer.ExplorerState;
 import io.lvjb.demo.explorer.ExplorerState.ExplorerTab;
 import io.lvjb.demo.explorer.ExplorerState.ModalDialog;
@@ -77,6 +78,7 @@ public final class Win11ExplorerApp {
             ExplorerState state = new ExplorerState(initialDir);
             StateStore store = new StateStore();
             EventDispatcher dispatcher = new EventDispatcher();
+            final io.lvjb.ui.Host[] hostRef = new io.lvjb.ui.Host[1];
 
             try (HostPump pump = new HostPump(store, dispatcher, () -> {
                 boolean dark = state.darkMode.get();
@@ -84,12 +86,17 @@ public final class Win11ExplorerApp {
                 int accent = theme.accent;
                 ExplorerTheme.apply(store, dark);
 
+                int liveW = hostRef[0] != null ? hostRef[0].viewportWidth().get() : 0;
+                int liveH = hostRef[0] != null ? hostRef[0].viewportHeight().get() : 0;
+                int curW = liveW > 0 ? liveW : vw;
+                int curH = liveH > 0 ? liveH : vh;
+
                 ExplorerTab tab = state.activeTab();
                 ModalDialog dlg = state.activeDialog.get();
                 // Small-screen (embedded) layout: collapse the sidebar and
                 // compact the chrome below 600x380. Larger viewports keep
                 // the exact desktop layout (compact == false).
-                boolean compact = vw < 600 || vh < 380;
+                boolean compact = curW < 600 || curH < 380;
 
                 return ThemeScope.provide(theme, () -> {
                     El workspace = compact
@@ -115,7 +122,7 @@ public final class Win11ExplorerApp {
                                             FileViews.sidebar(state, tab, accent),
                                             El.box().key("exp-vdiv").width(1).height(Layout.pct(100))
                                                     .padAll(0).radius(0).borderWidth(0).bgColor(dividerColor(theme)),
-                                            FileViews.mainPane(state, tab, accent, false, vw - 211));
+                                            FileViews.mainPane(state, tab, accent, false, curW - 211));
 
                     boolean hasSel = tab.selectedEntry() != null;
 
@@ -142,20 +149,23 @@ public final class Win11ExplorerApp {
                     shellKids.add(ExplorerChrome.statusBar(state, tab, accent, compact));
 
                     El shell = El.column(0).key("exp-shell")
-                            .width(vw).height(vh).padAll(0).radius(0).borderWidth(0)
+                            .width(Layout.pct(100)).height(Layout.pct(100)).padAll(0).radius(0).borderWidth(0)
                             .bgColor(theme.bg)
                             .scrollable(false).scrollbarMode(0)
                             .children(shellKids.toArray(new El[0]));
 
-                    return El.stack().width(vw).height(vh).padAll(0)
+                    return El.stack().width(Layout.pct(100)).height(Layout.pct(100)).padAll(0)
                             .bgColor(theme.bg).borderWidth(0).radius(0)
                             .scrollable(false).scrollbarMode(0)
                             .children(
                                     shell,
                                     El.when(dlg != null, () ->
-                                            ExplorerDialogs.render(state, dlg, accent, vw, vh)));
+                                            ExplorerDialogs.render(state, dlg, accent, curW, curH)),
+                                    El.when(state.keyboardOpen.get(), () ->
+                                            ExplorerKeyboard.overlay(state, accent)));
                 });
             }, HostPump.DEFAULT_EVENT_BUF_RECORDS)) {
+                hostRef[0] = pump.host();
                 pump.tick(); // initial mount
 
                 if (selftest) {
@@ -269,12 +279,24 @@ public final class Win11ExplorerApp {
         state.tapEntry(FileOps.inspect(copyPath));
         pump.tick();
 
-        // 4) Rename the copy via Rename modal dialog
+        // 4) Rename the copy via Rename modal + Fluent Touch Keyboard input
         state.openRenameDialog();
         pump.tick();
         if (pump.host().node("exp-modal") == null)
             throw new AssertionError("Rename modal must mount");
-        state.dialogDraftName.set("Notes.md");
+        state.keyboardOpen.set(true);
+        state.clearDraft();
+        state.appendDraftChar("N");
+        state.appendDraftChar("o");
+        state.appendDraftChar("t");
+        state.appendDraftChar("e");
+        state.appendDraftChar("s");
+        state.appendDraftChar(".");
+        state.appendDraftChar("m");
+        state.appendDraftChar("d");
+        pump.tick();
+        if (pump.host().node("exp-kb-dock") == null)
+            throw new AssertionError("Explorer Fluent keyboard must mount when editing input");
         state.confirmRename();
         pump.tick();
         Path notesPath = sandbox.resolve("Notes.md");

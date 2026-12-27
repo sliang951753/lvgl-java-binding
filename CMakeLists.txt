@@ -6,16 +6,6 @@ set(CMAKE_CXX_STANDARD 14)
 # static libs (lvgl, lvjb_*) link into liblvjb_native.so
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
-# Default install prefix to <repo>/bin so `cmake --install` drops the JNI
-# shared library and lvjb.jar right into the repository's root bin/ folder.
-# Also migrate pre-existing build dirs that still have CMake's default
-# "C:/Program Files.../lvgl_java_binding" cached.
-if(CMAKE_INSTALL_PREFIX_INITIALIZED_TO_DEFAULT
-   OR CMAKE_INSTALL_PREFIX MATCHES "^C:/Program Files( \\(x86\\))?/${PROJECT_NAME}$")
-    set(CMAKE_INSTALL_PREFIX "${CMAKE_CURRENT_SOURCE_DIR}/bin"
-        CACHE PATH "Install directory (default: <repo>/bin)" FORCE)
-endif()
-
 # ---- Options ---------------------------------------------------------------
 set(LVJB_PORT "headless" CACHE STRING "Platform backend: headless | sdl | win32")
 set_property(CACHE LVJB_PORT PROPERTY STRINGS headless sdl win32)
@@ -124,7 +114,7 @@ FetchContent_Declare(
     GIT_REPOSITORY https://github.com/lvgl/lvgl.git
     GIT_TAG        v9.6.1   # pinned; bump deliberately + re-run codegen
     GIT_SHALLOW    TRUE
-    SOURCE_DIR     ${CMAKE_CURRENT_SOURCE_DIR}/build/lvgl-961  # reuse local checkout if present
+#    SOURCE_DIR     ${CMAKE_CURRENT_SOURCE_DIR}/build/lvgl-961  # reuse local checkout if present
 )
 FetchContent_MakeAvailable(lvgl)
 if(LVJB_FETCH_FREETYPE)

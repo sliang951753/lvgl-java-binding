@@ -31,6 +31,20 @@ public final class BluetoothPage {
         List<El> rows = new ArrayList<>();
         for (BtDevice d : state.btDevices.get()) {
             boolean active = btOn && d.connected;
+            String statusText = !btOn ? "Bluetooth off" : (active ? "Connected" : "Paired");
+            El actionBtn = !btOn
+                    ? El.row(0).width(Layout.contentSize()).height(34).padAll(10).radius(5)
+                            .bgColor(subtleFill(t)).borderWidth(1)
+                            .prop(PropId.BORDER_COLOR, Color.of(dividerColor(t)))
+                            .prop(PropId.CLICKABLE, 0)
+                            .mainAlign(LvFlexAlign.ALIGN_CENTER)
+                            .crossAlign(LvFlexAlign.ALIGN_CENTER)
+                            .scrollable(false).scrollbarMode(0)
+                            .children(El.label().text("Off").textColor(secondaryText(t)))
+                    : (active
+                            ? secondaryBtn("Disconnect", t.text, () -> state.toggleBtDevice(d.id), t)
+                            : primaryBtn("Connect", accent, () -> state.toggleBtDevice(d.id), t));
+
             rows.add(El.row(12).key("bt-" + d.id).style(CARD_SLOT)
                     .width(Layout.pct(100)).height(Layout.contentSize())
                     .crossAlign(LvFlexAlign.ALIGN_CENTER)
@@ -42,30 +56,23 @@ public final class BluetoothPage {
                                     .prop(PropId.BRIGHTNESS, active ? 230 : 120),
                             vstack(2).flexGrow(1).children(
                                     El.label().text(d.name).textColor(t.text),
-                                    El.label().text(d.kind + " • " + (active ? "Connected" : "Paired"))
+                                    El.label().text(d.kind + " • " + statusText)
                                             .textColor(secondaryText(t))
                                             .prop(PropId.TEXT_STYLE, StyleDescriptor.text(12, 0, 0, 0))),
                             vstack(2).width(74).children(
                                     El.label().text(d.battery + "%").textColor(secondaryText(t))
                                             .prop(PropId.TEXT_STYLE, StyleDescriptor.text(12, 0, 0, 0)),
                                     El.bar().width(70).height(6).minValue(0).maxValue(100).value(d.battery)),
-                            El.button().height(30).padAll(6)
-                                    .bgColor(active ? 0xFF4B5563 : accent)
-                                    .onClicked(() -> state.toggleBtDevice(d.id))
-                                    .children(El.label().text(active ? "Disconnect" : "Connect").textColor(0xFFFFFFFF)),
-                            El.button().height(30).padAll(6).bgColor(0xFFC42B1C)
-                                    .onClicked(() -> state.requestRemoveBtDevice(d))
-                                    .children(El.label().text("Remove").textColor(0xFFFFFFFF))));
+                            actionBtn,
+                            secondaryBtn("Remove", 0xFFC42B1C, () -> state.requestRemoveBtDevice(d), t)));
         }
 
         return vstack(14).key("pg-bluetooth").width(Layout.pct(100)).children(
-                hstack(12).key("bt-top").width(Layout.pct(100)).children(
+                hstack(12).key("bt-top").width(Layout.pct(100)).crossAlign(LvFlexAlign.ALIGN_CENTER).children(
                         settingCard("bt-master", "Bluetooth",
                                 btOn ? "Discoverable as " + state.pcName.get() : "Bluetooth is turned off",
                                 El.switchBox(state.btEnabled)).flexGrow(1),
-                        El.button().key("bt-add").width(150).height(62).bgColor(accent).radius(6)
-                                .onClicked(state::addBtDevice)
-                                .children(El.label().text("+ Add device").textColor(0xFFFFFFFF))),
+                        primaryBtn("+ Add device", accent, state::addBtDevice, t).key("bt-add").height(44)),
                 groupHeader("Paired devices (" + state.btDevices.get().size() + ")", t).key("bt-hdr"),
                 El.when(rows.isEmpty(), () ->
                         El.label().key("bt-empty").text("No Bluetooth devices paired.").textColor(secondaryText(t))),

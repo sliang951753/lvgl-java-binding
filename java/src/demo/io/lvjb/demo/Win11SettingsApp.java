@@ -1,16 +1,22 @@
 package io.lvjb.demo;
 
+import io.lvjb.demo.win11settings.AccessibilityPage;
+import io.lvjb.demo.win11settings.AccountsPage;
 import io.lvjb.demo.win11settings.BluetoothPage;
 import io.lvjb.demo.win11settings.FluentDialog;
+import io.lvjb.demo.win11settings.FluentKeyboard;
 import io.lvjb.demo.win11settings.FluentTheme;
 import io.lvjb.demo.win11settings.HomePage;
 import io.lvjb.demo.win11settings.NetworkPage;
 import io.lvjb.demo.win11settings.PersonalizationPage;
+import io.lvjb.demo.win11settings.PrivacyPage;
 import io.lvjb.demo.win11settings.SettingsState;
 import io.lvjb.demo.win11settings.SettingsState.BtDevice;
 import io.lvjb.demo.win11settings.SettingsState.DialogModel;
+import io.lvjb.demo.win11settings.SettingsState.NetworkSubPage;
 import io.lvjb.demo.win11settings.SettingsState.Section;
 import io.lvjb.demo.win11settings.SystemPage;
+import io.lvjb.demo.win11settings.TimeLanguagePage;
 import io.lvjb.demo.win11settings.UpdatePage;
 import io.lvjb.generated.LvAlign;
 import io.lvjb.generated.LvFlexAlign;
@@ -70,6 +76,7 @@ public final class Win11SettingsApp {
         SettingsState state = new SettingsState();
         StateStore store = new StateStore();
         EventDispatcher dispatcher = new EventDispatcher();
+        final io.lvjb.ui.Host[] hostRef = new io.lvjb.ui.Host[1];
 
         try (HostPump pump = new HostPump(store, dispatcher, () -> {
             boolean dark = state.darkMode.get();
@@ -78,29 +85,42 @@ public final class Win11SettingsApp {
 
             FluentTheme.apply(store, accent, dark);
 
+            int liveW = hostRef[0] != null ? hostRef[0].viewportWidth().get() : 0;
+            int liveH = hostRef[0] != null ? hostRef[0].viewportHeight().get() : 0;
+            int curW = liveW > 0 ? liveW : vw;
+            int curH = liveH > 0 ? liveH : vh;
+
             Effects.disposableEffect(() -> {
                 state.lifecycleLog.add("w11-enter");
                 return () -> state.lifecycleLog.add("w11-exit");
             });
 
             DialogModel dialog = state.activeDialog.get();
+            boolean kbOpen = state.keyboardOpen.get() && dialog == null;
 
             return ThemeScope.provide(theme, () ->
-                    El.stack().width(vw).height(vh).padAll(0)
+                    El.stack().width(Layout.pct(100)).height(Layout.pct(100)).padAll(0)
                             .bgColor(theme.bg).borderWidth(0).radius(0)
                             .scrollable(false).scrollbarMode(0)
                             .children(
                                     FocusGroupScope.provide(1, () ->
-                                            El.row(0).key("w11-shell").width(vw).height(vh)
+                                            El.column(0).key("w11-shell").width(Layout.pct(100)).height(Layout.pct(100))
                                                     .bgColor(theme.bg).borderWidth(0).radius(0).padAll(0)
                                                     .scrollable(false).scrollbarMode(0)
                                                     .children(
-                                                            navRail(state, accent, vh),
-                                                            contentPane(state, accent, vw - NAV_W, vh))),
+                                                            topBar(state, accent),
+                                                            El.row(0).key("w11-body-split").style(PLAIN_SLOT)
+                                                                    .width(Layout.pct(100)).flexGrow(1)
+                                                                    .scrollable(false).scrollbarMode(0)
+                                                                    .children(
+                                                                            navRail(state, accent),
+                                                                            contentPane(state, accent, curW - NAV_W)))),
+                                    El.when(kbOpen, () -> FluentKeyboard.overlay(state, accent)),
                                     El.when(dialog != null, () ->
                                             FocusGroupScope.provide(2, () ->
-                                                    modalOverlay(state, dialog, accent, vw, vh)))));
+                                                    modalOverlay(state, dialog, accent, curW, curH)))));
         }, HostPump.DEFAULT_EVENT_BUF_RECORDS)) {
+            hostRef[0] = pump.host();
             pump.tick(); // mount
 
             if (selftest) {
@@ -125,14 +145,52 @@ public final class Win11SettingsApp {
         System.out.println("EXAMPLE OK: Win11SettingsApp (6 Fluent pages, page transitions, Chart+Tables+Canvas+ThemeScope)");
     }
 
-    // --- Left Navigation Rail (Fluent 2) -------------------------------------
+    // --- Top Windows 11 Title + Centered Pill Search Bar ---------------------
 
-    private static El navRail(SettingsState state, int accent, int vh) {
+    private static El topBar(SettingsState state, int accent) {
+        Theme t = ThemeScope.current();
+        boolean backEnabled = state.canGoBack();
+        return El.row(12).key("w11-topbar")
+                .width(Layout.pct(100)).height(48).padAll(8)
+                .bgColor(t.bg).borderWidth(0).radius(0)
+                .crossAlign(LvFlexAlign.ALIGN_CENTER)
+                .scrollable(false).scrollbarMode(0)
+                .children(
+                        // Back arrow button (active on sub-pages and non-Home sections)
+                        El.button().key("w11-back").width(34).height(32).padAll(0).radius(6)
+                                .bgColor(t.bg).borderWidth(0)
+                                .onClicked(backEnabled ? state::goBack : () -> {})
+                                .children(El.label().text(SYM_BACK)
+                                        .textColor(backEnabled ? t.text : secondaryText(t))
+                                        .align(LvAlign.CENTER)),
+                        El.label().key("w11-app-title").text("Settings").textColor(t.text)
+                                .prop(PropId.TEXT_STYLE, StyleDescriptor.text(14, 0, 0, 0)),
+                        El.spacer().key("tb-sp1").style(PLAIN_SLOT).height(1).flexGrow(1),
+                        // Centered Win11 24H2 pill-shaped "Find a setting" search bar
+                        // Focusing or tapping pops up the Fluent Design 2 on-screen touch keyboard.
+                        El.textArea().key("nav-search")
+                                .width(380).height(34)
+                                .bgColor(inputBg(t))
+                                .textColor(t.text)
+                                .borderWidth(1).prop(PropId.BORDER_COLOR, Color.of(
+                                        state.keyboardOpen.get() ? accent : dividerColor(t)))
+                                .prop(PropId.ONE_LINE, 1)
+                                .prop(PropId.PLACEHOLDER, "Find a setting")
+                                .prop(PropId.TEXT, state.searchQuery.get())
+                                .radius(17)
+                                .onFocused(() -> state.keyboardOpen.set(true))
+                                .onClicked(() -> state.keyboardOpen.set(true)),
+                        El.spacer().key("tb-sp2").style(PLAIN_SLOT).height(1).flexGrow(1));
+    }
+
+    // --- Left Navigation Rail (Fluent 2 with colorful Win11 icons) -----------
+
+    private static El navRail(SettingsState state, int accent) {
         Theme t = ThemeScope.current();
         Section cur = state.section.get();
 
         return El.column(6).key("w11-nav")
-                .width(NAV_W).height(vh).padAll(14)
+                .width(NAV_W).height(Layout.pct(100)).padAll(14)
                 .bgColor(t.bg).borderWidth(0).radius(0)
                 .scrollable(false).scrollbarMode(0)
                 .children(
@@ -140,10 +198,10 @@ public final class Win11SettingsApp {
                         hstack(12).key("nav-profile").width(Layout.pct(100))
                                 .crossAlign(LvFlexAlign.ALIGN_CENTER)
                                 .children(
-                                        El.canvas().width(44).height(44).draw((g, sz) -> {
+                                        El.canvas().width(48).height(48).draw((g, sz) -> {
                                             float r = sz.w / 2f;
                                             g.fillCircle(r, r, r - 1, Brush.solid(accent));
-                                            g.drawText("SL", r - 10, r - 8, TextStyle.builtin(14, 0xFFFFFFFF));
+                                            g.drawText("SL", r - 10, r - 8, TextStyle.builtin(14, onAccent(t)));
                                         }),
                                         vstack(2).flexGrow(1).children(
                                                 El.label().text("S. Liang").textColor(t.text)
@@ -151,40 +209,51 @@ public final class Win11SettingsApp {
                                                 El.label().text("sliang@outlook.com").textColor(secondaryText(t))
                                                         .prop(PropId.TEXT_STYLE, StyleDescriptor.text(12, 0, 0, 0)))),
 
-                        // Search box ("Find a setting")
-                        El.textArea().key("nav-search")
-                                .width(Layout.pct(100)).height(36)
-                                .prop(PropId.ONE_LINE, 1)
-                                .prop(PropId.PLACEHOLDER, "Find a setting")
-                                .radius(6),
+                        El.box().key("nav-gap").style(PLAIN_SLOT).width(1).height(8).prop(PropId.CLICKABLE, 0),
 
-                        El.box().key("nav-gap").style(PLAIN_SLOT).width(1).height(4),
+                        // Scrollable 10-section Windows 11 Settings navigation list
+                        El.column(3).key("nav-list").style(PLAIN_SLOT)
+                                .width(Layout.pct(100)).flexGrow(1)
+                                .scrollable(true)
+                                .children(
+                                        navItem("nav-home", SYM_HOME, 0xFFE67E22, "Home", cur == Section.HOME, accent,
+                                                () -> state.selectSection(Section.HOME)),
+                                        navItem("nav-system", SYM_SYSTEM, 0xFF38BDF8, "System", cur == Section.SYSTEM, accent,
+                                                () -> state.selectSection(Section.SYSTEM)),
+                                        navItem("nav-bt", SYM_BT, 0xFF3B82F6, "Bluetooth & devices", cur == Section.BLUETOOTH, accent,
+                                                () -> state.selectSection(Section.BLUETOOTH)),
+                                        navItem("nav-net", SYM_WIFI, 0xFF0EA5E9, "Network & internet", cur == Section.NETWORK, accent,
+                                                () -> {
+                                                    state.section.set(Section.NETWORK);
+                                                    state.networkSubPage.set(NetworkSubPage.ROOT);
+                                                }),
+                                        navItem("nav-pers", SYM_PERS, 0xFFF97316, "Personalization", cur == Section.PERSONALIZATION, accent,
+                                                () -> state.selectSection(Section.PERSONALIZATION)),
+                                        navItem("nav-acc", SYM_ACCOUNTS, 0xFF2DD4BF, "Accounts", cur == Section.ACCOUNTS, accent,
+                                                () -> state.selectSection(Section.ACCOUNTS)),
+                                        navItem("nav-time", SYM_TIME, 0xFF38BDF8, "Time & language", cur == Section.TIME_LANGUAGE, accent,
+                                                () -> state.selectSection(Section.TIME_LANGUAGE)),
+                                        navItem("nav-access", SYM_ACCESS, 0xFF0EA5E9, "Accessibility", cur == Section.ACCESSIBILITY, accent,
+                                                () -> state.selectSection(Section.ACCESSIBILITY)),
+                                        navItem("nav-priv", SYM_PRIVACY, 0xFF94A3B8, "Privacy & security", cur == Section.PRIVACY, accent,
+                                                () -> state.selectSection(Section.PRIVACY)),
+                                        navItem("nav-upd", SYM_UPDATE, 0xFF38BDF8, "Windows Update", cur == Section.UPDATE, accent,
+                                                () -> state.selectSection(Section.UPDATE))),
 
-                        // Navigation items with signature 3px Win11 left accent pill
-                        navItem("nav-home", "Home", cur == Section.HOME, accent,
-                                () -> state.section.set(Section.HOME)),
-                        navItem("nav-system", "System", cur == Section.SYSTEM, accent,
-                                () -> state.section.set(Section.SYSTEM)),
-                        navItem("nav-bt", "Bluetooth & devices", cur == Section.BLUETOOTH, accent,
-                                () -> state.section.set(Section.BLUETOOTH)),
-                        navItem("nav-net", "Network & internet", cur == Section.NETWORK, accent,
-                                () -> state.section.set(Section.NETWORK)),
-                        navItem("nav-pers", "Personalization", cur == Section.PERSONALIZATION, accent,
-                                () -> state.section.set(Section.PERSONALIZATION)),
-                        navItem("nav-upd", "Windows Update", cur == Section.UPDATE, accent,
-                                () -> state.section.set(Section.UPDATE)),
-
-                        El.spacer().key("nav-sp").style(PLAIN_SLOT).width(1).height(1),
                         El.label().key("nav-ver").text("Fluent UI • lvjb v2")
                                 .textColor(secondaryText(t))
                                 .prop(PropId.TEXT_STYLE, StyleDescriptor.text(12, 0, 0, 0)));
     }
 
-    private static El navItem(String key, String title, boolean selected, int accent, El.Handler onClick) {
+    private static El navItem(String key, String icon, int iconColor, String title,
+                              boolean selected, int accent, El.Handler onClick) {
         Theme t = ThemeScope.current();
-        return El.button().key(key)
-                .width(Layout.pct(100)).height(38).padAll(0).radius(6)
+        return El.row(10).key(key)
+                .width(Layout.pct(100)).height(38).padAll(8).radius(6)
                 .borderWidth(0)
+                .prop(PropId.CLICKABLE, 1)
+                .crossAlign(LvFlexAlign.ALIGN_CENTER)
+                .scrollable(false).scrollbarMode(0)
                 .focusable()
                 .transition(ANIM_BG)
                 .bgColor(selected ? navHoverBg(t) : t.bg)
@@ -192,44 +261,81 @@ public final class Win11SettingsApp {
                 .children(
                         // 3px left vertical accent indicator pill (Win11 signature)
                         El.box().width(3).height(18).radius(2).borderWidth(0)
-                                .align(LvAlign.LEFT_MID).x(4)
+                                .prop(PropId.CLICKABLE, 0)
                                 .bgColor(selected ? accent : (t.bg & 0x00FFFFFF)),
-                        El.label().text(title).textColor(t.text)
-                                .align(LvAlign.LEFT_MID).x(16));
+                        El.label().text(icon).textColor(iconColor).width(20),
+                        El.label().text(title).textColor(t.text).flexGrow(1));
     }
 
     // --- Right Content Pane (Win11 drill-in page transitions) ----------------
 
-    private static El contentPane(SettingsState state, int accent, int w, int h) {
+    private static El contentPane(SettingsState state, int accent, int w) {
         Theme t = ThemeScope.current();
         Section cur = state.section.get();
+        NetworkSubPage netSub = state.networkSubPage.get();
         El page;
         switch (cur) {
             case SYSTEM:          page = SystemPage.render(state, accent, w); break;
             case BLUETOOTH:       page = BluetoothPage.render(state, accent); break;
             case NETWORK:         page = NetworkPage.render(state, accent); break;
             case PERSONALIZATION: page = PersonalizationPage.render(state, accent); break;
+            case ACCOUNTS:        page = AccountsPage.render(state, accent); break;
+            case TIME_LANGUAGE:   page = TimeLanguagePage.render(state, accent); break;
+            case ACCESSIBILITY:   page = AccessibilityPage.render(state, accent); break;
+            case PRIVACY:         page = PrivacyPage.render(state, accent); break;
             case UPDATE:          page = UpdatePage.render(state, accent, w); break;
             case HOME:
             default:              page = HomePage.render(state, accent); break;
         }
 
-        // Sticky header (non-scrolling) + independently scrolling content body:
-        // mirrors Windows 11 Settings where the page title stays pinned at top
-        // while only the settings cards below scroll.
-        El stickyHeader = El.column(0).key("w11-hdr-" + cur.name())
+        String routeKey = cur == Section.NETWORK && netSub != NetworkSubPage.ROOT
+                ? cur.name() + "-" + netSub.name()
+                : cur.name();
+
+        // Sticky header (non-scrolling) with authentic Win11 clickable breadcrumb
+        // for 2nd/3rd-level sub-pages (e.g. Network & internet > Wi-Fi > Hardware properties).
+        El headerContent;
+        if (cur == Section.NETWORK && netSub == NetworkSubPage.WIFI) {
+            headerContent = El.row(10).style(PLAIN_SLOT).width(Layout.pct(100))
+                    .height(Layout.contentSize()).crossAlign(LvFlexAlign.ALIGN_CENTER)
+                    .scrollable(false).scrollbarMode(0)
+                    .children(
+                            breadcrumbLink("Network & internet",
+                                    () -> state.networkSubPage.set(NetworkSubPage.ROOT), t),
+                            El.label().text(">").textColor(secondaryText(t))
+                                    .prop(PropId.TEXT_STYLE, StyleDescriptor.text(20, 0, 0, 0)),
+                            pageTitle("Wi-Fi", t));
+        } else if (cur == Section.NETWORK && netSub == NetworkSubPage.WIFI_PROPERTIES) {
+            headerContent = El.row(10).style(PLAIN_SLOT).width(Layout.pct(100))
+                    .height(Layout.contentSize()).crossAlign(LvFlexAlign.ALIGN_CENTER)
+                    .scrollable(false).scrollbarMode(0)
+                    .children(
+                            breadcrumbLink("Network & internet",
+                                    () -> state.networkSubPage.set(NetworkSubPage.ROOT), t),
+                            El.label().text(">").textColor(secondaryText(t))
+                                    .prop(PropId.TEXT_STYLE, StyleDescriptor.text(20, 0, 0, 0)),
+                            breadcrumbLink("Wi-Fi",
+                                    () -> state.networkSubPage.set(NetworkSubPage.WIFI), t),
+                            El.label().text(">").textColor(secondaryText(t))
+                                    .prop(PropId.TEXT_STYLE, StyleDescriptor.text(20, 0, 0, 0)),
+                            pageTitle("Hardware properties", t));
+        } else {
+            headerContent = pageTitle(cur.title, t);
+        }
+
+        El stickyHeader = El.column(0).key("w11-hdr-" + routeKey)
                 .style(PAGE_HEADER_SLOT)
                 .width(Layout.pct(100)).height(Layout.contentSize())
                 .scrollable(false).scrollbarMode(0)
-                .children(pageTitle(cur.title, t));
+                .children(headerContent);
 
-        El scrollBody = El.column(14).key("w11-body-" + cur.name())
+        El scrollBody = El.column(14).key("w11-body-" + routeKey)
                 .style(PAGE_BODY_SLOT)
                 .width(Layout.pct(100)).flexGrow(1)
                 .scrollable(true)
                 .children(page);
 
-        El pageSlot = El.column(0).key("w11-page-" + cur.name())
+        El pageSlot = El.column(0).key("w11-page-" + routeKey)
                 .width(Layout.pct(100)).height(Layout.pct(100)).padAll(0)
                 .style(PLAIN_SLOT)
                 .scrollable(false).scrollbarMode(0)
@@ -239,10 +345,20 @@ public final class Win11SettingsApp {
                 .children(stickyHeader, scrollBody);
 
         return El.stack().key("w11-content")
-                .width(w).height(h).padAll(0)
+                .flexGrow(1).height(Layout.pct(100)).padAll(0)
                 .bgColor(t.bg).borderWidth(0).radius(0)
                 .scrollable(false).scrollbarMode(0)
                 .children(pageSlot);
+    }
+
+    private static El breadcrumbLink(String text, El.Handler onClick, Theme t) {
+        return El.row(0).style(PLAIN_SLOT).width(Layout.contentSize()).height(Layout.contentSize())
+                .prop(PropId.CLICKABLE, 1)
+                .crossAlign(LvFlexAlign.ALIGN_CENTER)
+                .scrollable(false).scrollbarMode(0)
+                .onClicked(onClick)
+                .children(El.label().text(text).textColor(secondaryText(t))
+                        .prop(PropId.TEXT_STYLE, StyleDescriptor.text(24, 0, 0, 0)));
     }
 
     // --- Declarative Modal Popup Overlay (Compose AlertDialog / SwiftUI sheet) ---
@@ -258,13 +374,17 @@ public final class Win11SettingsApp {
                 for (int i = 0; i < presets.length; i++) {
                     String candidate = presets[i];
                     boolean picked = candidate.equals(current);
-                    chips[i] = El.button().key("ren-opt-" + i).height(30).padAll(8).radius(4)
+                    chips[i] = El.row(0).key("ren-opt-" + i).flexGrow(1).height(32).padAll(8).radius(5)
                             .bgColor(picked ? accent : subtleFill(t))
                             .borderWidth(picked ? 0 : 1)
                             .prop(PropId.BORDER_COLOR, Color.of(dividerColor(t)))
+                            .prop(PropId.CLICKABLE, 1)
+                            .mainAlign(LvFlexAlign.ALIGN_CENTER)
+                            .crossAlign(LvFlexAlign.ALIGN_CENTER)
+                            .scrollable(false).scrollbarMode(0)
                             .onClicked(() -> state.pendingRename.set(candidate))
                             .children(El.label().text(candidate)
-                                    .textColor(picked ? 0xFFFFFFFF : t.text)
+                                    .textColor(picked ? onAccent(t) : t.text)
                                     .prop(PropId.TEXT_STYLE, StyleDescriptor.text(12, 0, 0, 0)));
                 }
                 El body = vstack(10).width(Layout.pct(100)).children(
@@ -293,6 +413,39 @@ public final class Win11SettingsApp {
                             state.removeBtDevice(dev.id);
                             state.dismissDialog();
                         },
+                        "Cancel", state::dismissDialog, vw, vh);
+            }
+            case EDIT_DNS: {
+                String current = state.pendingDns.get();
+                String[] presets = {
+                        "1.1.1.1, 8.8.8.8 (Automatic DHCP)",
+                        "1.1.1.1, 1.0.0.1 (Cloudflare DNS)",
+                        "8.8.8.8, 8.8.4.4 (Google DNS)",
+                        "9.9.9.9, 149.112.112.112 (Quad9)"
+                };
+                El[] opts = new El[presets.length];
+                for (int i = 0; i < presets.length; i++) {
+                    String cand = presets[i];
+                    boolean picked = cand.equals(current);
+                    opts[i] = El.row(0).width(Layout.pct(100)).height(34)
+                            .padAll(8).radius(5)
+                            .bgColor(picked ? accent : subtleFill(t))
+                            .borderWidth(picked ? 0 : 1)
+                            .prop(PropId.BORDER_COLOR, Color.of(dividerColor(t)))
+                            .prop(PropId.CLICKABLE, 1)
+                            .crossAlign(LvFlexAlign.ALIGN_CENTER)
+                            .scrollable(false).scrollbarMode(0)
+                            .onClicked(() -> state.pendingDns.set(cand))
+                            .children(El.label().text(cand)
+                                    .textColor(picked ? onAccent(t) : t.text)
+                                    .prop(PropId.TEXT_STYLE, StyleDescriptor.text(12, 0, 0, 0)));
+                }
+                El body = vstack(8).width(Layout.pct(100)).children(
+                        El.label().text("Choose IPv4 DNS server assignment:").textColor(secondaryText(t))
+                                .prop(PropId.TEXT_STYLE, StyleDescriptor.text(12, 0, 0, 0)),
+                        opts[0], opts[1], opts[2], opts[3]);
+                return FluentDialog.overlay("w11-modal", "Edit DNS settings", body,
+                        "Save", accent, state::confirmDns,
                         "Cancel", state::dismissDialog, vw, vh);
             }
             case CONFIRM_RESTART:
@@ -337,6 +490,20 @@ public final class Win11SettingsApp {
         if (pump.host().node("w11-modal") != null)
             throw new AssertionError("Modal dialog must leave El tree on dismiss");
 
+        // 1c) On-screen Fluent Touch Keyboard popup + typing + dismiss
+        state.keyboardOpen.set(true);
+        pump.tick();
+        if (pump.host().node("w11-kb-dock") == null)
+            throw new AssertionError("Fluent on-screen keyboard must mount when search is focused");
+        state.appendSearchChar("w");
+        state.appendSearchChar("i");
+        pump.tick();
+        if (!"wi".equals(state.searchQuery.get()))
+            throw new AssertionError("On-screen keyboard must update searchQuery");
+        state.clearSearch();
+        state.keyboardOpen.set(false);
+        pump.tick();
+
         // 2) Navigate to System -> Storage table mounts
         state.section.set(Section.SYSTEM);
         pump.tick();
@@ -362,12 +529,51 @@ public final class Win11SettingsApp {
         if (pump.host().renderCount() != rootsBefore)
             throw new AssertionError("liveDownMbps must not dirty root render");
 
-        // 5) Navigate to Personalization -> Dark mode toggle
-        state.section.set(Section.PERSONALIZATION);
+        // 4b) Drill into Network > Wi-Fi > Hardware properties + switch Wi-Fi + Edit DNS
+        state.networkSubPage.set(NetworkSubPage.WIFI);
+        pump.tick();
+        if (pump.host().node("wifi-avail-card") == null)
+            throw new AssertionError("Wi-Fi available networks card must mount");
+        state.connectWifi("Corp-Guest");
+        state.networkSubPage.set(NetworkSubPage.WIFI_PROPERTIES);
+        pump.tick();
+        if (pump.host().node("hw-props-card") == null)
+            throw new AssertionError("Wi-Fi Hardware properties card must mount");
+        state.openEditDnsDialog();
+        pump.tick();
+        state.pendingDns.set("1.1.1.1, 1.0.0.1 (Cloudflare DNS)");
+        state.confirmDns();
+        pump.tick();
+        if (!state.dnsServers.get().contains("Cloudflare"))
+            throw new AssertionError("DNS modal must update dnsServers");
+        state.networkSubPage.set(NetworkSubPage.ROOT);
+
+        // 5) Navigate to Personalization + Accounts + Time & language + Accessibility + Privacy
+        state.selectSection(Section.PERSONALIZATION);
         pump.tick();
         state.darkMode.set(true);
         state.accentIdx.set(3);
         pump.tick();
+
+        state.selectSection(Section.ACCOUNTS);
+        pump.tick();
+        if (pump.host().node("acc-hero") == null)
+            throw new AssertionError("Accounts page must mount");
+
+        state.selectSection(Section.TIME_LANGUAGE);
+        pump.tick();
+        if (pump.host().node("tl-clock-card") == null)
+            throw new AssertionError("Time & language page must mount");
+
+        state.selectSection(Section.ACCESSIBILITY);
+        pump.tick();
+        if (pump.host().node("acc-text-size") == null)
+            throw new AssertionError("Accessibility page must mount");
+
+        state.selectSection(Section.PRIVACY);
+        pump.tick();
+        if (pump.host().node("priv-defender") == null)
+            throw new AssertionError("Privacy & security page must mount");
 
         // 6) Navigate to Windows Update -> Effects enter + history table + check toggle
         state.section.set(Section.UPDATE);

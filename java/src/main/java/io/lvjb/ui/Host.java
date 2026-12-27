@@ -154,6 +154,10 @@ public final class Host {
     /** Plan v2 Batch 1.1: scope re-renders SKIPPED by El.memo / dep-key match. */
     private int scopeSkipCount;
 
+    /** Reactive display/window viewport dimensions (updated on LV_EVENT_RESOLUTION_CHANGED). */
+    private final State<Integer> viewportWidth = State.of(0);
+    private final State<Integer> viewportHeight = State.of(0);
+
     public Host(StateStore store, EventDispatcher dispatcher, Supplier<El> renderFn) {
         this.store = store;
         this.dispatcher = dispatcher;
@@ -161,6 +165,11 @@ public final class Host {
         this.canvas = new CanvasRuntime(store);
         this.exit = new ExitController(dispatcher, this::hardUnmount);
     }
+
+    /** Live display/window width in pixels (0 until first resize event). */
+    public State<Integer> viewportWidth()  { return viewportWidth; }
+    /** Live display/window height in pixels (0 until first resize event). */
+    public State<Integer> viewportHeight() { return viewportHeight; }
 
     public StateStore store() { return store; }
     public int renderCount() { return renderCount; }
@@ -307,10 +316,15 @@ public final class Host {
     private void dispatchRecords(EventRecord[] records) {
         for (EventRecord r : records) {
             Entry e = findEntry(r.nodeId);
-            // U1c C5: layout size feedback drives canvas (re)draw
+            // U1c C5: layout size feedback drives canvas (re)draw; nodeId=0 is display resize
             if (r.recordType == EventRecord.TYPE_SIZE) {
-                CanvasRuntime.CanvasState cs = canvas.find(r.nodeId);
-                if (cs != null) canvas.onSize(cs, r.payload0, r.payload1);
+                if (r.nodeId == Node.SCREEN) {
+                    viewportWidth.set(r.payload0);
+                    viewportHeight.set(r.payload1);
+                } else {
+                    CanvasRuntime.CanvasState cs = canvas.find(r.nodeId);
+                    if (cs != null) canvas.onSize(cs, r.payload0, r.payload1);
+                }
             }
             // C1: adopt native truth BEFORE the callback runs.
             if (e != null && r.recordType == EventRecord.TYPE_VALUE) {
