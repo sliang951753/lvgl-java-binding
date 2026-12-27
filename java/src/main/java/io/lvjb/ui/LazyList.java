@@ -84,7 +84,8 @@ public final class LazyList {
                     .children(kids.toArray(new El[0]));
 
             return neutral(El.column(0).key("lazy-viewport").width(Layout.pct(100))
-                    .height(Layout.pct(100))).scrollable(true)
+                    .height(Layout.pct(100))).scrollable(true).scrollMode(DIR_VER)
+                    .scrollOnFocus(false)
                     .ref(node -> ctl.viewport = node)
                     .onValue(EventMask.SCROLL, (sx, sy) -> {
                         ctl.scrollY = sy;
@@ -109,6 +110,10 @@ public final class LazyList {
     private static int clamp(int v, int lo, int hi) {
         return LazyListController.clamp(v, lo, hi);
     }
+
+    /** LV_DIR_VER = LV_DIR_TOP(1<<2) | LV_DIR_BOTTOM(1<<3): a column scrolls
+     *  vertically only, so no stray horizontal scrollbar appears. */
+    private static final int DIR_VER = (1 << 2) | (1 << 3);
 
     /** Neutralize a structural container so the list introduces no framing of
      *  its own: transparent bg (ARGB alpha 0 -> bg_opa 0), no border/pad/radius.

@@ -1405,6 +1405,32 @@ wire IDs; per-type C vtable; facades stay state-only).
     a dedicated BG_OPA local prop. The Explorer item wrapper gets the same neutral
     treatment. Verified visually at 1000x640 + fullscreen 2240x945: flat table,
     correct ~44px rows, selection highlight + scroll virtualization intact.
+123. **El.lazyColumn must Remember its controller (keepAlive refresh bug)**: the
+    convenience El.lazyColumn originally did `new LazyListController()` on EVERY
+    render. A keepAlive Navigator page is re-rendered on push (hidden) and pop
+    (shown); each render built a FRESH controller (window={0,-1}, viewportH=0)
+    with a new identityHashCode, so the keyed window-scope unmounted/remounted
+    empty. Because the viewport size does not change on hide/show, SIZE_CHANGED
+    never re-fires to re-initialize the window -> the list stays BLANK after
+    returning from a detail page (the page node is mounted, but zero rows). Fix:
+    create the controller via Remember.remember("lazyColumn:"+count+":"+h+":"+over,
+    LazyListController::new) so it survives re-renders. Explorer was unaffected
+    (it already used a Remember'd controller + bindView). HmiConsole selftest now
+    asserts mounted rows > 0 after pop, not just page-node presence.
+124. **Structural containers need explicit scroll/padding neutralization**: raw
+    LVGL obj defaults (theme padding + SCROLLABLE flag) leak into layout. Three
+    fixes: (a) Navigator nav-stack must be scrollable(false).padAll(0).borderWidth(0)
+    — default padding offset every page ~18px (white strips top/left) and the
+    default SCROLLABLE flag sprang stray horizontal/header scrollbars. (b) A
+    vertical LazyList viewport sets scrollMode(LV_DIR_VER=12) (no horizontal
+    scrollbar) and scrollOnFocus(false); rows also scrollOnFocus(false) so the
+    SDL keypad/encoder indev focusing a row does not scroll-jump the viewport on
+    mount (list was landing at Node ~76 instead of 0). (c) A modal overlay must
+    be a SIBLING in a stack (detail page = stack[body column, modal]), not a flex
+    child of a column (which flows it below the content and clips it); the modal
+    stack/scrim/card need padAll(0).borderWidth(0) so the scrim fills the window
+    and the card aligns CENTER. Demo containers (title bar, list box, action rows)
+    likewise scrollable(false) + neutral bg/border to avoid stray chrome.
 
 
 

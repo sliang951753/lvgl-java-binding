@@ -235,7 +235,15 @@ public final class El {
     public static El lazyColumn(int count, int itemHeightPx, int overscan,
                                 java.util.function.IntFunction<Object> keyFn,
                                 java.util.function.IntFunction<El> itemBuilder) {
-        return LazyList.column(new LazyListController(), count, itemHeightPx,
+        // The controller MUST survive re-renders of the enclosing page (e.g. a
+        // keepAlive Navigator page hidden on push and shown on pop). A fresh
+        // controller per render would reset the window to empty and change the
+        // window-scope identity; since the viewport size does not change on
+        // hide/show, SIZE_CHANGED never re-fires and the list stays blank.
+        LazyListController ctl = Remember.remember(
+                "lazyColumn:" + count + ":" + itemHeightPx + ":" + overscan,
+                LazyListController::new);
+        return LazyList.column(ctl, count, itemHeightPx,
                 overscan, keyFn, itemBuilder);
     }
 

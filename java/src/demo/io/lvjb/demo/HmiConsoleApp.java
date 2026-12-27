@@ -74,21 +74,22 @@ public final class HmiConsoleApp {
         Navigator nav = Navigator.current();   // captured during render
         return FocusGroupScope.provide(1, () ->
                 El.column(0).key("hmi-devices").width(VW).height(VH)
-                        .bgColor(0xFF101418).padAll(0)
+                        .bgColor(0xFF101418).padAll(0).scrollable(false)
                         .children(
                                 El.column(0).key("hmi-title-bar").width(VW).height(40).padAll(10)
-                                        .bgColor(0xFF1C2230)
+                                        .bgColor(0xFF1C2230).scrollable(false)
                                         .children(El.label().key("hmi-title")
                                                 .text("DEVICE CONSOLE  •  " + DEV_COUNT + " nodes")
                                                 .textColor(0xFF7FD4FF)),
                                 El.box().key("hmi-list-box").width(VW).height(VH - 40)
+                                        .bgColor(0xFF101418).scrollable(false)
                                         .children(El.lazyColumn(DEV_COUNT, ROW_H, OVER,
                                                 i -> i, i -> deviceRow(nav, i)))));
     }
 
     private static El deviceRow(Navigator nav, int i) {
         return El.button().key("dev-" + i).width(Layout.pct(100)).height(ROW_H)
-                .padAll(8).borderWidth(0)
+                .padAll(8).borderWidth(0).radius(0).scrollOnFocus(false)
                 .bgColor((i % 2 == 0) ? 0xFF181E28 : 0xFF141922)
                 .focusable()
                 .onClicked(() -> nav.push(Navigator.route("detail",
@@ -101,49 +102,56 @@ public final class HmiConsoleApp {
 
     private static El detailPage(int i) {
         Navigator nav = Navigator.current();
-        return El.column(0).key("hmi-detail").width(VW).height(VH)
-                .bgColor(0xFF101418).padAll(16)
+        return El.stack().key("hmi-detail").width(VW).height(VH)
+                .bgColor(0xFF101418).scrollable(false).padAll(0).borderWidth(0)
                 .children(
-                        El.label().key("hmi-detail-title").text("Node " + i + " — detail")
-                                .textColor(0xFF7FD4FF),
-                        El.label().key("hmi-detail-info")
-                                .text("Firmware 2.4.1  •  RSSI -52 dBm  •  uptime 14d")
-                                .textColor(0xFF9AA4B2),
-                        El.label().key("hmi-focus-status")
-                                .text("focus: " + focusStatus.get()).textColor(0xFF6FE08A),
-                        El.row(10).key("hmi-detail-actions").children(
-                                El.button().key("hmi-configure").height(36).padAll(10)
-                                        .bgColor(0xFF2D6CDF).focusable()
-                                        .onClicked(() -> configureModal.set(true))
-                                        .children(El.label().text("Configure").textColor(0xFFFFFFFF)),
-                                El.button().key("hmi-back").height(36).padAll(10)
-                                        .bgColor(0xFF2A3140).focusable()
-                                        .onClicked(nav::pop)
-                                        .children(El.label().text("Back").textColor(0xFFD8E0EA))),
+                        El.column(0).key("hmi-detail-body").width(VW).height(VH)
+                                .padAll(16).scrollable(false).bgColor(0x00000000)
+                                .borderWidth(0).children(
+                                El.label().key("hmi-detail-title").text("Node " + i + " - detail")
+                                        .textColor(0xFF7FD4FF),
+                                El.label().key("hmi-detail-info")
+                                        .text("Firmware 2.4.1  •  RSSI -52 dBm  •  uptime 14d")
+                                        .textColor(0xFF9AA4B2),
+                                El.label().key("hmi-focus-status")
+                                        .text("focus: " + focusStatus.get()).textColor(0xFF6FE08A),
+                                El.row(10).key("hmi-detail-actions").width(Layout.pct(100))
+                                        .scrollable(false).bgColor(0x00000000).padAll(0)
+                                        .borderWidth(0).radius(0).children(
+                                        El.button().key("hmi-configure").height(36).padAll(10)
+                                                .bgColor(0xFF2D6CDF).radius(0).borderWidth(0).scrollOnFocus(false).focusable()
+                                                .onClicked(() -> configureModal.set(true))
+                                                .children(El.label().text("Configure").textColor(0xFFFFFFFF)),
+                                        El.button().key("hmi-back").height(36).padAll(10)
+                                                .bgColor(0xFF2A3140).radius(0).borderWidth(0).scrollOnFocus(false).focusable()
+                                                .onClicked(nav::pop)
+                                                .children(El.label().text("Back").textColor(0xFFD8E0EA)))),
                         El.when(configureModal.get(), () ->
                                 El.scope("hmi-modal-slot", () ->
                                         FocusGroupScope.provide(2, () -> configureModal(i)))));
     }
 
     private static El configureModal(int i) {
-        return El.stack().key("hmi-modal").width(VW).height(VH)
+        return El.stack().key("hmi-modal").width(VW).height(VH).scrollable(false).borderWidth(0).padAll(0)
                 .children(
                         El.box().key("hmi-modal-scrim").width(VW).height(VH)
-                                .bgColor(0x99000000)
+                                .bgColor(0x99000000).scrollable(false).padAll(0).borderWidth(0)
                                 .onClicked(() -> configureModal.set(false)),
                         El.column(12).key("hmi-modal-card").width(300).height(180)
                                 .align(io.lvjb.generated.LvAlign.CENTER)
-                                .bgColor(0xFF1C2230).radius(8).padAll(16)
+                                .bgColor(0xFF1C2230).radius(8).padAll(16).scrollable(false).borderWidth(0)
                                 .children(
                                         El.label().key("hmi-modal-title")
                                                 .text("Configure Node " + i).textColor(0xFF7FD4FF),
                                         El.button().key("hmi-modal-apply").width(200).height(36)
-                                                .bgColor(0xFF2D6CDF).focusable().autoFocus(1)
+                                                .bgColor(0xFF2D6CDF).radius(0).borderWidth(0).padAll(0)
+                                                .scrollOnFocus(false).focusable().autoFocus(1)
                                                 .on(EventMask.FOCUSED, () -> focusStatus.set("modal-apply"))
                                                 .onClicked(() -> configureModal.set(false))
                                                 .children(El.label().text("Apply").textColor(0xFFFFFFFF)),
                                         El.button().key("hmi-modal-cancel").width(200).height(36)
-                                                .bgColor(0xFF2A3140).focusable()
+                                                .bgColor(0xFF2A3140).radius(0).borderWidth(0).padAll(0)
+                                                .scrollOnFocus(false).focusable()
                                                 .onClicked(() -> configureModal.set(false))
                                                 .children(El.label().text("Cancel").textColor(0xFFD8E0EA))));
     }
@@ -205,6 +213,13 @@ public final class HmiConsoleApp {
             throw new AssertionError("devices must remain after pop");
         if (nav.size() != 1 || nav.canPop())
             throw new AssertionError("pop must restore the root");
+        // regression: the keepAlive list must RE-RENDER its rows after pop, not
+        // just keep the page node mounted (a fresh controller per render left
+        // the window empty -> blank list).
+        for (int i = 0; i < 10; i++) pump.tick();
+        int rowsAfterPop = countRows(pump.host().dumpTree());
+        if (rowsAfterPop <= 0 || rowsAfterPop >= 100)
+            throw new AssertionError("keepAlive devices must re-render rows after pop, mounted=" + rowsAfterPop);
     }
 
     private static int countRows(String dump) {

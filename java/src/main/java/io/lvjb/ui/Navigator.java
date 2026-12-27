@@ -154,6 +154,7 @@ public final class Navigator {
             }
             return El.stack().key("nav-stack")
                     .width(Layout.pct(100)).height(Layout.pct(100))
+                    .scrollable(false).padAll(0).borderWidth(0)
                     .children(pages.toArray(new El[0]));
         });
     }
