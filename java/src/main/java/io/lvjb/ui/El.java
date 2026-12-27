@@ -1,5 +1,7 @@
 package io.lvjb.ui;
 
+import io.lvjb.runtime.PropId;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -235,6 +237,32 @@ public final class El {
                                 java.util.function.IntFunction<El> itemBuilder) {
         return LazyList.column(new LazyListController(), count, itemHeightPx,
                 overscan, keyFn, itemBuilder);
+    }
+
+    /** Plan v2 Phase 3: join the ambient {@link FocusGroupScope} group (default
+     *  group 1 when no scope) and become clickable. Carries FOCUS_DEFAULT
+     *  reactively: 1 while this group is the active input group, else 0 — so a
+     *  modal scope taking over unbinds the page, and dismissing it rebinds. */
+    public El focusable() {
+        int gid = FocusGroupScope.current();
+        if (gid <= 0) gid = 1;
+        return prop(PropId.FOCUS_GROUP, gid)
+                .prop(PropId.CLICKABLE, 1)
+                .prop(PropId.FOCUS_DEFAULT, FocusGroupScope.activeGroup() == gid ? 1 : 0);
+    }
+
+    /** Plan v2 Phase 3: request initial focus (modal / page). {@code trigger}
+     *  is an incrementing single-shot value — bump it to re-request focus.
+     *  A hint: LVGL owns the actual focus and reports FOCUSED / DEFOCUSED. */
+    public El autoFocus(int trigger) {
+        return prop(PropId.FOCUS_REQUEST, trigger);
+    }
+
+    /** Plan v2 Phase 3: explicitly make this node's group the active input
+     *  group (bind keypad / encoder indevs). Prefer {@link #focusable} inside a
+     *  {@link FocusGroupScope} for automatic modal isolation. */
+    public El focusDefault() {
+        return prop(PropId.FOCUS_DEFAULT, 1);
     }
     /** A flex child that grows to fill leftover main-axis space (grow=1) —
      *  the Compose Spacer / SwiftUI Spacer analog. */

@@ -4,6 +4,23 @@
 **纯 `java.base`** · **4 方法 JNI** · **零 C→Java upcall** · **Public-API-Only LVGL** ·
 **append-only Wire ID** · 单批单 commit · 先红后绿 · 先核实再修。
 
+## 实施状态(已完成)
+
+| 批次 | 内容 | commit | 门禁 |
+|---|---|---|---|
+| 0.1 | Host/ExitController 3 项生命周期修复 | `13f646c` | ReviewR5FixTest 3/3 |
+| 0.2 | C 缓冲池 64KiB 单块上限 + best-fit | `a4802e0` | ctest test_pool_policy |
+| 1.1 | Host.dumpTree() + scopeSkipCount | `3f1d5b8` | DumpTreeTest 4/4 |
+| 1.2 | Navigator 路由栈 + CompositionLocal + keepAlive | `f3f616a` | NavigatorTest 4/4 + Example |
+| 2.1 | LazyColumn 定高虚拟化(纯 Java) | `1138555` | LazyListTest 4/4 + Example |
+| 2.2 | 多列/不定高扩展 | — | 评估结论:按需延后二期 |
+| 3.1 | append-only Wire 153-155 + C lv_group 生命周期 | `9e6c57d` | ctest focus_group |
+| 3.2 | FocusGroupScope + 弹窗焦点隔离 | Phase 3 收尾 | FocusGroupTest 4/4 + KeypadFocusExample |
+
+最终门禁:Java 全量 **321/321** · base-only OK · ctest **3/3** · examples ALL OK。
+lessons 115–119。红线全程未破(纯 java.base、4 方法 JNI、零 upcall、Public-API-Only、
+Wire 仅 append 153/154/155)。
+
 ## 核实结论(实施前对照代码)
 
 | 计划声明 | 核实结果 |

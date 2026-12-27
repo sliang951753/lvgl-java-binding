@@ -1338,6 +1338,24 @@ wire IDs; per-type C vtable; facades stay state-only).
     tests must drain the auto-focus event first. test_focus drives the wire
     (CREATE/UPDATE/DELETE) asserting lazy create/recycle, move-between-groups,
     delete UAF + indev unbind, and FOCUSED/DEFOCUSED record pairs.
+119. **FocusGroupScope reactive modal isolation (pure Java)**: provide(groupId,
+    content) supplies the ambient group via CompositionLocal AND pushes groupId
+    on a runtime active-stack (DisposableEffect setup), setting a shared
+    State<Integer> ACTIVE to the top; cleanup pops and restores the previous.
+    El.focusable() joins FocusGroupScope.current() (default 1) and carries
+    FOCUS_DEFAULT = (ACTIVE.get()==gid ? 1 : 0) REACTIVELY — so when a modal
+    scope (group 2) mounts, every page focusable re-renders FOCUS_DEFAULT 0
+    (unbind page group) and the modal's bind group 2; on dismiss the page
+    re-renders FOCUS_DEFAULT 1 (rebind). No imperative focus RPC and no anchor
+    node: activation rides the real focusable children. C unbind is targeted
+    (only indevs pointing at the deleted group), so delete-vs-update batch order
+    cannot strand the indevs. El.autoFocus(trigger) is an incrementing
+    FOCUS_REQUEST hint. PITFALLS: (a) sibling scopes must be uniformly keyed —
+    wrapping one provide() in El.scope("slot") while another is bare trips
+    "mixed keyed/unkeyed siblings"; (b) FOCUS_GROUP must precede FOCUS_DEFAULT
+    on the wire (LinkedHashMap insertion order guarantees it) so the node is in
+    its group before default binds. FocusGroupTest (4) + KeypadFocusExample
+    (autoFocus form, modal isolation + page restore, FOCUSED/DEFOCUSED feedback).
 
 
 
