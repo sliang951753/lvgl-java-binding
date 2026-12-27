@@ -1303,6 +1303,24 @@ wire IDs; per-type C vtable; facades stay state-only).
     preservation across a round trip, and DisposableEffect cleanup on pop.
     Batch 1.1 dumpTree()/scopeSkipCount are the metrics Phase 2 virtualization
     asserts against (mounted node count = visible + 2*overscan; memo skips).
+117. **LazyColumn fixed-height virtualization (pure Java)**: El.lazyColumn /
+    LazyList.column mount only the visible window + overscan rows. Content is
+    topSpacer(first*h) + keyed memo item scopes + bottomSpacer((count-1-last)*h)
+    so total scroll height stays count*h (native scrollbar ratio + inertia
+    preserved). Reuses EventMask.SCROLL (TYPE_SCROLL scroll_x/y, code 15),
+    SIZE_CHANGED (TYPE_SIZE w/h, code 56) and PropId.SCROLL_TO (147) — no C/wire
+    change. The scroll handler writes the window State ONLY on a row-boundary
+    crossing; pixel micro-scrolls reconcile nothing (renderCount flat). Items
+    are El.scope(key, depKey, fn) so surviving rows memo-skip (scopeSkipCount).
+    PITFALLS: (a) spacer + item siblings must ALL be keyed (lazy-top / lazy-item
+    -<k> / lazy-bottom) or El.validateKeys "mixed keyed/unkeyed" trips; (b) the
+    window/viewportH States live on the LazyListController (not Remember) so
+    scrollToIndex can set the window directly — in headless, lv_obj_scroll_by
+    via SCROLL_TO does not reliably emit a timely SCROLL event, so scrollToIndex
+    mounts the target window via State AND issues the scroll command for the
+    native scrollbar. LazyListTest drives synthetic TYPE_SIZE/TYPE_SCROLL records
+    (10000 rows) asserting bounded mounted nodes, window-only mounting, middle
+    memo-skip, and micro-scroll no-reconcile; LazyListExample scrolls far + back.
 
 
 

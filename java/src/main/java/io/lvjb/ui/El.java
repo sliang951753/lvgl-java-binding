@@ -227,6 +227,15 @@ public final class El {
      *  order and are positioned with {@link #align(int)} — the Compose
      *  Box / SwiftUI ZStack analog. */
     public static El stack() { return box(); }
+
+    /** Plan v2 Phase 2: fixed-height virtualized scrolling list (LazyColumn).
+     *  Only the visible window + overscan rows mount; see {@link LazyList}. */
+    public static El lazyColumn(int count, int itemHeightPx, int overscan,
+                                java.util.function.IntFunction<Object> keyFn,
+                                java.util.function.IntFunction<El> itemBuilder) {
+        return LazyList.column(new LazyListController(), count, itemHeightPx,
+                overscan, keyFn, itemBuilder);
+    }
     /** A flex child that grows to fill leftover main-axis space (grow=1) —
      *  the Compose Spacer / SwiftUI Spacer analog. */
     public static El spacer() {
