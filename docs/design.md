@@ -1205,8 +1205,13 @@ wire IDs; per-type C vtable; facades stay state-only).
     vw/vh, caps card width to vw-24 and height to vh-24 with a SCROLLABLE
     content area + pinned footer so tall Action Sheet / Move-to / Properties
     never overflow 480x272; shrink sheet rows / preset list in compact.
+    The modal title is a PINNED header: the content column is non-scrolling
+    and holds [title, innerBody]; only innerBody (flexGrow(1)) scrolls, with
+    the footer pinned below — so the heading never scrolls away/clips while
+    the body scrolls (sticky header + sticky footer + scrolling middle).
     Trap: a keyed spacer among unkeyed siblings trips El.validateKeys
-    ("mixed keyed/unkeyed siblings") — keep sibling keying consistent.
+    ("mixed keyed/unkeyed siblings") — keep sibling keying consistent (the
+    pinned-title innerBody must be unkeyed to match the unkeyed title).
 
 
 

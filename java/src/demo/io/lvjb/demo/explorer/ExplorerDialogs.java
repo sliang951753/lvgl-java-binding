@@ -300,14 +300,26 @@ public final class ExplorerDialogs {
                 .scrollable(false).scrollbarMode(0)
                 .onClicked(onDismiss);
 
+        // Pinned title + scrollable body: the title is a fixed first child of
+        // the (non-scrolling) content column; only the inner body scrolls, so
+        // the heading never scrolls away / clips on small screens. The column
+        // gap keeps the original title->body spacing; desktop stays content-sized.
+        El innerBody = El.column(0)
+                .style(PLAIN_SLOT)
+                .width(Layout.pct(100))
+                .height(Layout.contentSize())
+                .flexGrow(compact ? 1 : 0)
+                .scrollable(compact)
+                .children(body);
+
         El content = El.column(compact ? 8 : 12).key(key + "-body")
                 .style(PLAIN_SLOT)
                 .width(Layout.pct(100))
                 .height(compact ? Layout.pct(100) : Layout.contentSize())
                 .flexGrow(compact ? 1 : 0)
                 .padAll(contentPad)
-                .scrollable(compact)
-                .children(styledText(title, titleFont, true, t.text), body);
+                .scrollable(false).scrollbarMode(0)
+                .children(styledText(title, titleFont, true, t.text), innerBody);
 
         List<El> footerBtns = new ArrayList<>();
         if (primaryLabel != null && onPrimary != null) {
