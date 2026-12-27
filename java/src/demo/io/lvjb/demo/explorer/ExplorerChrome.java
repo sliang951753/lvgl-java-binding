@@ -143,7 +143,7 @@ public final class ExplorerChrome {
         items.add(El.button().key("exp-rail-theme").width(32).height(28).padAll(0).radius(6)
                 .bgColor(hoverBg(t)).borderWidth(0)
                 .onClicked(() -> state.darkMode.set(!dark))
-                .children(styledText(dark ? "L" : "D", 12, true, t.text).align(LvAlign.CENTER)));
+                .children(ExplorerIcons.themeIconCanvas(20, dark, hoverBg(t)).prop(PropId.ALIGN, LvAlign.CENTER)));
 
         return El.column(4).key("exp-tab-rail")
                 .width(40).height(Layout.pct(100))
@@ -165,16 +165,19 @@ public final class ExplorerChrome {
             List<ExplorerTab> tabs = state.tabs.get();
             int activeId = state.activeTabId.get();
 
-            List<El> rows = new ArrayList<>();
-            // collapse header
-            rows.add(El.row(8).key("exp-rail-collapse").width(Layout.pct(100)).height(28).padAll(6).radius(6)
+            // Pinned collapse header (does NOT scroll with the tab list).
+            El header = El.row(8).key("exp-rail-collapse").width(Layout.pct(100)).height(30).padAll(6).radius(6)
                     .bgColor(toolbarBg(t)).borderWidth(0).crossAlign(LvFlexAlign.ALIGN_CENTER)
+                    .scrollable(false).scrollbarMode(0)
                     .onClicked(() -> state.tabRailExpanded.set(false))
                     .children(El.label().text(LEFT).textColor(t.text),
-                            styledText("Tabs", 13, true, t.text).flexGrow(1)));
+                            styledText("Tabs", 13, true, t.text).flexGrow(1));
+
+            // Scrollable tab list (named tabs + New tab); only this region scrolls.
+            List<El> tabRows = new ArrayList<>();
             for (ExplorerTab tab : tabs) {
                 boolean active = tab.id == activeId;
-                rows.add(El.row(8).key("exp-rail-name-" + tab.id).width(Layout.pct(100)).height(36).padAll(6).radius(6)
+                tabRows.add(El.row(8).key("exp-rail-name-" + tab.id).width(Layout.pct(100)).height(36).padAll(6).radius(6)
                         .bgColor(active ? selectedBg(t) : chromeBg(t))
                         .borderWidth(active ? 1 : 0)
                         .prop(PropId.BORDER_COLOR, Color.of(active ? accent : dividerColor(t)))
@@ -184,18 +187,24 @@ public final class ExplorerChrome {
                         .children(El.label().text(DIR).textColor(active ? accent : 0xFFE8B339),
                                 styledText(tab.title(), 13, active, t.text).flexGrow(1)));
             }
-            rows.add(El.row(8).key("exp-rail-add-name").width(Layout.pct(100)).height(34).padAll(6).radius(6)
+            tabRows.add(El.row(8).key("exp-rail-add-name").width(Layout.pct(100)).height(34).padAll(6).radius(6)
                     .bgColor(chromeBg(t)).borderWidth(0).crossAlign(LvFlexAlign.ALIGN_CENTER)
                     .onClicked(() -> { state.openNewTab(null); state.tabRailExpanded.set(false); })
                     .children(El.label().text(PLUS).textColor(t.text),
                             styledText("New tab", 13, false, t.text).flexGrow(1)));
-            rows.add(El.spacer().key("exp-rail-sp2").style(PLAIN_SLOT).width(1).flexGrow(1));
+            El list = El.column(4).key("exp-rail-list").style(PLAIN_SLOT)
+                    .width(Layout.pct(100)).height(Layout.contentSize()).flexGrow(1)
+                    .scrollable(true)
+                    .children(tabRows.toArray(new El[0]));
+
+            // Pinned theme footer (fixed position, vector moon/sun icon).
             boolean dark = state.darkMode.get();
-            rows.add(El.row(8).key("exp-rail-theme-name").width(Layout.pct(100)).height(32).padAll(6).radius(6)
+            El footer = El.row(8).key("exp-rail-theme-name").width(Layout.pct(100)).height(34).padAll(6).radius(6)
                     .bgColor(hoverBg(t)).borderWidth(0).crossAlign(LvFlexAlign.ALIGN_CENTER)
+                    .scrollable(false).scrollbarMode(0)
                     .onClicked(() -> state.darkMode.set(!dark))
-                    .children(styledText(dark ? "L" : "D", 12, true, t.text),
-                            styledText(dark ? "Light mode" : "Dark mode", 12, false, t.text).flexGrow(1)));
+                    .children(ExplorerIcons.themeIconCanvas(20, dark, hoverBg(t)),
+                            styledText(dark ? "Light mode" : "Dark mode", 12, false, t.text).flexGrow(1));
 
             El panel = El.column(4).key("exp-rail-panel")
                     .width(180).height(Layout.pct(100)).padAll(6).radius(0)
@@ -206,8 +215,8 @@ public final class ExplorerChrome {
                     .prop(PropId.SHADOW, StyleDescriptor.shadow(24, 4, 0, 0, Color.of(0xFF000000), 90))
                     .prop(PropId.ANIM_TIMELINE, ANIM_RAIL_ENTER)
                     .prop(PropId.ANIM_PLAY, Transition.PLAYING)
-                    .scrollable(true)
-                    .children(rows.toArray(new El[0]));
+                    .scrollable(false).scrollbarMode(0)
+                    .children(header, list, footer);
 
             El scrim = El.box().key("exp-rail-scrim")
                     .width(Layout.pct(100)).height(Layout.pct(100)).padAll(0).radius(0).borderWidth(0)

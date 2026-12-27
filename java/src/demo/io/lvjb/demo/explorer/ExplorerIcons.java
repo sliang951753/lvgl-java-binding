@@ -135,6 +135,32 @@ public final class ExplorerIcons {
         });
     }
 
+    /** Self-drawn vector dark-mode toggle icon: a crescent moon in light mode
+     *  (tap to go dark) or a rayed sun in dark mode (tap to go light). No font
+     *  dependency — LVGL's built-in symbol set has no moon/sun glyph. {@code bg}
+     *  is the button background, used to carve the crescent. */
+    public static CanvasEl themeIconCanvas(int size, boolean dark, int bg) {
+        return El.canvas().width(size).height(size).draw((g, sz) -> {
+            float w = sz.w, h = sz.h;
+            float cx = w * 0.5f, cy = h * 0.5f, r = Math.min(w, h) * 0.5f;
+            if (dark) {
+                // Sun: core disc + 8 rays.
+                g.fillCircle(cx, cy, r * 0.42f, Brush.solid(0xFFFFC83D));
+                for (int i = 0; i < 8; i++) {
+                    double a = Math.PI * i / 4.0;
+                    float ca = (float) Math.cos(a), sa = (float) Math.sin(a);
+                    g.drawLine(cx + ca * r * 0.62f, cy + sa * r * 0.62f,
+                            cx + ca * r * 0.88f, cy + sa * r * 0.88f,
+                            new Stroke(1.6f, 0xFFFFC83D));
+                }
+            } else {
+                // Crescent moon: disc minus an offset bg-colored disc.
+                g.fillCircle(cx, cy, r * 0.72f, Brush.solid(0xFF5B6472));
+                g.fillCircle(cx + r * 0.34f, cy - r * 0.22f, r * 0.62f, Brush.solid(bg));
+            }
+        });
+    }
+
     /** Small drive indicator bar for the left navigation pane. */
     public static El driveBadge(int accent) {
         return El.box().width(24).height(24).radius(5).padAll(0).borderWidth(0)

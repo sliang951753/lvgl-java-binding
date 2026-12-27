@@ -1238,7 +1238,14 @@ wire IDs; per-type C vtable; facades stay state-only).
     tabRailExpanded (default false = collapsed). Selftest pins: panel absent
     by default, present (with named active-tab row) when expanded, absent
     after collapse. Verified the slide-out mid-frame (~155px between 40 and
-    180) to confirm the width animation actually plays.
+    180) to confirm the width animation actually plays. The expanded panel is
+    itself sticky-header / sticky-footer: a pinned "Tabs" collapse header +
+    a scrollable named-tab list (flexGrow(1), the only scrolling region) + a
+    pinned theme footer, so the collapse key and Dark Mode never scroll with
+    the tabs. Dark Mode uses a self-drawn vector icon (ExplorerIcons.
+    themeIconCanvas: crescent moon in light mode, rayed sun in dark mode) —
+    LVGL's built-in symbol font has no moon/sun glyph, and CanvasEl positions
+    via .prop(PropId.ALIGN, ...) (it has no fluent .align()).
 
 
 
