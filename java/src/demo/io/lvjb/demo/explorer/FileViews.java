@@ -113,7 +113,7 @@ public final class FileViews {
                             El.button().height(36).padAll(10).bgColor(accent).radius(6)
                                     .onClicked(state::goUp)
                                     .children(styledText("Go to parent folder", 13, true, 0xFFFFFFFF).align(LvAlign.CENTER)));
-            return compact ? err.width(Layout.pct(100)) : err;
+            return err;
         }
         if (state.viewMode.get() == ViewMode.TILES) {
             return tilesPane(state, tab, accent, t, compact);
@@ -213,9 +213,9 @@ public final class FileViews {
                 .flexGrow(1).height(Layout.pct(100))
                 .scrollable(false).scrollbarMode(0)
                 .children(colHeader, hDivider(dividerColor(t)).key("exp-det-div"), scrollBody);
-        // compact: the pane is the workspace root under a COLUMN shell, so it
-        // needs an explicit full width (desktop gets width from the row flex).
-        return compact ? main.width(Layout.pct(100)) : main;
+        // compact: the pane sits in the workspace ROW beside the tab rail, so
+        // flexGrow(1) gives it the remaining width (no explicit width needed).
+        return main;
     }
 
     /** Touch-friendly Large Tiles grid view (4 tiles per row desktop, 3 compact). */
@@ -274,7 +274,7 @@ public final class FileViews {
                 .padAll(compact ? 8 : 14)
                 .scrollable(true)
                 .children(gridRows.toArray(new El[0]));
-        return compact ? tiles.width(Layout.pct(100)) : tiles;
+        return tiles;
     }
 
     private static El sortHdrBtn(String label, El.Handler onClick, Theme t, boolean compact) {

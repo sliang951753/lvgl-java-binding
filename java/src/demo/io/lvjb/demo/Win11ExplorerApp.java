@@ -90,7 +90,13 @@ public final class Win11ExplorerApp {
 
                 return ThemeScope.provide(theme, () -> {
                     El workspace = compact
-                            ? FileViews.mainPane(state, tab, accent, true)
+                            ? El.row(0).key("exp-workspace")
+                                    .style(PLAIN_SLOT)
+                                    .width(Layout.pct(100)).flexGrow(1)
+                                    .scrollable(false).scrollbarMode(0)
+                                    .children(
+                                            ExplorerChrome.tabRail(state, accent),
+                                            FileViews.mainPane(state, tab, accent, true))
                             : El.row(0).key("exp-workspace")
                                     .style(PLAIN_SLOT)
                                     .width(Layout.pct(100)).flexGrow(1)
@@ -110,19 +116,26 @@ public final class Win11ExplorerApp {
                             ? ExplorerChrome.selectionBar(state, tab, accent, compact)
                             : ExplorerChrome.commandBar(state, tab, accent, compact);
 
+                    // Compact moves tabs into the side rail, so the top tab
+                    // strip (and its divider) are dropped to reserve height
+                    // for the file list. Desktop keeps the full chrome stack.
+                    java.util.List<El> shellKids = new java.util.ArrayList<>();
+                    if (!compact) {
+                        shellKids.add(ExplorerChrome.tabStrip(state, accent, false));
+                    }
+                    shellKids.add(ExplorerChrome.addressBar(state, tab, accent, compact));
+                    shellKids.add(ExplorerIcons.hDivider(dividerColor(theme)).key("exp-d1"));
+                    shellKids.add(actionBar);
+                    shellKids.add(ExplorerIcons.hDivider(dividerColor(theme)).key("exp-d2"));
+                    shellKids.add(workspace);
+                    shellKids.add(ExplorerIcons.hDivider(dividerColor(theme)).key("exp-d3"));
+                    shellKids.add(ExplorerChrome.statusBar(state, tab, accent, compact));
+
                     El shell = El.column(0).key("exp-shell")
                             .width(vw).height(vh).padAll(0).radius(0).borderWidth(0)
                             .bgColor(theme.bg)
                             .scrollable(false).scrollbarMode(0)
-                            .children(
-                                    ExplorerChrome.tabStrip(state, accent, compact),
-                                    ExplorerChrome.addressBar(state, tab, accent, compact),
-                                    ExplorerIcons.hDivider(dividerColor(theme)).key("exp-d1"),
-                                    actionBar,
-                                    ExplorerIcons.hDivider(dividerColor(theme)).key("exp-d2"),
-                                    workspace,
-                                    ExplorerIcons.hDivider(dividerColor(theme)).key("exp-d3"),
-                                    ExplorerChrome.statusBar(state, tab, accent, compact));
+                            .children(shellKids.toArray(new El[0]));
 
                     return El.stack().width(vw).height(vh).padAll(0)
                             .bgColor(theme.bg).borderWidth(0).radius(0)
@@ -171,13 +184,23 @@ public final class Win11ExplorerApp {
         if (pump.host().node("exp-det-hdr") == null || pump.host().node("exp-det-body") == null)
             throw new AssertionError("Details sticky header and scrollable body must mount");
 
-        // 1b) Compact (small-screen) layout: sidebar collapses, Details stays.
+        // 1b) Compact (small-screen) layout: sidebar collapses, tabs move to a
+        // vertical side rail, top tab strip is dropped to reserve content height.
         boolean compact = Integer.getInteger("lvjb.demo.width", 640) < 600
                 || Integer.getInteger("lvjb.demo.height", 480) < 380;
-        if (compact && pump.host().node("exp-sidebar") != null)
-            throw new AssertionError("Compact layout must collapse the sidebar");
-        if (!compact && pump.host().node("exp-sidebar") == null)
-            throw new AssertionError("Desktop layout must keep the sidebar");
+        if (compact) {
+            if (pump.host().node("exp-sidebar") != null)
+                throw new AssertionError("Compact layout must collapse the sidebar");
+            if (pump.host().node("exp-tab-rail") == null)
+                throw new AssertionError("Compact layout must mount the vertical tab rail");
+            if (pump.host().node("exp-tabs") != null)
+                throw new AssertionError("Compact layout must drop the top tab strip");
+        } else {
+            if (pump.host().node("exp-sidebar") == null)
+                throw new AssertionError("Desktop layout must keep the sidebar");
+            if (pump.host().node("exp-tabs") == null)
+                throw new AssertionError("Desktop layout must keep the top tab strip");
+        }
 
         // 2) Multi-tab: open second tab into Projects subfolder, switch back to Tab 1
         int tab1 = state.activeTab().id;

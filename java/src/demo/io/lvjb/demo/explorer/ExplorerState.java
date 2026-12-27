@@ -89,6 +89,11 @@ public final class ExplorerState {
     public final State<List<ExplorerTab>> tabs;
     public final State<Integer> activeTabId;
 
+    // Compact (small-screen) vertical tab rail: open by default, collapsible
+    // to reclaim width for the file list. Desktop ignores this (horizontal
+    // tab strip is used instead).
+    public final State<Boolean> tabRailOpen = State.of(true);
+
     public final State<Boolean> darkMode = State.of(false);
     public final State<ViewMode> viewMode = State.of(ViewMode.DETAILS);
     public final State<SortBy> sortBy = State.of(SortBy.NAME);

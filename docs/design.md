@@ -1156,18 +1156,23 @@ wire IDs; per-type C vtable; facades stay state-only).
     chrome / file-view builders as overloads whose compact==false branch
     reproduces the EXACT desktop dimensions, so larger resolutions are
     byte-identical (selftest asserts sidebar present desktop / absent
-    compact). Compact collapses the 210px sidebar, shrinks bar heights
-    (tab 48->34, addr 48->34, cmd 50->38, status 30->22), drops the secondary
-    Details columns (Date/Type/Size) to Name+Menu, and reduces row height
-    44->34 / badges / fonts; the selection bar keeps only essential actions
-    (full set stays via the per-row Action Sheet). Trap: a pane that gets
-    its width from a ROW flex on desktop needs an EXPLICIT width(pct100)
-    when it becomes the workspace root under a COLUMN shell in compact,
-    else it shrinks to content width (list pinned to ~130px). Gate both
-    paths headless (run-examples runs the explorer selftest at default AND
-    480x272). Finding: Win11SettingsApp's exit-fade selftest passes on SDL
-    but fails headless (update-leave cleanup) — a pre-existing upstream
-    headless anim-timing gap, separate from this work.
+    compact, top tab strip present desktop / absent compact, side rail
+    present compact). Compact collapses the 210px navigation sidebar AND
+    moves the tabs out of the top strip into a collapsible vertical side
+    rail (ExplorerChrome.tabRail: 40px open with folder-icon tab buttons +
+    add + theme toggle, 24px collapsed expand stub; state.tabRailOpen), so
+    the top tab-strip height is reclaimed for content (4 visible rows vs 3).
+    It also shrinks the remaining bar heights (addr 48->34, cmd 50->38,
+    status 30->22), drops the secondary Details columns (Date/Type/Size) to
+    Name+Menu, and reduces row height 44->34 / badges / fonts; the selection
+    bar keeps only essential actions (full set stays via the per-row Action
+    Sheet). Trap: the compact main pane is a ROW child beside the rail, so
+    flexGrow(1) gives it width — an explicit width(pct100) there would
+    overflow past the rail. Gate both paths headless (run-examples runs the
+    explorer selftest at default AND 480x272). Finding: Win11SettingsApp's
+    exit-fade selftest passes on SDL but fails headless (update-leave
+    cleanup) — a pre-existing upstream headless anim-timing gap, separate
+    from this work.
 
 
 
