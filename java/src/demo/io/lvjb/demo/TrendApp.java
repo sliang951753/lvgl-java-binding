@@ -197,12 +197,17 @@ public final class TrendApp {
         int dragMode = 0;          // 0 idle, 1 deciding (tap?), 3 panning
         int dragStartX, dragStartWin, lastIdx;
         static final int DRAG_THRESHOLD = 8;   // px of travel before a press is a drag
+        // Bumped on gesture transitions (esp. release) to force a recomposition: the
+        // y range auto-fits only when viewResult re-runs, and dragMode/dragYSet are
+        // plain fields (not State) so releasing alone would not re-render the chart.
+        final State<Integer> panRev = State.of(0);
 
         void onChartPoint(int idx, int x, int buckets, int plotW) {
             if (idx < 0) {                       // release / press-lost
                 if (dragMode == 1) placeCursor(lastIdx, buckets);  // it was a tap
                 dragMode = 0;
                 dragYSet = false;                // resume auto-fit y range (LOD persists)
+                panRev.set(panRev.get() + 1);    // force recompose so the y range re-fits NOW
                 return;
             }
             lastIdx = idx;
@@ -304,6 +309,7 @@ public final class TrendApp {
     }
 
     private static El historicalPane(TrendState st, int vw, int vh) {
+        st.panRev.get();   // depend on gesture transitions so release re-fits the y range
         int cw = vw - 24, ch = vh - 215;
         int buckets = Math.max(Math.min(cw - 12, 256), 16);   // SERIES cap 512 -> <=256 buckets
         Decimator.Result r = st.viewResult(buckets);
@@ -491,6 +497,13 @@ public final class TrendApp {
             if (n0.sourceIndex[i] != d0.sourceIndex[i] || n0.values[i] != d0.values[i])
                 throw new AssertionError("drag onset must not change points");
         st.dragMode = 0; st.dragYSet = false;
+        // release must bump panRev so the chart recomposes and the y range re-fits
+        // immediately (not deferred to the next drag's onset)
+        int rev0 = st.panRev.get();
+        st.onChartPoint(10, 100, buckets, plotW);
+        st.onChartPoint(10, 200, buckets, plotW);
+        st.onChartPoint(-1, 0, buckets, plotW);
+        if (st.panRev.get() <= rev0) throw new AssertionError("release must bump panRev (force y re-fit)");
         // a tap (press + release, no travel) places the cursor
         st.onChartPoint(5, 50, buckets, plotW);
         st.onChartPoint(-1, 0, buckets, plotW);

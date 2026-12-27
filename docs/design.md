@@ -1522,7 +1522,10 @@ wire IDs; per-type C vtable; facades stay state-only).
     decimation for drag, so the representation SWITCHED at drag onset and the points
     jumped the instant you dragged; unifying them removes that discontinuity. y range
     auto-fits the visible slice normally and is held fixed during a drag (captured at
-    onset from the current slice, so no vertical jump either). Guard the slice to
+    onset from the current slice, so no vertical jump either). On RELEASE, bump a
+    panRev State the pane reads: dragMode/dragYSet are plain fields, so without a
+    State change the chart would not recompose and the y re-fit would be deferred to
+    the next drag's onset (the "y jumps at the start of the second drag" bug). Guard the slice to
     1..512 (SERIES cap) or the chart throws. CHART_GESTURE(160)+El.onChartGesture remain as an optional
     flick alternative. Gate: ctest 3/3, Java 337/337, base-only OK, examples ALL OK;
     SDL verified tap-places-cursor / drag-always-pans / rigid translation at span
