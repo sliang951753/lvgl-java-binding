@@ -73,11 +73,18 @@ static sub_entry *sub_alloc(lv_obj_t *obj)
 
 static void trampoline(lv_event_t *e)
 {
-    if (g_suppress_depth > 0) return;
+    lv_event_code_t code = lv_event_get_code(e);
+    /* Focus / key feedback is interaction state OWNED by LVGL, not an echo
+     * of a Java-set value (Java never sets focus directly — FOCUS_REQUEST is
+     * a hint, LVGL decides the actual focused object). Report it even inside
+     * the apply suppression window so group focus changes reach Java. */
+    bool focus_feedback = (code == LV_EVENT_FOCUSED ||
+                           code == LV_EVENT_DEFOCUSED ||
+                           code == LV_EVENT_KEY);
+    if (g_suppress_depth > 0 && !focus_feedback) return;
     lv_obj_t *obj = lv_event_get_current_target(e);
     sub_entry *s = sub_find(obj);
     if (!s) return;
-    lv_event_code_t code = lv_event_get_code(e);
     /* H1: ONE ALL-codes hook per object; the mask filters HERE. The old
      * per-code registrations all shared (trampoline, user_data=NULL), so
      * lv_obj_remove_event_cb_with_user_data — which removes ALL matching

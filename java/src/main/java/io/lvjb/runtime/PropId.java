@@ -248,6 +248,19 @@ public final class PropId {
      *  NOT a sibling overlay mirroring geometry through events. */
     public static final int CHART_AREA_FILL = 152;
 
+    /** Phase 3 (A3b) I32: &gt;0 joins the lv_group lazily created for that id;
+     *  0 leaves. The group is recycled when its last member leaves or the
+     *  node is deleted (UAF-safe). Append-only after CHART_AREA_FILL. */
+    public static final int FOCUS_GROUP = 153;
+    /** Phase 3 I32 0/1: 1 binds the node's group to every keypad/encoder
+     *  indev (the active input group); 0 unbinds. */
+    public static final int FOCUS_DEFAULT = 154;
+    /** Phase 3 I32 single-shot trigger: send an incrementing value to call
+     *  lv_group_focus_obj(obj) for modal / page initial focus. Not persistent
+     *  style state — a hint; LVGL owns the actual focus and reports it back
+     *  via FOCUSED / DEFOCUSED events. */
+    public static final int FOCUS_REQUEST = 155;
+
     /** Scroll-by descriptor: raw pixel offsets, optional animation. */
     public static byte[] scrollTo(int dx, int dy, boolean anim) {
         return scrollBlob(dx, dy, anim ? 1 : 0);

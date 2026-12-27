@@ -1321,6 +1321,23 @@ wire IDs; per-type C vtable; facades stay state-only).
     native scrollbar. LazyListTest drives synthetic TYPE_SIZE/TYPE_SCROLL records
     (10000 rows) asserting bounded mounted nodes, window-only mounting, middle
     memo-skip, and micro-scroll no-reconcile; LazyListExample scrolls far + back.
+118. **Declarative lv_group (A3b, append-only Wire 153-155)**: FOCUS_GROUP(153)
+    >0 joins a lazily-created lv_group by id / 0 leaves; FOCUS_DEFAULT(154) binds
+    the group to every KEYPAD+ENCODER indev (lv_indev_set_group) / 0 unbinds;
+    FOCUS_REQUEST(155) is an incrementing single-shot trigger calling
+    lv_group_focus_obj. lvjb_focus.c tracks groups (id->lv_group_t + member
+    count) and node membership; a group is recycled (unbind indevs FIRST, then
+    lv_group_delete) when its last member leaves OR the node is deleted
+    (lvjb_focus_forget in the registry remove hook, while obj is still valid ->
+    UAF-safe). lvjb_focus_reset on bridge_stop recycles all. PITFALLS: (a) the
+    event trampoline suppressed ALL events during apply (echo guard), which
+    swallowed FOCUS_REQUEST-triggered FOCUSED — focus/key feedback is interaction
+    state OWNED by LVGL (Java never sets focus directly), so FOCUSED/DEFOCUSED/
+    KEY are exempt from suppression; (b) lv_group_add_obj AUTO-FOCUSES the first
+    member, so a FOCUS_REQUEST on that same obj is a no-op (no second FOCUSED) —
+    tests must drain the auto-focus event first. test_focus drives the wire
+    (CREATE/UPDATE/DELETE) asserting lazy create/recycle, move-between-groups,
+    delete UAF + indev unbind, and FOCUSED/DEFOCUSED record pairs.
 
 
 

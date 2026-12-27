@@ -349,6 +349,20 @@ enum lvjb_prop_id {
                                        * same coords/scroll as the line —
                                        * desync impossible. SwiftUI AreaMark /
                                        * Compose drawBehind equivalent. */
+    /* Phase 3 (A3b): declarative input groups — append-only, reuse OP_UPDATE.
+     * Focus feedback reuses FOCUSED/DEFOCUSED/KEY events + SCROLL_ON_FOCUS. */
+    LVJB_PROP_FOCUS_GROUP      = 153, /* I32: >0 join the lv_group lazily
+                                       * created for that id; 0 leave. Group
+                                       * recycled when last member leaves or
+                                       * the node is deleted (UAF-safe). */
+    LVJB_PROP_FOCUS_DEFAULT    = 154, /* I32 0/1: 1 binds the node's group to
+                                       * every keypad/encoder indev (active
+                                       * input group); 0 unbinds. */
+    LVJB_PROP_FOCUS_REQUEST    = 155, /* I32 single-shot trigger: an
+                                       * incrementing value calls
+                                       * lv_group_focus_obj(obj) for modal /
+                                       * page initial focus; not persistent
+                                       * style state. */
 };
 
 /** Event mask bits (mirrors EventMask.java). */

@@ -149,6 +149,7 @@ add_library(lvjb_core STATIC
     native/src/core/lvjb_media.c
     native/src/core/lvjb_forms.c
     native/src/core/lvjb_nav.c
+    native/src/core/lvjb_focus.c
     native/src/core/lvjb_display.c
     native/src/core/lvjb_assets.c
     native/src/core/lvjb_media2.c
@@ -278,4 +279,10 @@ if(LVJB_BUILD_TESTS)
     # run tools/run-java-tests.sh first, then ctest picks it up.
     add_test(NAME bridge_and_wire
              COMMAND test_bridge ${CMAKE_CURRENT_SOURCE_DIR}/build/wire-fixture.bin)
+
+    # Phase 3 (A3b): declarative lv_group lifecycle
+    add_executable(test_focus native/test/test_focus.c)
+    target_link_libraries(test_focus PRIVATE lvjb_port)
+    target_link_libraries(test_focus PRIVATE ${LVJB_FREETYPE_LIB})
+    add_test(NAME focus_group COMMAND test_focus)
 endif()

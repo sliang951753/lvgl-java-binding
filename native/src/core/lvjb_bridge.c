@@ -28,6 +28,7 @@
  * takes the same lock internally.
  */
 #include "lvjb/lvjb_bridge.h"
+#include "lvjb/lvjb_focus.h"
 #include "lvjb/lvjb_core.h"
 #include "lvjb/lvjb_os.h"
 #include "lvjb/lvjb_port.h"
@@ -277,6 +278,7 @@ void lvjb_bridge_stop(void)
     g_q_tail = g_q_head;
     lvjb_mutex_unlock(g_q_mutex);
     pool_drain();
+    lvjb_focus_reset();   /* Phase 3: recycle groups + unbind indevs */
     lvjb_atomic_store(&g_stop_req, 0);
 }
 

@@ -9,6 +9,7 @@
 #include "lvjb/lvjb_core.h"
 #include <stdlib.h>
 #include "lvjb/lvjb_batch.h"
+#include "lvjb/lvjb_focus.h"
 #include "lvjb/lvjb_registry.h"
 #include "lvjb/lvjb_widget.h"
 #include "lvjb/lvjb_events.h"
@@ -522,6 +523,13 @@ static int op_update(cursor *c)
                 fprintf(stderr, "lvjb: node %u: ANIM_SEEK rejected\n", id);
             continue;
         }
+        /* Phase 3 (A3b): declarative input groups (generic, any widget). */
+        if (prop == LVJB_PROP_FOCUS_GROUP ||
+            prop == LVJB_PROP_FOCUS_DEFAULT ||
+            prop == LVJB_PROP_FOCUS_REQUEST) {
+            lvjb_focus_apply(obj, id, prop, v.i32);
+            continue;
+        }
         /* A1': a TRANSITION policy on this prop turns the UPDATE into a
          * convergence animation (current -> declared target). Consumed
          * here BEFORE the widget vtable so slider/bar VALUE animates too. */
@@ -590,6 +598,7 @@ static void on_registry_remove(uint32_t id, lv_obj_t *obj)
     /* H1: id comes from the registry — the old code did TEN O(N) reverse
      * lookups of the same obj here (O(N^2) on subtree deletes). */
     lvjb_events_forget(obj);
+    lvjb_focus_forget(id, obj);
     lvjb_anim_forget(id);
     lvjb_vector_forget(id);
     lvjb_layout_forget(id);
