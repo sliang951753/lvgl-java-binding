@@ -396,9 +396,15 @@ Rules:
   parent); SIZE_CHANGED reports it. Spacer + item siblings are all keyed.
 - Verify with `Host.dumpTree()`: mounted node count ≈ visible + 2*overscan, not
   `count`.
+- Inside a keepAlive Navigator page, `El.lazyColumn` remembers its controller
+  across re-renders, so the list keeps its window/scroll when you push a detail
+  page and pop back — it does not go blank (lesson 123). The viewport scrolls
+  vertically only (`scrollMode(LV_DIR_VER)`) and rows use `scrollOnFocus(false)`
+  so keypad focus does not scroll-jump the list on mount.
 
 Source: `LazyListExample` (10000 rows, bounded mounted nodes, scrollToIndex far
-+ back); `LazyListTest`. See lesson 117.
++ back); `LazyListTest`; `HmiConsoleApp` (keepAlive round trip). See lessons
+117, 123, 124.
 
 ## 6j. Input focus groups: FocusGroupScope
 
@@ -686,9 +692,15 @@ El devicesPage() {
                                 () -> detailPage(i))))))));
 }
 
-// detail page: a Configure modal in its OWN group isolates keypad input
-El.when(configureModal.get(), () -> El.scope("modal-slot", () ->
-    FocusGroupScope.provide(2, () -> configureDialog())));
+// detail page: a Configure modal in its OWN group isolates keypad input.
+// The detail page is a STACK whose children are [body column, modal overlay]:
+// the modal must be a SIBLING in a stack (full-window scrim + centered card),
+// NOT a flex child of a column — a flex child flows below the content and is
+// clipped. Structural containers use scrollable(false).padAll(0).borderWidth(0).
+El.stack().width(VW).height(VH).scrollable(false).padAll(0).children(
+    bodyColumn(),                                  // title/info/actions
+    El.when(configureModal.get(), () -> El.scope("modal-slot", () ->
+        FocusGroupScope.provide(2, () -> configureDialog()))));
 ```
 
 What it demonstrates end-to-end (asserted by `DEMO_SELFTEST=1`):
@@ -701,4 +713,4 @@ What it demonstrates end-to-end (asserted by `DEMO_SELFTEST=1`):
 
 `Win11SettingsApp` applies the same FocusGroupScope pattern to its real Fluent
 modals (group 1 shell / group 2 dialog, focusable nav + dialog buttons) — keypad
-input cannot bleed through an open dialog. See lessons 116–120.
+input cannot bleed through an open dialog. See lessons 116–124.
