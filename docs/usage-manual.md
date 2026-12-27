@@ -406,6 +406,58 @@ Source: `LazyListExample` (10000 rows, bounded mounted nodes, scrollToIndex far
 + back); `LazyListTest`; `HmiConsoleApp` (keepAlive round trip). See lessons
 117, 123, 124.
 
+## 6i-2. Variable-height LazyColumn (Batch 4.1)
+
+Rows whose height is not constant — wrapping text, expandable rows, mixed cards.
+Pass a `HeightModel` instead of a fixed pixel height:
+
+```java
+// data-driven height: exact scroll mapping + exact native scrollbar
+El.lazyColumn(
+    rows.length,
+    HeightModel.of(i -> 40 + wrapLines(rows[i]) * 18),  // heightFn: row i -> px
+    2,                                                   // overscan
+    i -> rows[i].id,                                     // keyFn
+    i -> rowView(rows[i]));
+
+// constant height is the same API (the fixed-height MVP path):
+El.lazyColumn(count, HeightModel.fixed(44), 2, keyFn, itemBuilder);
+```
+
+How it stays exact (the Compose / SwiftUI contrast):
+- Compose `LazyColumn` / SwiftUI `List` keep an **anchor** (first visible index +
+  intra-row offset) + a measured cache + an **estimate**, so the scrollbar is
+  approximate until every row is measured. That is the right choice when heights
+  are unknown until layout (Batch 4.2, estimate-and-converge).
+- When heights are **data-driven and known up front**, this binding keeps them
+  **exact** with a `HeightIndex`: a *blocked prefix-sum* (block = 256) storing only
+  per-block totals — O(n/256) memory (~3 KB per 100k rows), not O(n). Per-item
+  heights are re-queried from the `HeightModel` on demand (≤256 scan in the located
+  block). A uniform model takes an O(1) fast path, so fixed-height performance is
+  unchanged.
+
+Controller anchors (Compose-style) + exact programmatic scroll:
+```java
+LazyListController ctl = ...;                 // via LazyList.column(ctl, ...)
+ctl.firstVisibleIndex();                      // item at viewport top
+ctl.firstVisibleItemScrollOffset();           // px of that item scrolled past top
+ctl.windowRange();                            // [first,last] currently mounted
+ctl.scrollToIndex(i);                         // exact pixel target = prefixHeight(i)
+```
+
+Rules:
+- `heightFn` must be cheap and pure (queried during scroll mapping); heights are
+  treated as static for the index's lifetime.
+- Spacers are `prefixHeight(first)` and `totalHeight - prefixHeight(last+1)`, so
+  total scroll height and the native scrollbar ratio stay correct.
+- Same virtualization budget as fixed-height: mounted ≈ visible + 2*overscan;
+  surviving rows memo-skip across a boundary scroll.
+- The remembered-controller keepAlive guarantee (6i / lesson 123) applies here too.
+
+Source: `LazyVariableHeightExample` (5000 rows, 30/50/70px, bounded nodes, exact
+anchor + scrollToIndex far/back); `HeightIndexTest`, `LazyVariableHeightTest`.
+See lesson 125.
+
 ## 6j. Input focus groups: FocusGroupScope
 
 State-driven keypad / encoder / external-keyboard focus — the industrial-HMI

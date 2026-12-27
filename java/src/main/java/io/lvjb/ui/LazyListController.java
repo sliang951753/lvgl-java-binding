@@ -21,6 +21,7 @@ public final class LazyListController {
     int itemHeight = 1;
     int count;
     int overscan;
+    HeightIndex heights;   // Batch 4.1: prefix-sum height index (set by LazyList.column)
 
     final State<Integer> viewportH = State.of(0);
     final State<int[]> window = State.of(new int[]{0, -1});
@@ -41,16 +42,21 @@ public final class LazyListController {
 
     /** Scroll so item {@code index} lands at the top of the viewport. Mounts
      *  the target window immediately (window State) AND issues the SCROLL_TO
-     *  command to position the native scrollbar/inertia. */
+     *  command to position the native scrollbar/inertia. Uses the height index
+     *  for an exact pixel target (variable-height safe). */
     public void scrollToIndex(int index) {
-        if (itemHeight <= 0 || count <= 0) return;
+        if (count <= 0) return;
+        int idx = clamp(index, 0, count - 1);
         int vh = viewportH.get();
-        int f = clamp(index - overscan, 0, count - 1);
-        int l = clamp(index + vh / itemHeight + overscan, 0, count - 1);
+        long target = heights != null ? heights.prefixHeight(idx) : (long) idx * itemHeight;
+        int[] r = heights != null
+                ? heights.rangeForViewport(target, vh, overscan)
+                : new int[]{clamp(idx - overscan, 0, count - 1),
+                            clamp(idx + vh / Math.max(itemHeight, 1) + overscan, 0, count - 1)};
         int[] cur = window.get();
-        if (cur[0] != f || cur[1] != l) window.set(new int[]{f, l});
+        if (cur[0] != r[0] || cur[1] != r[1]) window.set(r);
         if (viewport != null) {
-            int delta = index * itemHeight - scrollY;
+            int delta = (int) (target - scrollY);
             if (delta != 0) {
                 ByteBuffer b = ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN);
                 b.putInt(0);          // x
@@ -63,6 +69,25 @@ public final class LazyListController {
 
     /** Latest scroll_y reported by the viewport (pixels). */
     public int scrollY() { return scrollY; }
+
+    /** Current render window [firstIndex,lastIndex] (inclusive; {0,-1} if empty). */
+    public int[] windowRange() { return window.get(); }
+
+    /** Compose-style anchor: index of the item at the top of the viewport. */
+    public int firstVisibleIndex() {
+        if (count <= 0) return 0;
+        return heights != null ? heights.indexAtOffset(scrollY)
+                : clamp(scrollY / Math.max(itemHeight, 1), 0, count - 1);
+    }
+
+    /** Compose-style anchor: pixel offset of {@link #firstVisibleIndex()} scrolled
+     *  past the top of the viewport (0 .. itemHeight-1). */
+    public int firstVisibleItemScrollOffset() {
+        if (count <= 0) return 0;
+        int idx = firstVisibleIndex();
+        long top = heights != null ? heights.prefixHeight(idx) : (long) idx * itemHeight;
+        return (int) Math.max(0, scrollY - top);
+    }
 
     static int clamp(int v, int lo, int hi) {
         if (hi < lo) return lo;

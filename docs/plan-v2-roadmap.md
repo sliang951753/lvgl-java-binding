@@ -126,3 +126,22 @@ CHART_AREA_FILL=152 后顺序追加(复用 OP_UPDATE):
 
 **门禁**:ctest(lv_group 懒创建/自动回收、节点删除防 UAF、FOCUSED/DEFOCUSED 记录);
 `FocusGroupTest`(契约编码 + 作用域切换);`KeypadFocusExample`(纯键盘/旋钮操作表单与模态)。
+
+---
+
+## Phase 4 — 不定高虚拟表格 + 工业趋势图(进行中)
+
+设计稿:`docs/design-variable-height-and-trends.md`(参考 Compose / SwiftUI)。
+
+| 批次 | 内容 | 状态 | 门禁 |
+|---|---|---|---|
+| 4.1 | 不定高精确路线:HeightModel + HeightIndex(分块前缀和)+ Compose 式锚点 | ✅ 完成 | HeightIndexTest 5/5 + LazyVariableHeightTest 4/4 + LazyVariableHeightExample;Java 330/330 |
+| 4.2 | 不定高估算路线(未知行高,实测收敛)+ contentType 复用 | 待做 | — |
+| 4.3 | 趋势 C 侧:cursor 懒创建/回收 + update-mode + props 156–158 | 待做 | ctest |
+| 4.4 | TrendDataSource + min/max 降采样 + ViewportState | 待做 | Java 契约 |
+| 4.5 | TrendApp demo(实时 + 历史)+ selftest + SDL 视觉 | 待做 | examples + 视觉 |
+| 4.6 | (可选)历史原始采样表接 LazyColumn;多列 lazyGrid | 待做 | — |
+
+4.1 要点:数据驱动行高用分块前缀和(O(n/256) 内存)保持 scrollY↔index 与滚动条精确;
+定高走 O(1) 快路径性能不变;LazyList 定高/不定高统一走 HeightModel/HeightIndex;
+控制器加 firstVisibleIndex/firstVisibleItemScrollOffset/windowRange。lesson 125。

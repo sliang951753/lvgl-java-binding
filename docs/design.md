@@ -1431,6 +1431,23 @@ wire IDs; per-type C vtable; facades stay state-only).
     stack/scrim/card need padAll(0).borderWidth(0) so the scrim fills the window
     and the card aligns CENTER. Demo containers (title bar, list box, action rows)
     likewise scrollable(false) + neutral bg/border to avoid stray chrome.
+125. **Variable-height virtualization via a blocked prefix-sum (Batch 4.1)**: the
+    fixed-height MVP maps scrollY->index with O(1) division; variable heights need
+    a prefix-sum. Compose/SwiftUI keep an anchor (firstVisibleItemIndex + intra-row
+    offset) + a measured cache + an estimate, accepting an approximate scrollbar.
+    For data-driven heights (known up front) we instead keep it EXACT with a
+    HeightIndex: a blocked prefix-sum (BLOCK=256) storing only per-block totals
+    (O(n/256) longs, ~3KB/100k rows), re-querying per-item heights from the
+    HeightModel on demand (<=256 linear scan inside the located block). Uniform
+    models take an O(1) fast path so fixed-height perf is unchanged. LazyList now
+    routes both fixed and variable through HeightModel/HeightIndex; spacers are
+    prefixHeight(first) and totalHeight-prefixHeight(last+1). Controller gains
+    Compose-style firstVisibleIndex()/firstVisibleItemScrollOffset() + windowRange();
+    scrollToIndex uses prefixHeight for an exact pixel target. El.lazyColumn keeps
+    its Remember'd controller (lesson 123) for the variable overload too. The
+    estimate-and-converge route (unknown heights, measured on layout) is Batch 4.2.
+    Gate: HeightIndexTest 5/5 + LazyVariableHeightTest 4/4 + LazyVariableHeightExample
+    (5000 rows 30/50/70px, mounted 11/13). Java 330/330.
 
 
 

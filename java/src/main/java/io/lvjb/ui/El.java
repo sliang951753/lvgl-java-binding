@@ -247,6 +247,19 @@ public final class El {
                 overscan, keyFn, itemBuilder);
     }
 
+    /** Plan v2 Batch 4.1: variable-height virtualized list. {@code model} supplies
+     *  each row's height ({@link HeightModel#fixed} or {@link HeightModel#of});
+     *  a {@link HeightIndex} prefix-sum keeps scroll mapping + scrollbar exact.
+     *  The controller is remembered across re-renders (keepAlive-safe). */
+    public static El lazyColumn(int count, HeightModel model, int overscan,
+                                java.util.function.IntFunction<Object> keyFn,
+                                java.util.function.IntFunction<El> itemBuilder) {
+        LazyListController ctl = Remember.remember(
+                "lazyColumn:" + count + ":var:" + overscan,
+                LazyListController::new);
+        return LazyList.column(ctl, count, model, overscan, keyFn, itemBuilder);
+    }
+
     /** Plan v2 Phase 3: join the ambient {@link FocusGroupScope} group (default
      *  group 1 when no scope) and become clickable. Carries FOCUS_DEFAULT
      *  reactively: 1 while this group is the active input group, else 0 — so a
