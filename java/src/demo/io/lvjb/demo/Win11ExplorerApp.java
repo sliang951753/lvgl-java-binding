@@ -83,17 +83,23 @@ public final class Win11ExplorerApp {
 
                 ExplorerTab tab = state.activeTab();
                 ModalDialog dlg = state.activeDialog.get();
+                // Small-screen (embedded) layout: collapse the sidebar and
+                // compact the chrome below 600x380. Larger viewports keep
+                // the exact desktop layout (compact == false).
+                boolean compact = vw < 600 || vh < 380;
 
                 return ThemeScope.provide(theme, () -> {
-                    El workspace = El.row(0).key("exp-workspace")
-                            .style(PLAIN_SLOT)
-                            .width(Layout.pct(100)).flexGrow(1)
-                            .scrollable(false).scrollbarMode(0)
-                            .children(
-                                    FileViews.sidebar(state, tab, accent),
-                                    El.box().key("exp-vdiv").width(1).height(Layout.pct(100))
-                                            .padAll(0).radius(0).borderWidth(0).bgColor(dividerColor(theme)),
-                                    FileViews.mainPane(state, tab, accent));
+                    El workspace = compact
+                            ? FileViews.mainPane(state, tab, accent, true)
+                            : El.row(0).key("exp-workspace")
+                                    .style(PLAIN_SLOT)
+                                    .width(Layout.pct(100)).flexGrow(1)
+                                    .scrollable(false).scrollbarMode(0)
+                                    .children(
+                                            FileViews.sidebar(state, tab, accent),
+                                            El.box().key("exp-vdiv").width(1).height(Layout.pct(100))
+                                                    .padAll(0).radius(0).borderWidth(0).bgColor(dividerColor(theme)),
+                                            FileViews.mainPane(state, tab, accent));
 
                     boolean hasSel = tab.selectedEntry() != null;
 
@@ -101,22 +107,22 @@ public final class Win11ExplorerApp {
                     // between Primary Command Bar and Contextual Selection Bar so
                     // selecting an item NEVER shifts the file list position.
                     El actionBar = hasSel
-                            ? ExplorerChrome.selectionBar(state, tab, accent)
-                            : ExplorerChrome.commandBar(state, tab, accent);
+                            ? ExplorerChrome.selectionBar(state, tab, accent, compact)
+                            : ExplorerChrome.commandBar(state, tab, accent, compact);
 
                     El shell = El.column(0).key("exp-shell")
                             .width(vw).height(vh).padAll(0).radius(0).borderWidth(0)
                             .bgColor(theme.bg)
                             .scrollable(false).scrollbarMode(0)
                             .children(
-                                    ExplorerChrome.tabStrip(state, accent),
-                                    ExplorerChrome.addressBar(state, tab, accent),
+                                    ExplorerChrome.tabStrip(state, accent, compact),
+                                    ExplorerChrome.addressBar(state, tab, accent, compact),
                                     ExplorerIcons.hDivider(dividerColor(theme)).key("exp-d1"),
                                     actionBar,
                                     ExplorerIcons.hDivider(dividerColor(theme)).key("exp-d2"),
                                     workspace,
                                     ExplorerIcons.hDivider(dividerColor(theme)).key("exp-d3"),
-                                    ExplorerChrome.statusBar(state, tab, accent));
+                                    ExplorerChrome.statusBar(state, tab, accent, compact));
 
                     return El.stack().width(vw).height(vh).padAll(0)
                             .bgColor(theme.bg).borderWidth(0).radius(0)
@@ -164,6 +170,14 @@ public final class Win11ExplorerApp {
         // 1) Initial mount + Details sticky header
         if (pump.host().node("exp-det-hdr") == null || pump.host().node("exp-det-body") == null)
             throw new AssertionError("Details sticky header and scrollable body must mount");
+
+        // 1b) Compact (small-screen) layout: sidebar collapses, Details stays.
+        boolean compact = Integer.getInteger("lvjb.demo.width", 640) < 600
+                || Integer.getInteger("lvjb.demo.height", 480) < 380;
+        if (compact && pump.host().node("exp-sidebar") != null)
+            throw new AssertionError("Compact layout must collapse the sidebar");
+        if (!compact && pump.host().node("exp-sidebar") == null)
+            throw new AssertionError("Desktop layout must keep the sidebar");
 
         // 2) Multi-tab: open second tab into Projects subfolder, switch back to Tab 1
         int tab1 = state.activeTab().id;

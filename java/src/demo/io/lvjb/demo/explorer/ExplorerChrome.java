@@ -29,33 +29,49 @@ import static io.lvjb.demo.explorer.ExplorerTheme.*;
  *   <li><b>Contextual Selection Bar</b> — appears cleanly when an item is selected, putting all item actions ({@code Open}, {@code Cut}, {@code Copy}, {@code Move to}, {@code Rename}, {@code Properties}, {@code Delete}) one tap away.</li>
  *   <li><b>Status Bar</b> — item count, selected item summary, clipboard badge, TTF font indicator, and action feedback.</li>
  * </ul>
+ *
+ * <p>Small-screen support (480x272 embedded): each builder takes a
+ * {@code compact} flag (derived from the viewport in Win11ExplorerApp).
+ * Compact shrinks bar heights, button/pill sizes and fonts, shortens the
+ * breadcrumb, and reduces the selection bar to the essential actions (the
+ * full set stays reachable via the per-row Action Sheet). With
+ * {@code compact == false} every dimension is exactly the original desktop
+ * value, so larger resolutions are byte-identical.
  */
 public final class ExplorerChrome {
 
     private ExplorerChrome() {}
 
-    /** Top Windows 11 multi-tab strip. */
+    /** Top Windows 11 multi-tab strip (desktop dimensions). */
     public static El tabStrip(ExplorerState state, int accent) {
+        return tabStrip(state, accent, false);
+    }
+
+    public static El tabStrip(ExplorerState state, int accent, boolean compact) {
         Theme t = ThemeScope.current();
         List<ExplorerTab> tabs = state.tabs.get();
         int activeId = state.activeTabId.get();
         boolean canClose = tabs.size() > 1;
+        int tabW = compact ? 150 : 204;
+        int tabH = compact ? 28 : 36;
+        int btn = compact ? 28 : 36;
+        int closeSz = compact ? 22 : 26;
 
         List<El> items = new ArrayList<>();
         for (ExplorerTab tab : tabs) {
             boolean active = tab.id == activeId;
             List<El> tabChildren = new ArrayList<>();
             tabChildren.add(El.label().text(DIR).textColor(0xFFE8B339));
-            tabChildren.add(styledText(tab.title(), 13, active, t.text).flexGrow(1));
+            tabChildren.add(styledText(tab.title(), compact ? 12 : 13, active, t.text).flexGrow(1));
             if (canClose) {
-                tabChildren.add(El.button().width(26).height(26).padAll(0).radius(4)
+                tabChildren.add(El.button().width(closeSz).height(closeSz).padAll(0).radius(4)
                         .bgColor(active ? tabActiveBg(t) : tabInactiveBg(t)).borderWidth(0)
                         .onClicked(() -> state.closeTab(tab.id))
                         .children(El.label().text(CLOSE).textColor(secondaryText(t)).align(LvAlign.CENTER)));
             }
-            items.add(El.row(8).key("exp-tab-" + tab.id)
-                    .width(204).height(36).radius(6)
-                    .padAll(6)
+            items.add(El.row(compact ? 5 : 8).key("exp-tab-" + tab.id)
+                    .width(tabW).height(tabH).radius(6)
+                    .padAll(compact ? 4 : 6)
                     .bgColor(active ? tabActiveBg(t) : tabInactiveBg(t))
                     .borderWidth(active ? 1 : 0)
                     .prop(PropId.BORDER_COLOR, Color.of(dividerColor(t)))
@@ -68,7 +84,7 @@ public final class ExplorerChrome {
         }
 
         // "+" Add Tab button (centered symbol)
-        items.add(El.button().key("exp-tab-add").width(36).height(36).padAll(0).radius(6)
+        items.add(El.button().key("exp-tab-add").width(btn).height(btn).padAll(0).radius(6)
                 .bgColor(chromeBg(t)).borderWidth(0)
                 .onClicked(() -> state.openNewTab(null))
                 .children(El.label().text(PLUS).textColor(t.text).align(LvAlign.CENTER)));
@@ -77,11 +93,11 @@ public final class ExplorerChrome {
         items.add(El.spacer().key("exp-tab-sp").style(PLAIN_SLOT).height(1).flexGrow(1));
         boolean dark = state.darkMode.get();
         items.add(actionPill("exp-theme-btn", null, dark ? "Light mode" : "Dark mode",
-                true, hoverBg(t), t.text, t.text, 0, () -> state.darkMode.set(!dark), t));
+                true, hoverBg(t), t.text, t.text, 0, () -> state.darkMode.set(!dark), t, compact));
 
         return El.row(6).key("exp-tabs")
-                .width(Layout.pct(100)).height(48)
-                .padAll(6).radius(0).borderWidth(0)
+                .width(Layout.pct(100)).height(compact ? 34 : 48)
+                .padAll(compact ? 4 : 6).radius(0).borderWidth(0)
                 .bgColor(chromeBg(t))
                 .crossAlign(LvFlexAlign.ALIGN_CENTER)
                 .scrollable(false).scrollbarMode(0)
@@ -90,36 +106,41 @@ public final class ExplorerChrome {
 
     /** Navigation buttons (Back / Forward / Up / Refresh) + Clickable Breadcrumb Address Bar. */
     public static El addressBar(ExplorerState state, ExplorerTab tab, int accent) {
+        return addressBar(state, tab, accent, false);
+    }
+
+    public static El addressBar(ExplorerState state, ExplorerTab tab, int accent, boolean compact) {
         Theme t = ThemeScope.current();
         boolean canBack = !tab.backStack.isEmpty();
         boolean canFwd  = !tab.forwardStack.isEmpty();
         boolean canUp   = tab.currentDir.getParent() != null;
 
         List<Path> crumbs = FileOps.breadcrumbs(tab.currentDir);
-        int start = Math.max(0, crumbs.size() - 5);
+        int start = Math.max(0, crumbs.size() - (compact ? 3 : 5));
+        int crumbFont = compact ? 11 : 13;
         List<El> crumbEls = new ArrayList<>();
         if (start > 0) {
-            crumbEls.add(styledText("...", 13, false, secondaryText(t)));
-            crumbEls.add(styledText(">", 12, false, secondaryText(t)));
+            crumbEls.add(styledText("...", crumbFont, false, secondaryText(t)));
+            crumbEls.add(styledText(">", compact ? 10 : 12, false, secondaryText(t)));
         }
         for (int i = start; i < crumbs.size(); i++) {
             Path seg = crumbs.get(i);
             boolean isLast = (i == crumbs.size() - 1);
             if (i > start) {
-                crumbEls.add(styledText(">", 12, false, secondaryText(t)));
+                crumbEls.add(styledText(">", compact ? 10 : 12, false, secondaryText(t)));
             }
-            crumbEls.add(El.row(0).width(Layout.contentSize()).height(28).padAll(6).radius(4)
+            crumbEls.add(El.row(0).width(Layout.contentSize()).height(compact ? 22 : 28).padAll(compact ? 4 : 6).radius(4)
                     .bgColor(isLast ? selectedBg(t) : surfaceBg(t)).borderWidth(0)
                     .prop(PropId.CLICKABLE, 1)
                     .mainAlign(LvFlexAlign.ALIGN_CENTER)
                     .crossAlign(LvFlexAlign.ALIGN_CENTER)
                     .scrollable(false).scrollbarMode(0)
                     .onClicked(() -> state.navigate(seg))
-                    .children(styledText(FileOps.segmentLabel(seg), 13, isLast, isLast ? accent : t.text)));
+                    .children(styledText(FileOps.segmentLabel(seg), crumbFont, isLast, isLast ? accent : t.text)));
         }
 
-        El breadcrumbBox = El.row(4).flexGrow(1).height(36)
-                .padAll(4).radius(6)
+        El breadcrumbBox = El.row(4).flexGrow(1).height(compact ? 28 : 36)
+                .padAll(compact ? 3 : 4).radius(6)
                 .bgColor(surfaceBg(t))
                 .borderWidth(1).prop(PropId.BORDER_COLOR, Color.of(dividerColor(t)))
                 .crossAlign(LvFlexAlign.ALIGN_CENTER)
@@ -128,15 +149,15 @@ public final class ExplorerChrome {
 
         return El.row(6).key("exp-addr")
                 .style(CHROME_BAR_SLOT)
-                .width(Layout.pct(100)).height(48)
+                .width(Layout.pct(100)).height(compact ? 34 : 48)
                 .crossAlign(LvFlexAlign.ALIGN_CENTER)
                 .scrollable(false).scrollbarMode(0)
                 .children(
-                        navIconBtn(LEFT, canBack, state::goBack, t),
-                        navIconBtn(RIGHT, canFwd, state::goForward, t),
-                        navIconBtn(UP, canUp, state::goUp, t),
-                        navIconBtn(REFRESH, true, state::refresh, t),
-                        folderHeroCanvas(26),
+                        navIconBtn(LEFT, canBack, state::goBack, t, compact),
+                        navIconBtn(RIGHT, canFwd, state::goForward, t, compact),
+                        navIconBtn(UP, canUp, state::goUp, t, compact),
+                        navIconBtn(REFRESH, true, state::refresh, t, compact),
+                        folderHeroCanvas(compact ? 20 : 26),
                         breadcrumbBox);
     }
 
@@ -145,6 +166,10 @@ public final class ExplorerChrome {
      * {@code + New Folder} | Clipboard ({@code Paste} + clear) | {@code Folder Info} | Segmented {@code Details / Tiles}.
      */
     public static El commandBar(ExplorerState state, ExplorerTab tab, int accent) {
+        return commandBar(state, tab, accent, false);
+    }
+
+    public static El commandBar(ExplorerState state, ExplorerTab tab, int accent, boolean compact) {
         Theme t = ThemeScope.current();
         ClipboardMode cm = state.clipboardMode.get();
         boolean hasClip = cm != ClipboardMode.NONE && state.clipboardPath.get() != null;
@@ -155,42 +180,43 @@ public final class ExplorerChrome {
                 : "Paste";
 
         El viewSwitch = El.row(2).key("cmd-view-seg")
-                .width(Layout.contentSize()).height(36).padAll(3).radius(6)
+                .width(Layout.contentSize()).height(compact ? 28 : 36).padAll(compact ? 2 : 3).radius(6)
                 .bgColor(chromeBg(t))
                 .borderWidth(1).prop(PropId.BORDER_COLOR, Color.of(dividerColor(t)))
                 .crossAlign(LvFlexAlign.ALIGN_CENTER)
                 .scrollable(false).scrollbarMode(0)
                 .children(
                         segBtn("seg-det", LIST, "Details", !isTiles, accent,
-                                () -> state.viewMode.set(ViewMode.DETAILS), t),
+                                () -> state.viewMode.set(ViewMode.DETAILS), t, compact),
                         segBtn("seg-tiles", IMAGE, "Tiles", isTiles, accent,
-                                () -> state.viewMode.set(ViewMode.TILES), t));
+                                () -> state.viewMode.set(ViewMode.TILES), t, compact));
 
+        int divH = compact ? 18 : 22;
         List<El> items = new ArrayList<>();
         items.add(actionPill("cmd-new", PLUS, "New Folder", true,
-                accent, 0xFFFFFFFF, 0xFFFFFFFF, 0, state::openNewFolderDialog, t));
-        items.add(vDivider(dividerColor(t), 22).key("cmd-v1"));
+                accent, 0xFFFFFFFF, 0xFFFFFFFF, 0, state::openNewFolderDialog, t, compact));
+        items.add(vDivider(dividerColor(t), divH).key("cmd-v1"));
         items.add(actionPill("cmd-paste", PASTE, pasteLabel, hasClip,
                 hasClip ? accent : toolbarBg(t),
                 hasClip ? 0xFFFFFFFF : disabledText(t),
                 hasClip ? 0xFFFFFFFF : disabledText(t),
                 hasClip ? 0 : 1,
-                state::pasteHere, t));
+                state::pasteHere, t, compact));
         if (hasClip) {
-            items.add(El.button().key("cmd-clip-clear").width(32).height(34).padAll(0).radius(6)
+            items.add(El.button().key("cmd-clip-clear").width(compact ? 28 : 32).height(compact ? 28 : 34).padAll(0).radius(6)
                     .bgColor(hoverBg(t)).borderWidth(0)
                     .onClicked(state::clearClipboard)
                     .children(El.label().text(CLOSE).textColor(secondaryText(t)).align(LvAlign.CENTER)));
         }
-        items.add(vDivider(dividerColor(t), 22).key("cmd-v2"));
+        items.add(vDivider(dividerColor(t), divH).key("cmd-v2"));
         items.add(actionPill("cmd-finfo", SETTINGS, "Folder info", true,
-                toolbarBg(t), t.text, t.text, 1, state::openFolderProperties, t));
+                toolbarBg(t), t.text, t.text, 1, state::openFolderProperties, t, compact));
         items.add(El.spacer().key("cmd-sp").style(PLAIN_SLOT).height(1).flexGrow(1));
         items.add(viewSwitch);
 
-        return El.row(8).key("exp-cmd")
+        return El.row(compact ? 5 : 8).key("exp-cmd")
                 .style(CHROME_BAR_SLOT)
-                .width(Layout.pct(100)).height(50)
+                .width(Layout.pct(100)).height(compact ? 38 : 50)
                 .crossAlign(LvFlexAlign.ALIGN_CENTER)
                 .scrollable(false).scrollbarMode(0)
                 .children(items.toArray(new El[0]));
@@ -202,41 +228,50 @@ public final class ExplorerChrome {
      * centered touch buttons scoped to the selected item.
      */
     public static El selectionBar(ExplorerState state, ExplorerTab tab, int accent) {
+        return selectionBar(state, tab, accent, false);
+    }
+
+    public static El selectionBar(ExplorerState state, ExplorerTab tab, int accent, boolean compact) {
         Theme t = ThemeScope.current();
         FileEntry sel = tab.selectedEntry();
         if (sel == null) return null;
 
+        int divH = compact ? 18 : 22;
         List<El> items = new ArrayList<>();
-        items.add(fileBadge(sel, 24).key("sel-ico"));
-        items.add(styledText(truncate(sel.name, 22), 13, true, accent).key("sel-name"));
-        items.add(vDivider(dividerColor(t), 22).key("sel-v1"));
+        items.add(fileBadge(sel, compact ? 20 : 24).key("sel-ico"));
+        items.add(styledText(truncate(sel.name, compact ? 12 : 22), compact ? 12 : 13, true, accent).key("sel-name"));
+        items.add(vDivider(dividerColor(t), divH).key("sel-v1"));
 
         if (sel.isDirectory) {
             items.add(actionPill("sel-open", DIR, "Open", true,
-                    accent, 0xFFFFFFFF, 0xFFFFFFFF, 0, state::openSelected, t));
+                    accent, 0xFFFFFFFF, 0xFFFFFFFF, 0, state::openSelected, t, compact));
         }
         items.add(actionPill("sel-cut", CUT, "Cut", true,
-                surfaceBg(t), t.text, t.text, 1, state::cutSelected, t));
+                surfaceBg(t), t.text, t.text, 1, state::cutSelected, t, compact));
         items.add(actionPill("sel-copy", COPY, "Copy", true,
-                surfaceBg(t), t.text, t.text, 1, state::copySelected, t));
-        items.add(actionPill("sel-move", SHUFFLE, "Move to", true,
-                surfaceBg(t), t.text, t.text, 1, state::openMoveToDialog, t));
-        items.add(actionPill("sel-rename", EDIT, "Rename", true,
-                surfaceBg(t), t.text, t.text, 1, state::openRenameDialog, t));
-        items.add(actionPill("sel-props", SETTINGS, "Properties", true,
-                surfaceBg(t), t.text, t.text, 1, state::openProperties, t));
+                surfaceBg(t), t.text, t.text, 1, state::copySelected, t, compact));
+        // Compact keeps the essentials; Move/Rename/Properties stay reachable
+        // via the per-row Action Sheet so the bar fits a narrow viewport.
+        if (!compact) {
+            items.add(actionPill("sel-move", SHUFFLE, "Move to", true,
+                    surfaceBg(t), t.text, t.text, 1, state::openMoveToDialog, t, false));
+            items.add(actionPill("sel-rename", EDIT, "Rename", true,
+                    surfaceBg(t), t.text, t.text, 1, state::openRenameDialog, t, false));
+            items.add(actionPill("sel-props", SETTINGS, "Properties", true,
+                    surfaceBg(t), t.text, t.text, 1, state::openProperties, t, false));
+        }
         items.add(actionPill("sel-del", TRASH, "Delete", true,
-                surfaceBg(t), 0xFFC42B1C, 0xFFC42B1C, 1, state::openDeleteDialog, t));
+                surfaceBg(t), 0xFFC42B1C, 0xFFC42B1C, 1, state::openDeleteDialog, t, compact));
 
         items.add(El.spacer().key("sel-sp").style(PLAIN_SLOT).height(1).flexGrow(1));
-        items.add(El.button().key("sel-clear").width(32).height(32).padAll(0).radius(6)
+        items.add(El.button().key("sel-clear").width(compact ? 28 : 32).height(compact ? 28 : 32).padAll(0).radius(6)
                 .bgColor(surfaceBg(t)).borderWidth(1).prop(PropId.BORDER_COLOR, Color.of(dividerColor(t)))
                 .onClicked(state::clearSelection)
                 .children(El.label().text(CLOSE).textColor(secondaryText(t)).align(LvAlign.CENTER)));
 
-        return El.row(8).key("exp-sel-bar")
-                .width(Layout.pct(100)).height(50)
-                .padAll(8).radius(0).borderWidth(0)
+        return El.row(compact ? 5 : 8).key("exp-sel-bar")
+                .width(Layout.pct(100)).height(compact ? 38 : 50)
+                .padAll(compact ? 4 : 8).radius(0).borderWidth(0)
                 .bgColor(selectedBg(t))
                 .crossAlign(LvFlexAlign.ALIGN_CENTER)
                 .scrollable(false).scrollbarMode(0)
@@ -245,6 +280,10 @@ public final class ExplorerChrome {
 
     /** Bottom Status Bar showing item counts, clipboard status, font info, and last action. */
     public static El statusBar(ExplorerState state, ExplorerTab tab, int accent) {
+        return statusBar(state, tab, accent, false);
+    }
+
+    public static El statusBar(ExplorerState state, ExplorerTab tab, int accent, boolean compact) {
         Theme t = ThemeScope.current();
         FileEntry sel = tab.selectedEntry();
         String countText = tab.totalEntries + (tab.totalEntries == 1 ? " item" : " items")
@@ -257,23 +296,28 @@ public final class ExplorerChrome {
                 : (cm == ClipboardMode.COPY ? "Clipboard: Copy " : "Clipboard: Cut ")
                   + FileOps.segmentLabel(state.clipboardPath.get());
 
-        return El.row(12).key("exp-status")
-                .width(Layout.pct(100)).height(30)
-                .padAll(6).radius(0).borderWidth(0)
+        int font = compact ? 10 : 12;
+        List<El> kids = new ArrayList<>();
+        kids.add(styledText(countText + selText, font, false, t.text));
+        if (!clipText.isEmpty())
+            kids.add(styledText("• " + clipText, font, true, accent));
+        kids.add(El.spacer().style(PLAIN_SLOT).height(1).flexGrow(1));
+        kids.add(styledText(state.statusMessage.get(), font, false, secondaryText(t)));
+        if (!compact)   // font indicator is desktop-only chrome
+            kids.add(styledText("• " + ExplorerTheme.loadedFontName(), 11, false, secondaryText(t)));
+
+        return El.row(compact ? 6 : 12).key("exp-status")
+                .width(Layout.pct(100)).height(compact ? 22 : 30)
+                .padAll(compact ? 3 : 6).radius(0).borderWidth(0)
                 .bgColor(chromeBg(t))
                 .crossAlign(LvFlexAlign.ALIGN_CENTER)
                 .scrollable(false).scrollbarMode(0)
-                .children(
-                        styledText(countText + selText, 12, false, t.text),
-                        El.when(!clipText.isEmpty(), () -> styledText("• " + clipText, 12, true, accent)),
-                        El.spacer().style(PLAIN_SLOT).height(1).flexGrow(1),
-                        styledText(state.statusMessage.get(), 12, false, secondaryText(t)),
-                        styledText("• " + ExplorerTheme.loadedFontName(), 11, false, secondaryText(t)));
+                .children(kids.toArray(new El[0]));
     }
 
-    /** Centered square navigation icon button (36x34). */
-    private static El navIconBtn(String sym, boolean enabled, El.Handler onClick, Theme t) {
-        return El.button().width(36).height(34).padAll(0).radius(6)
+    /** Centered square navigation icon button (36x34 desktop, 28x26 compact). */
+    private static El navIconBtn(String sym, boolean enabled, El.Handler onClick, Theme t, boolean compact) {
+        return El.button().width(compact ? 28 : 36).height(compact ? 26 : 34).padAll(0).radius(6)
                 .bgColor(toolbarBg(t)).borderWidth(0)
                 .onClicked(enabled ? onClick : () -> {})
                 .children(El.label().text(sym)
@@ -288,15 +332,15 @@ public final class ExplorerChrome {
      */
     private static El actionPill(String key, String sym, String label, boolean enabled,
                                  int bg, int iconColor, int textColor, int borderW,
-                                 El.Handler onClick, Theme t) {
+                                 El.Handler onClick, Theme t, boolean compact) {
         List<El> kids = new ArrayList<>();
         if (sym != null) {
             kids.add(El.label().text(sym).textColor(iconColor));
         }
-        kids.add(styledText(label, 12, bg != toolbarBg(t) && bg != surfaceBg(t) && bg != hoverBg(t), textColor));
+        kids.add(styledText(label, compact ? 11 : 12, bg != toolbarBg(t) && bg != surfaceBg(t) && bg != hoverBg(t), textColor));
 
-        El row = El.row(6).key(key)
-                .width(Layout.contentSize()).height(34).padAll(8).radius(6)
+        El row = El.row(compact ? 4 : 6).key(key)
+                .width(Layout.contentSize()).height(compact ? 28 : 34).padAll(compact ? 5 : 8).radius(6)
                 .bgColor(bg)
                 .borderWidth(borderW)
                 .prop(PropId.BORDER_COLOR, Color.of(enabled ? dividerColor(t) : (dividerColor(t) & 0x00FFFFFF) | 0x44000000))
@@ -310,9 +354,9 @@ public final class ExplorerChrome {
 
     /** Segmented view-mode button (Details | Tiles). */
     private static El segBtn(String key, String sym, String label, boolean active,
-                             int accent, El.Handler onClick, Theme t) {
-        return El.row(5).key(key)
-                .width(Layout.contentSize()).height(28).padAll(6).radius(4)
+                             int accent, El.Handler onClick, Theme t, boolean compact) {
+        return El.row(compact ? 4 : 5).key(key)
+                .width(Layout.contentSize()).height(compact ? 24 : 28).padAll(compact ? 4 : 6).radius(4)
                 .bgColor(active ? surfaceBg(t) : chromeBg(t))
                 .borderWidth(0)
                 .prop(PropId.CLICKABLE, 1)
@@ -322,7 +366,7 @@ public final class ExplorerChrome {
                 .onClicked(onClick)
                 .children(
                         El.label().text(sym).textColor(active ? accent : secondaryText(t)),
-                        styledText(label, 12, active, active ? t.text : secondaryText(t)));
+                        styledText(label, compact ? 11 : 12, active, active ? t.text : secondaryText(t)));
     }
 
     private static String truncate(String s, int max) {

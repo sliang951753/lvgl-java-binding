@@ -26,6 +26,13 @@ import static io.lvjb.demo.explorer.ExplorerTheme.*;
  * Left Navigation Pane (Quick Access + Drives) and Right File Pane
  * (Details view with sticky column headers + per-row touch Action Sheet button,
  * and Large Tiles touch grid view).
+ *
+ * <p>Small-screen support (480x272 embedded): the {@code compact} flag —
+ * derived from the viewport in Win11ExplorerApp — trims pane padding, drops
+ * the secondary Details columns (Date / Type / Size) down to Name + Menu,
+ * and shrinks row height / badges / tiles. The sidebar collapse is handled
+ * by the caller. With {@code compact == false} every dimension is exactly
+ * the original desktop value, so larger resolutions are byte-identical.
  */
 public final class FileViews {
 
@@ -86,12 +93,19 @@ public final class FileViews {
                         styledText(label, 13, active, t.text).flexGrow(1));
     }
 
-    /** Right main file pane: sticky header + scrollable Details list OR touch Tiles grid. */
+    /** Right main file pane (desktop dimensions). */
     public static El mainPane(ExplorerState state, ExplorerTab tab, int accent) {
+        return mainPane(state, tab, accent, false);
+    }
+
+    /** Right main file pane: sticky header + scrollable Details list OR touch
+     *  Tiles grid. {@code compact} trims padding for small screens. */
+    public static El mainPane(ExplorerState state, ExplorerTab tab, int accent, boolean compact) {
         Theme t = ThemeScope.current();
+        int pad = compact ? 8 : 28;
         if (tab.error != null) {
-            return El.column(12).key("exp-main-err")
-                    .style(SURFACE_SLOT).flexGrow(1).height(Layout.pct(100)).padAll(28)
+            El err = El.column(12).key("exp-main-err")
+                    .style(SURFACE_SLOT).flexGrow(1).height(Layout.pct(100)).padAll(pad)
                     .scrollable(false).scrollbarMode(0)
                     .children(
                             El.label().text(WARNING).textColor(0xFFC42B1C),
@@ -99,48 +113,58 @@ public final class FileViews {
                             El.button().height(36).padAll(10).bgColor(accent).radius(6)
                                     .onClicked(state::goUp)
                                     .children(styledText("Go to parent folder", 13, true, 0xFFFFFFFF).align(LvAlign.CENTER)));
+            return compact ? err.width(Layout.pct(100)) : err;
         }
         if (state.viewMode.get() == ViewMode.TILES) {
-            return tilesPane(state, tab, accent, t);
+            return tilesPane(state, tab, accent, t, compact);
         }
-        return detailsPane(state, tab, accent, t);
+        return detailsPane(state, tab, accent, t, compact);
     }
 
     /** Details view: sticky sortable column header + independently scrolling file list with per-row action button. */
-    private static El detailsPane(ExplorerState state, ExplorerTab tab, int accent, Theme t) {
+    private static El detailsPane(ExplorerState state, ExplorerTab tab, int accent, Theme t, boolean compact) {
         SortBy sort = state.sortBy.get();
         boolean asc = state.sortAsc.get();
         String arrow = asc ? " ^" : " v";
 
-        El colHeader = El.row(8).key("exp-det-hdr")
-                .width(Layout.pct(100)).height(36)
-                .padAll(8).radius(0).borderWidth(0)
+        // Compact drops Date / Type / Size columns (Name + Menu only) so the
+        // name never gets squeezed off a narrow viewport.
+        List<El> hdrCells = new ArrayList<>();
+        hdrCells.add(sortHdrBtn("Name" + (sort == SortBy.NAME ? arrow : ""),
+                () -> state.toggleSort(SortBy.NAME), t, compact).flexGrow(1));
+        if (!compact) {
+            hdrCells.add(sortHdrBtn("Date modified" + (sort == SortBy.MODIFIED ? arrow : ""),
+                    () -> state.toggleSort(SortBy.MODIFIED), t, false).width(142));
+            hdrCells.add(styledText("Type", 12, true, secondaryText(t)).width(106));
+            hdrCells.add(sortHdrBtn("Size" + (sort == SortBy.SIZE ? arrow : ""),
+                    () -> state.toggleSort(SortBy.SIZE), t, false).width(80));
+        }
+        hdrCells.add(styledText("Menu", compact ? 10 : 11, true, secondaryText(t)).width(compact ? 34 : 40));
+
+        El colHeader = El.row(compact ? 4 : 8).key("exp-det-hdr")
+                .width(Layout.pct(100)).height(compact ? 28 : 36)
+                .padAll(compact ? 4 : 8).radius(0).borderWidth(0)
                 .bgColor(surfaceBg(t))
                 .crossAlign(LvFlexAlign.ALIGN_CENTER)
                 .scrollable(false).scrollbarMode(0)
-                .children(
-                        sortHdrBtn("Name" + (sort == SortBy.NAME ? arrow : ""),
-                                () -> state.toggleSort(SortBy.NAME), t).flexGrow(1),
-                        sortHdrBtn("Date modified" + (sort == SortBy.MODIFIED ? arrow : ""),
-                                () -> state.toggleSort(SortBy.MODIFIED), t).width(142),
-                        styledText("Type", 12, true, secondaryText(t)).width(106),
-                        sortHdrBtn("Size" + (sort == SortBy.SIZE ? arrow : ""),
-                                () -> state.toggleSort(SortBy.SIZE), t).width(80),
-                        styledText("Menu", 11, true, secondaryText(t)).width(40));
+                .children(hdrCells.toArray(new El[0]));
 
         Path cutTarget = state.clipboardMode.get() == ClipboardMode.CUT ? state.clipboardPath.get() : null;
         List<El> rows = new ArrayList<>();
         if (tab.entries.isEmpty()) {
             rows.add(El.column(8).key("exp-empty").style(PLAIN_SLOT)
-                    .width(Layout.pct(100)).height(Layout.contentSize()).padAll(36)
+                    .width(Layout.pct(100)).height(Layout.contentSize()).padAll(compact ? 16 : 36)
                     .crossAlign(LvFlexAlign.ALIGN_CENTER)
                     .scrollable(false).scrollbarMode(0)
                     .children(
-                            folderHeroCanvas(54),
-                            styledText("This folder is empty", 15, true, secondaryText(t)),
+                            folderHeroCanvas(compact ? 40 : 54),
+                            styledText("This folder is empty", compact ? 13 : 15, true, secondaryText(t)),
                             styledText("Tap '+ New Folder' to create one or 'Paste' to drop files here.",
                                     12, false, secondaryText(t))));
         } else {
+            int rowH = compact ? 34 : 44;
+            int badge = compact ? 22 : 28;
+            int nameFont = compact ? 12 : 13;
             for (FileEntry e : tab.entries) {
                 boolean selected = e.path.equals(tab.selectedPath);
                 boolean isCut = e.path.equals(cutTarget);
@@ -148,7 +172,7 @@ public final class FileViews {
                 String displayName = isCut ? e.name + " (cut)" : e.name;
 
                 // Per-row touch action button (replaces right-click context menu!)
-                El moreBtn = El.button().width(36).height(30).padAll(0).radius(6)
+                El moreBtn = El.button().width(compact ? 30 : 36).height(compact ? 26 : 30).padAll(0).radius(6)
                         .bgColor(selected ? surfaceBg(t) : hoverBg(t))
                         .borderWidth(selected ? 1 : 0)
                         .prop(PropId.BORDER_COLOR, Color.of(dividerColor(t)))
@@ -156,52 +180,61 @@ public final class FileViews {
                         .children(El.label().text(BARS).textColor(selected ? accent : secondaryText(t))
                                 .align(LvAlign.CENTER));
 
-                rows.add(El.row(10).key("row-" + e.path.toString())
+                List<El> cells = new ArrayList<>();
+                cells.add(fileBadge(e, badge));
+                cells.add(styledText(displayName, nameFont, selected, nameCol).flexGrow(1));
+                if (!compact) {
+                    cells.add(styledText(FileOps.formatDate(e.lastModifiedMs), 12, false, secondaryText(t)).width(142));
+                    cells.add(styledText(e.typeLabel, 12, false, secondaryText(t)).width(106));
+                    cells.add(styledText(e.isDirectory ? "" : FileOps.formatSize(e.size), 12, false, secondaryText(t)).width(80));
+                }
+                cells.add(moreBtn);
+
+                rows.add(El.row(compact ? 6 : 10).key("row-" + e.path.toString())
                         .style(selected ? ROW_SELECTED_SLOT : ROW_SLOT)
-                        .width(Layout.pct(100)).height(44)
+                        .width(Layout.pct(100)).height(rowH)
                         .prop(PropId.CLICKABLE, 1)
                         .crossAlign(LvFlexAlign.ALIGN_CENTER)
                         .scrollable(false).scrollbarMode(0)
                         .onClicked(() -> state.tapEntry(e))
-                        .children(
-                                fileBadge(e, 28),
-                                styledText(displayName, 13, selected, nameCol).flexGrow(1),
-                                styledText(FileOps.formatDate(e.lastModifiedMs), 12, false, secondaryText(t)).width(142),
-                                styledText(e.typeLabel, 12, false, secondaryText(t)).width(106),
-                                styledText(e.isDirectory ? "" : FileOps.formatSize(e.size), 12, false, secondaryText(t)).width(80),
-                                moreBtn));
+                        .children(cells.toArray(new El[0])));
             }
         }
 
         El scrollBody = El.column(3).key("exp-det-body")
                 .style(SURFACE_SLOT)
                 .width(Layout.pct(100)).flexGrow(1)
-                .padAll(8)
+                .padAll(compact ? 4 : 8)
                 .scrollable(true)
                 .children(rows.toArray(new El[0]));
 
-        return El.column(0).key("exp-main-det")
+        El main = El.column(0).key("exp-main-det")
                 .style(SURFACE_SLOT)
                 .flexGrow(1).height(Layout.pct(100))
                 .scrollable(false).scrollbarMode(0)
                 .children(colHeader, hDivider(dividerColor(t)).key("exp-det-div"), scrollBody);
+        // compact: the pane is the workspace root under a COLUMN shell, so it
+        // needs an explicit full width (desktop gets width from the row flex).
+        return compact ? main.width(Layout.pct(100)) : main;
     }
 
-    /** Touch-friendly Large Tiles grid view (4 tiles per row, centered both axes). */
-    private static El tilesPane(ExplorerState state, ExplorerTab tab, int accent, Theme t) {
+    /** Touch-friendly Large Tiles grid view (4 tiles per row desktop, 3 compact). */
+    private static El tilesPane(ExplorerState state, ExplorerTab tab, int accent, Theme t, boolean compact) {
         Path cutTarget = state.clipboardMode.get() == ClipboardMode.CUT ? state.clipboardPath.get() : null;
         List<El> gridRows = new ArrayList<>();
+        int tileH = compact ? 86 : 118;
+        int badge = compact ? 34 : 46;
 
         if (tab.entries.isEmpty()) {
             gridRows.add(El.column(8).key("exp-tiles-empty").style(PLAIN_SLOT)
-                    .width(Layout.pct(100)).height(Layout.contentSize()).padAll(36)
+                    .width(Layout.pct(100)).height(Layout.contentSize()).padAll(compact ? 16 : 36)
                     .crossAlign(LvFlexAlign.ALIGN_CENTER)
                     .scrollable(false).scrollbarMode(0)
                     .children(
-                            folderHeroCanvas(54),
-                            styledText("This folder is empty", 15, true, secondaryText(t))));
+                            folderHeroCanvas(compact ? 40 : 54),
+                            styledText("This folder is empty", compact ? 13 : 15, true, secondaryText(t))));
         } else {
-            final int cols = 4;
+            final int cols = compact ? 3 : 4;
             for (int i = 0; i < tab.entries.size(); i += cols) {
                 List<El> rowTiles = new ArrayList<>();
                 for (int c = 0; c < cols; c++) {
@@ -212,20 +245,20 @@ public final class FileViews {
                         boolean isCut = e.path.equals(cutTarget);
                         rowTiles.add(El.column(6).key("tile-" + e.path.toString())
                                 .style(selected ? TILE_SELECTED_SLOT : TILE_SLOT)
-                                .flexGrow(1).height(118)
+                                .flexGrow(1).height(tileH)
                                 .prop(PropId.CLICKABLE, 1)
                                 .mainAlign(LvFlexAlign.ALIGN_CENTER)
                                 .crossAlign(LvFlexAlign.ALIGN_CENTER)
                                 .scrollable(false).scrollbarMode(0)
                                 .onClicked(() -> state.tapEntry(e))
                                 .children(
-                                        fileBadge(e, 46),
-                                        styledText(truncate(e.name, 18), 12, selected, isCut ? secondaryText(t) : t.text),
+                                        fileBadge(e, badge),
+                                        styledText(truncate(e.name, compact ? 12 : 18), 12, selected, isCut ? secondaryText(t) : t.text),
                                         styledText(e.isDirectory ? "Folder" : FileOps.formatSize(e.size),
                                                 11, false, secondaryText(t))));
                     } else {
                         rowTiles.add(El.spacer().key("tile-pad-" + i + "-" + c)
-                                .style(PLAIN_SLOT).flexGrow(1).height(118));
+                                .style(PLAIN_SLOT).flexGrow(1).height(tileH));
                     }
                 }
                 gridRows.add(El.row(10).key("trow-" + i).style(PLAIN_SLOT)
@@ -235,22 +268,23 @@ public final class FileViews {
             }
         }
 
-        return El.column(10).key("exp-main-tiles")
+        El tiles = El.column(10).key("exp-main-tiles")
                 .style(SURFACE_SLOT)
                 .flexGrow(1).height(Layout.pct(100))
-                .padAll(14)
+                .padAll(compact ? 8 : 14)
                 .scrollable(true)
                 .children(gridRows.toArray(new El[0]));
+        return compact ? tiles.width(Layout.pct(100)) : tiles;
     }
 
-    private static El sortHdrBtn(String label, El.Handler onClick, Theme t) {
-        return El.row(0).height(26).padAll(4).radius(4)
+    private static El sortHdrBtn(String label, El.Handler onClick, Theme t, boolean compact) {
+        return El.row(0).height(compact ? 22 : 26).padAll(4).radius(4)
                 .bgColor(surfaceBg(t)).borderWidth(0)
                 .prop(PropId.CLICKABLE, 1)
                 .crossAlign(LvFlexAlign.ALIGN_CENTER)
                 .scrollable(false).scrollbarMode(0)
                 .onClicked(onClick)
-                .children(styledText(label, 12, true, secondaryText(t)));
+                .children(styledText(label, compact ? 11 : 12, true, secondaryText(t)));
     }
 
     private static String truncate(String s, int max) {
