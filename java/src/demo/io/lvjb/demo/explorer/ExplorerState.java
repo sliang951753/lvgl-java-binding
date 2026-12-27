@@ -89,10 +89,11 @@ public final class ExplorerState {
     public final State<List<ExplorerTab>> tabs;
     public final State<Integer> activeTabId;
 
-    // Compact (small-screen) vertical tab rail: open by default, collapsible
-    // to reclaim width for the file list. Desktop ignores this (horizontal
-    // tab strip is used instead).
-    public final State<Boolean> tabRailOpen = State.of(true);
+    // Compact (small-screen) Edge-style vertical tabs: a narrow icon rail is
+    // always shown; expanding slides out a named-tab panel that OVERLAYS the
+    // content (animated). false = collapsed rail, true = expanded overlay.
+    // Desktop ignores this (horizontal tab strip is used instead).
+    public final State<Boolean> tabRailExpanded = State.of(false);
 
     public final State<Boolean> darkMode = State.of(false);
     public final State<ViewMode> viewMode = State.of(ViewMode.DETAILS);

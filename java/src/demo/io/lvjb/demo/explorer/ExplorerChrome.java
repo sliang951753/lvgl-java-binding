@@ -9,6 +9,8 @@ import io.lvjb.generated.LvFlexAlign;
 import io.lvjb.runtime.Color;
 import io.lvjb.runtime.Layout;
 import io.lvjb.runtime.PropId;
+import io.lvjb.runtime.StyleDescriptor;
+import io.lvjb.runtime.Transition;
 import io.lvjb.ui.El;
 import io.lvjb.ui.Theme;
 import io.lvjb.ui.ThemeScope;
@@ -104,56 +106,120 @@ public final class ExplorerChrome {
                 .children(items.toArray(new El[0]));
     }
 
-    /** Compact vertical tab rail (small screens): tabs become icon buttons in
-     *  a collapsible left rail, freeing the top tab-strip height for content.
-     *  Open = 40px rail (tabs + add + theme toggle); collapsed = 24px expand
-     *  stub. Desktop uses the horizontal {@link #tabStrip} instead. */
+    /** Compact Edge-style vertical tabs: a narrow (40px) icon rail that is
+     *  always visible (favicons + add + theme). The expand toggle slides out
+     *  {@link #tabRailOverlay}, a named-tab panel that OVERLAYS the content
+     *  with an animation. Desktop uses the horizontal {@link #tabStrip}. */
     public static El tabRail(ExplorerState state, int accent) {
         Theme t = ThemeScope.current();
-        boolean open = state.tabRailOpen.get();
         List<ExplorerTab> tabs = state.tabs.get();
         int activeId = state.activeTabId.get();
 
         List<El> items = new ArrayList<>();
-        // collapse / expand toggle
-        items.add(El.button().key("exp-rail-toggle").width(open ? 32 : 20).height(26).padAll(0).radius(6)
+        // expand toggle: slide the named panel out over the content
+        items.add(El.button().key("exp-rail-toggle").width(32).height(26).padAll(0).radius(6)
                 .bgColor(toolbarBg(t)).borderWidth(0)
-                .onClicked(() -> state.tabRailOpen.set(!open))
-                .children(El.label().text(open ? LEFT : RIGHT).textColor(t.text).align(LvAlign.CENTER)));
-
-        if (open) {
-            for (ExplorerTab tab : tabs) {
-                boolean active = tab.id == activeId;
-                items.add(El.button().key("exp-rail-tab-" + tab.id).width(32).height(34).padAll(0).radius(6)
-                        .bgColor(active ? selectedBg(t) : chromeBg(t))
-                        .borderWidth(active ? 1 : 0)
-                        .prop(PropId.BORDER_COLOR, Color.of(active ? accent : dividerColor(t)))
-                        .prop(PropId.CLICKABLE, 1)
-                        .transition(ANIM_BG)
-                        .onClicked(() -> state.switchTab(tab.id))
-                        .children(El.label().text(DIR).textColor(active ? accent : 0xFFE8B339).align(LvAlign.CENTER)));
-            }
-            // add tab
-            items.add(El.button().key("exp-rail-add").width(32).height(30).padAll(0).radius(6)
-                    .bgColor(chromeBg(t)).borderWidth(0)
-                    .onClicked(() -> state.openNewTab(null))
-                    .children(El.label().text(PLUS).textColor(t.text).align(LvAlign.CENTER)));
-            items.add(El.spacer().key("exp-rail-sp").style(PLAIN_SLOT).width(1).flexGrow(1));
-            // theme toggle (D = switch to dark, L = switch to light)
-            boolean dark = state.darkMode.get();
-            items.add(El.button().key("exp-rail-theme").width(32).height(28).padAll(0).radius(6)
-                    .bgColor(hoverBg(t)).borderWidth(0)
-                    .onClicked(() -> state.darkMode.set(!dark))
-                    .children(styledText(dark ? "L" : "D", 12, true, t.text).align(LvAlign.CENTER)));
+                .onClicked(() -> state.tabRailExpanded.set(true))
+                .children(El.label().text(RIGHT).textColor(t.text).align(LvAlign.CENTER)));
+        for (ExplorerTab tab : tabs) {
+            boolean active = tab.id == activeId;
+            items.add(El.button().key("exp-rail-tab-" + tab.id).width(32).height(34).padAll(0).radius(6)
+                    .bgColor(active ? selectedBg(t) : chromeBg(t))
+                    .borderWidth(active ? 1 : 0)
+                    .prop(PropId.BORDER_COLOR, Color.of(active ? accent : dividerColor(t)))
+                    .prop(PropId.CLICKABLE, 1)
+                    .transition(ANIM_BG)
+                    .onClicked(() -> state.switchTab(tab.id))
+                    .children(El.label().text(DIR).textColor(active ? accent : 0xFFE8B339).align(LvAlign.CENTER)));
         }
+        // add tab
+        items.add(El.button().key("exp-rail-add").width(32).height(30).padAll(0).radius(6)
+                .bgColor(chromeBg(t)).borderWidth(0)
+                .onClicked(() -> state.openNewTab(null))
+                .children(El.label().text(PLUS).textColor(t.text).align(LvAlign.CENTER)));
+        items.add(El.spacer().key("exp-rail-sp").style(PLAIN_SLOT).width(1).flexGrow(1));
+        // theme toggle (D = switch to dark, L = switch to light)
+        boolean dark = state.darkMode.get();
+        items.add(El.button().key("exp-rail-theme").width(32).height(28).padAll(0).radius(6)
+                .bgColor(hoverBg(t)).borderWidth(0)
+                .onClicked(() -> state.darkMode.set(!dark))
+                .children(styledText(dark ? "L" : "D", 12, true, t.text).align(LvAlign.CENTER)));
 
         return El.column(4).key("exp-tab-rail")
-                .width(open ? 40 : 24).height(Layout.pct(100))
+                .width(40).height(Layout.pct(100))
                 .padAll(3).radius(0).borderWidth(0)
                 .bgColor(chromeBg(t))
                 .crossAlign(LvFlexAlign.ALIGN_CENTER)
                 .scrollable(true)
                 .children(items.toArray(new El[0]));
+    }
+
+    /** Expanded Edge-style tab panel: slides out (ANIM_RAIL_ENTER width 40->180
+     *  + fade) OVER the content with a dismiss scrim, listing each tab's icon
+     *  + name. Shown only while {@code tabRailExpanded}; selecting a tab or
+     *  tapping the scrim collapses it back to the icon rail. The panel is
+     *  FLOATING so it overlays without resizing the content underneath. */
+    public static El tabRailOverlay(ExplorerState state, int accent) {
+        return El.when(state.tabRailExpanded.get(), () -> {
+            Theme t = ThemeScope.current();
+            List<ExplorerTab> tabs = state.tabs.get();
+            int activeId = state.activeTabId.get();
+
+            List<El> rows = new ArrayList<>();
+            // collapse header
+            rows.add(El.row(8).key("exp-rail-collapse").width(Layout.pct(100)).height(28).padAll(6).radius(6)
+                    .bgColor(toolbarBg(t)).borderWidth(0).crossAlign(LvFlexAlign.ALIGN_CENTER)
+                    .onClicked(() -> state.tabRailExpanded.set(false))
+                    .children(El.label().text(LEFT).textColor(t.text),
+                            styledText("Tabs", 13, true, t.text).flexGrow(1)));
+            for (ExplorerTab tab : tabs) {
+                boolean active = tab.id == activeId;
+                rows.add(El.row(8).key("exp-rail-name-" + tab.id).width(Layout.pct(100)).height(36).padAll(6).radius(6)
+                        .bgColor(active ? selectedBg(t) : chromeBg(t))
+                        .borderWidth(active ? 1 : 0)
+                        .prop(PropId.BORDER_COLOR, Color.of(active ? accent : dividerColor(t)))
+                        .prop(PropId.CLICKABLE, 1).crossAlign(LvFlexAlign.ALIGN_CENTER)
+                        .transition(ANIM_BG)
+                        .onClicked(() -> { state.switchTab(tab.id); state.tabRailExpanded.set(false); })
+                        .children(El.label().text(DIR).textColor(active ? accent : 0xFFE8B339),
+                                styledText(tab.title(), 13, active, t.text).flexGrow(1)));
+            }
+            rows.add(El.row(8).key("exp-rail-add-name").width(Layout.pct(100)).height(34).padAll(6).radius(6)
+                    .bgColor(chromeBg(t)).borderWidth(0).crossAlign(LvFlexAlign.ALIGN_CENTER)
+                    .onClicked(() -> { state.openNewTab(null); state.tabRailExpanded.set(false); })
+                    .children(El.label().text(PLUS).textColor(t.text),
+                            styledText("New tab", 13, false, t.text).flexGrow(1)));
+            rows.add(El.spacer().key("exp-rail-sp2").style(PLAIN_SLOT).width(1).flexGrow(1));
+            boolean dark = state.darkMode.get();
+            rows.add(El.row(8).key("exp-rail-theme-name").width(Layout.pct(100)).height(32).padAll(6).radius(6)
+                    .bgColor(hoverBg(t)).borderWidth(0).crossAlign(LvFlexAlign.ALIGN_CENTER)
+                    .onClicked(() -> state.darkMode.set(!dark))
+                    .children(styledText(dark ? "L" : "D", 12, true, t.text),
+                            styledText(dark ? "Light mode" : "Dark mode", 12, false, t.text).flexGrow(1)));
+
+            El panel = El.column(4).key("exp-rail-panel")
+                    .width(180).height(Layout.pct(100)).padAll(6).radius(0)
+                    .align(LvAlign.TOP_LEFT)
+                    .bgColor(chromeBg(t))
+                    .borderWidth(1).prop(PropId.BORDER_COLOR, Color.of(dividerColor(t)))
+                    .prop(PropId.FLOATING, 1)
+                    .prop(PropId.SHADOW, StyleDescriptor.shadow(24, 4, 0, 0, Color.of(0xFF000000), 90))
+                    .prop(PropId.ANIM_TIMELINE, ANIM_RAIL_ENTER)
+                    .prop(PropId.ANIM_PLAY, Transition.PLAYING)
+                    .scrollable(true)
+                    .children(rows.toArray(new El[0]));
+
+            El scrim = El.box().key("exp-rail-scrim")
+                    .width(Layout.pct(100)).height(Layout.pct(100)).padAll(0).radius(0).borderWidth(0)
+                    .bgColor(0x66000000).prop(PropId.CLICKABLE, 1)
+                    .scrollable(false).scrollbarMode(0)
+                    .onClicked(() -> state.tabRailExpanded.set(false));
+
+            return El.stack().key("exp-rail-overlay")
+                    .width(Layout.pct(100)).height(Layout.pct(100)).padAll(0)
+                    .style(PLAIN_SLOT).scrollable(false).scrollbarMode(0)
+                    .children(scrim, panel);
+        });
     }
 
     /** Navigation buttons (Back / Forward / Up / Refresh) + Clickable Breadcrumb Address Bar. */

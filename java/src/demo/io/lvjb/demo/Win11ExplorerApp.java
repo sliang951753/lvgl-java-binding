@@ -90,13 +90,20 @@ public final class Win11ExplorerApp {
 
                 return ThemeScope.provide(theme, () -> {
                     El workspace = compact
-                            ? El.row(0).key("exp-workspace")
+                            ? El.stack().key("exp-workspace")
                                     .style(PLAIN_SLOT)
                                     .width(Layout.pct(100)).flexGrow(1)
                                     .scrollable(false).scrollbarMode(0)
                                     .children(
-                                            ExplorerChrome.tabRail(state, accent),
-                                            FileViews.mainPane(state, tab, accent, true))
+                                            // base layer: icon rail + content (full width)
+                                            El.row(0).key("exp-base").style(PLAIN_SLOT)
+                                                    .width(Layout.pct(100)).height(Layout.pct(100))
+                                                    .scrollable(false).scrollbarMode(0)
+                                                    .children(
+                                                            ExplorerChrome.tabRail(state, accent),
+                                                            FileViews.mainPane(state, tab, accent, true)),
+                                            // Edge-style expanded tab panel overlays the content
+                                            ExplorerChrome.tabRailOverlay(state, accent))
                             : El.row(0).key("exp-workspace")
                                     .style(PLAIN_SLOT)
                                     .width(Layout.pct(100)).flexGrow(1)
@@ -195,6 +202,19 @@ public final class Win11ExplorerApp {
                 throw new AssertionError("Compact layout must mount the vertical tab rail");
             if (pump.host().node("exp-tabs") != null)
                 throw new AssertionError("Compact layout must drop the top tab strip");
+            // Edge-style vertical tabs: collapsed icon rail by default; expanding
+            // mounts the named overlay panel, collapsing removes it.
+            if (pump.host().node("exp-rail-panel") != null)
+                throw new AssertionError("Compact tab panel must start collapsed");
+            state.tabRailExpanded.set(true);
+            pump.tick();
+            if (pump.host().node("exp-rail-panel") == null
+                    || pump.host().node("exp-rail-name-" + state.activeTab().id) == null)
+                throw new AssertionError("Expanding must mount the named tab overlay panel");
+            state.tabRailExpanded.set(false);
+            pump.tick();
+            if (pump.host().node("exp-rail-panel") != null)
+                throw new AssertionError("Collapsing must remove the tab overlay panel");
         } else {
             if (pump.host().node("exp-sidebar") == null)
                 throw new AssertionError("Desktop layout must keep the sidebar");

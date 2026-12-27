@@ -826,6 +826,15 @@ bool lvjb_anim_play_set(lv_obj_t *obj, uint32_t node_id, int32_t state)
         case 2:                                 /* paused: freeze pose */
             lv_anim_timeline_pause(n->tl);
             n->seek = lv_anim_timeline_get_progress(n->tl);
+            /* Exit-interrupts-enter (Compose/SwiftUI): a paused timeline keeps
+             * its driver anim registered, and that driver re-poses the tracks
+             * every tick — fighting any exit transition retargeting the same
+             * prop (OPA), so the exit never converges and ANIM_READY never
+             * fires. Drop the driver + spawned entry anims now; the obj keeps
+             * its current (frozen) style pose, and a subsequent exit transition
+             * owns the prop alone. The timeline object stays valid for a later
+             * PLAYING resume. */
+            lv_anim_delete(obj, NULL);
             break;
     }
     n->play_state = (uint8_t)state;

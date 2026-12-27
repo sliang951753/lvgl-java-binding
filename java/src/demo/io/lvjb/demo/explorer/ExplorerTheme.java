@@ -39,6 +39,12 @@ public final class ExplorerTheme {
             .add(0, PropId.OPA, Transition.Curve.EASE_OUT, 0, 255, 150)
             .build();
     public static final byte[] ANIM_MODAL_EXIT = Transition.of(PropId.OPA, 110, Transition.Curve.EASE_OUT);
+    /** Edge-style vertical-tab panel slide-out: width grows from the collapsed
+     *  rail (40) to the named panel (180) while fading in, overlaying content. */
+    public static final byte[] ANIM_RAIL_ENTER = Transition.timeline()
+            .add(0, PropId.WIDTH, Transition.Curve.EASE_OUT, 40, 180, 180)
+            .add(0, PropId.OPA, Transition.Curve.EASE_OUT, 0, 255, 150)
+            .build();
 
     // TTF font registration state (set once at startup)
     private static volatile boolean ttfLoaded;

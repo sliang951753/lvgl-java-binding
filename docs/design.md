@@ -1212,6 +1212,33 @@ wire IDs; per-type C vtable; facades stay state-only).
     Trap: a keyed spacer among unkeyed siblings trips El.validateKeys
     ("mixed keyed/unkeyed siblings") — keep sibling keying consistent (the
     pinned-title innerBody must be unkeyed to match the unkeyed title).
+112. **Pausing an enter timeline must DELETE its anims, not just freeze it**:
+    the residual headless exit-fade flake (~1/3 of runs) survived the Java
+    beginExit ANIM_PLAY=PAUSED fix because lv_anim_timeline_pause only stops
+    the timeline advancing — its DRIVER anim stays registered and re-poses
+    every track each tick, fighting the exit transition retargeting the same
+    prop (OPA). The exit OPA never converged, ANIM_READY never fired, and the
+    scope cleanup (update-leave / climate-leave) stalled. Fix in C
+    lvjb_anim_play_set case 2 (PAUSED): after pausing + recording seek,
+    lv_anim_delete(obj, NULL) drops the driver + spawned entry anims; the obj
+    keeps its frozen style pose and the subsequent exit transition owns the
+    prop alone (timeline object stays valid for a later PLAYING resume).
+    Diagnosed by instrumenting beginExit/exit-done: failing runs logged
+    beginExit for the page but never exit-done. Settings 5/5 + SmartHome 3/3
+    headless after the fix; ctest 2/2 + SDL smoke unchanged.
+113. **Edge-style vertical tabs (compact)**: the small-screen tab rail is a
+    narrow (40px) icon strip that is ALWAYS visible (favicons + add + theme);
+    the expand toggle slides out a named-tab panel that OVERLAYS the content
+    (does not resize it). Implementation: compact workspace becomes a stack
+    [base row (icon rail + full-width mainPane), tabRailOverlay]; the overlay
+    is El.when(tabRailExpanded) -> stack [dismiss scrim, FLOATING panel
+    align TOP_LEFT width 180 with ANIM_RAIL_ENTER timeline (WIDTH 40->180 +
+    OPA fade, 180ms)]. Panel rows show icon + tab.title(); selecting a tab or
+    tapping the scrim collapses back to the icon rail. tabRailOpen renamed
+    tabRailExpanded (default false = collapsed). Selftest pins: panel absent
+    by default, present (with named active-tab row) when expanded, absent
+    after collapse. Verified the slide-out mid-frame (~155px between 40 and
+    180) to confirm the width animation actually plays.
 
 
 
