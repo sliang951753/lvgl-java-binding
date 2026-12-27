@@ -29,10 +29,22 @@ public final class LazyList {
     private LazyList() {}
 
     /** Build a virtualized column with an external controller (for
-     *  {@link LazyListController#scrollToIndex}). */
+     *  {@link LazyListController#scrollToIndex}). The memo dep defaults to the
+     *  key, so surviving rows skip re-render across a scroll. */
     public static El column(LazyListController ctl, int count, int itemHeightPx,
                             int overscan, IntFunction<Object> keyFn,
                             IntFunction<El> itemBuilder) {
+        return column(ctl, count, itemHeightPx, overscan, keyFn, keyFn, itemBuilder);
+    }
+
+    /** As above with a separate memo-dep function: {@code keyFn} gives the
+     *  stable identity key, {@code depFn} gives the content version. Use it
+     *  when row content depends on state outside the key (e.g. a selection
+     *  highlight) — bump the dep when that state changes so visible rows
+     *  re-render, while pure scrolling (dep unchanged) still memo-skips. */
+    public static El column(LazyListController ctl, int count, int itemHeightPx,
+                            int overscan, IntFunction<Object> keyFn,
+                            IntFunction<Object> depFn, IntFunction<El> itemBuilder) {
         if (count < 0) throw new IllegalArgumentException("count >= 0");
         if (itemHeightPx <= 0) throw new IllegalArgumentException("itemHeightPx > 0");
         if (overscan < 0) overscan = 0;
@@ -44,6 +56,14 @@ public final class LazyList {
             int vh = ctl.viewportH.get();
             int[] w = ctl.window.get();
             int first = w[0], last = w[1];
+            if (last < 0 && vh > 0 && n > 0) {
+                // Viewport height known but window not yet initialized (e.g. a
+                // reused viewport after bindView reset, whose size did not change
+                // so no fresh SIZE_CHANGED fires): derive the top window so items
+                // mount immediately.
+                first = clamp(ctl.scrollY / h - over, 0, n - 1);
+                last = clamp((ctl.scrollY + vh) / h + over, 0, n - 1);
+            }
 
             List<El> kids = new ArrayList<>();
             kids.add(El.box().key("lazy-top").width(Layout.pct(100))
@@ -51,7 +71,8 @@ public final class LazyList {
             for (int i = first; i <= last && i < n; i++) {
                 final int idx = i;
                 Object k = keyFn.apply(idx);
-                kids.add(El.scope("lazy-item-" + k, k, () -> itemBuilder.apply(idx)));
+                Object dep = depFn.apply(idx);
+                kids.add(El.scope("lazy-item-" + k, dep, () -> itemBuilder.apply(idx)));
             }
             int bottomH = (n - 1 - last) * h;
             if (bottomH < 0) bottomH = 0;

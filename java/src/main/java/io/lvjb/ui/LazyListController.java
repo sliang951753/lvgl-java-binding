@@ -24,6 +24,20 @@ public final class LazyListController {
 
     final State<Integer> viewportH = State.of(0);
     final State<int[]> window = State.of(new int[]{0, -1});
+    private Object viewKey;
+
+    /** Bind this controller to a logical view (e.g. a directory). When the key
+     *  changes, reset the scroll position + window to the top while KEEPING the
+     *  resolved viewport height — so a reused viewport (whose size did not
+     *  change, hence no fresh SIZE_CHANGED) still mounts its window immediately.
+     *  Call once per render before {@link LazyList#column}. */
+    public void bindView(Object key) {
+        if (!java.util.Objects.equals(viewKey, key)) {
+            viewKey = key;
+            scrollY = 0;
+            window.set(new int[]{0, -1});
+        }
+    }
 
     /** Scroll so item {@code index} lands at the top of the viewport. Mounts
      *  the target window immediately (window State) AND issues the SCROLL_TO

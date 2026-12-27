@@ -11,6 +11,9 @@ import io.lvjb.runtime.Color;
 import io.lvjb.runtime.Layout;
 import io.lvjb.runtime.PropId;
 import io.lvjb.ui.El;
+import io.lvjb.ui.LazyList;
+import io.lvjb.ui.LazyListController;
+import io.lvjb.ui.Remember;
 import io.lvjb.ui.Theme;
 import io.lvjb.ui.ThemeScope;
 
@@ -160,72 +163,93 @@ public final class FileViews {
                 .children(hdrCells.toArray(new El[0]));
 
         Path cutTarget = state.clipboardMode.get() == ClipboardMode.CUT ? state.clipboardPath.get() : null;
-        List<El> rows = new ArrayList<>();
+        El body;
         if (tab.entries.isEmpty()) {
-            rows.add(El.column(8).key("exp-empty").style(PLAIN_SLOT)
-                    .width(Layout.pct(100)).height(Layout.contentSize()).padAll(compact ? 16 : 36)
+            body = El.column(8).key("exp-empty").style(PLAIN_SLOT)
+                    .width(Layout.pct(100)).flexGrow(1).height(Layout.pct(100)).padAll(compact ? 16 : 36)
                     .crossAlign(LvFlexAlign.ALIGN_CENTER)
                     .scrollable(false).scrollbarMode(0)
                     .children(
                             folderHeroCanvas(compact ? 40 : 54),
                             styledText("This folder is empty", compact ? 13 : 15, true, secondaryText(t)),
                             styledText("Tap '+ New Folder' to create one or 'Paste' to drop files here.",
-                                    12, false, secondaryText(t))));
+                                    12, false, secondaryText(t)));
         } else {
+            // Virtualized file list (Plan v2 LazyColumn): a directory with
+            // thousands of entries mounts only the visible window + overscan,
+            // so open/scroll cost is O(viewport), not O(entry count). Rows are
+            // fixed height; the memo dep carries selection + cut state so the
+            // highlight stays reactive while pure scrolling memo-skips.
             int rowH = compact ? 34 : 44;
+            int stride = rowH + 3;                 // preserve the 3px row gap
             int badge = compact ? 22 : 28;
             int nameFont = compact ? 12 : 13;
-            for (FileEntry e : tab.entries) {
-                boolean selected = e.path.equals(tab.selectedPath);
-                boolean isCut = e.path.equals(cutTarget);
-                int nameCol = isCut ? secondaryText(t) : t.text;
-                String displayName = isCut ? e.name + " (cut)" : e.name;
-
-                // Per-row touch action button (replaces right-click context menu!)
-                El moreBtn = El.button().width(compact ? 30 : 36).height(compact ? 26 : 30).padAll(0).radius(6)
-                        .bgColor(selected ? surfaceBg(t) : hoverBg(t))
-                        .borderWidth(selected ? 1 : 0)
-                        .prop(PropId.BORDER_COLOR, Color.of(dividerColor(t)))
-                        .onClicked(() -> state.openActionSheet(e))
-                        .children(El.label().text(BARS).textColor(selected ? accent : secondaryText(t))
-                                .align(LvAlign.CENTER));
-
-                List<El> cells = new ArrayList<>();
-                cells.add(fileBadge(e, badge));
-                cells.add(styledText(displayName, nameFont, selected, nameCol).flexGrow(1));
-                if (showCols) {
-                    cells.add(styledText(FileOps.formatDate(e.lastModifiedMs), 12, false, secondaryText(t)).width(142));
-                    cells.add(styledText(e.typeLabel, 12, false, secondaryText(t)).width(106));
-                    cells.add(styledText(e.isDirectory ? "" : FileOps.formatSize(e.size), 12, false, secondaryText(t)).width(80));
-                }
-                cells.add(moreBtn);
-
-                rows.add(El.row(compact ? 6 : 10).key("row-" + e.path.toString())
-                        .style(selected ? ROW_SELECTED_SLOT : ROW_SLOT)
-                        .width(Layout.pct(100)).height(rowH)
-                        .prop(PropId.CLICKABLE, 1)
-                        .crossAlign(LvFlexAlign.ALIGN_CENTER)
-                        .scrollable(false).scrollbarMode(0)
-                        .onClicked(() -> state.tapEntry(e))
-                        .children(cells.toArray(new El[0])));
-            }
+            List<FileEntry> entries = tab.entries;
+            // One shared controller per Details viewport: viewportH persists across
+            // tab/dir changes (the reused viewport's size is unchanged, so no fresh
+            // SIZE_CHANGED fires); bindView resets scroll to top on tab/dir change.
+            LazyListController ctl = Remember.rememberValue(
+                    "explorer-details-list", LazyListController::new);
+            ctl.bindView(tab.id + "|" + tab.currentDir);
+            El lazy = LazyList.column(ctl, entries.size(), stride, 2,
+                    i -> entries.get(i).path.toString(),
+                    i -> entries.get(i).path.toString() + "|" + tab.selectedPath + "|" + cutTarget,
+                    i -> El.column(0).height(stride).width(Layout.pct(100))
+                            .scrollable(false).borderWidth(0)
+                            .children(detailsRow(state, entries.get(i), tab, t, compact,
+                                    showCols, cutTarget, accent, rowH, badge, nameFont)));
+            body = El.box().key("exp-det-body").style(SURFACE_SLOT)
+                    .flexGrow(1).width(Layout.pct(100))
+                    .padAll(compact ? 4 : 8)
+                    .scrollable(false).scrollbarMode(0)
+                    .children(lazy);
         }
-
-        El scrollBody = El.column(3).key("exp-det-body")
-                .style(SURFACE_SLOT)
-                .width(Layout.pct(100)).flexGrow(1)
-                .padAll(compact ? 4 : 8)
-                .scrollable(true)
-                .children(rows.toArray(new El[0]));
 
         El main = El.column(0).key("exp-main-det")
                 .style(SURFACE_SLOT)
                 .flexGrow(1).height(Layout.pct(100))
                 .scrollable(false).scrollbarMode(0)
-                .children(colHeader, hDivider(dividerColor(t)).key("exp-det-div"), scrollBody);
+                .children(colHeader, hDivider(dividerColor(t)).key("exp-det-div"), body);
         // compact: the pane sits in the workspace ROW beside the tab rail, so
         // flexGrow(1) gives it the remaining width (no explicit width needed).
         return main;
+    }
+
+    /** One fixed-height Details row (badge + name + optional columns + action). */
+    private static El detailsRow(ExplorerState state, FileEntry e, ExplorerTab tab, Theme t,
+                                 boolean compact, boolean showCols, Path cutTarget, int accent,
+                                 int rowH, int badge, int nameFont) {
+        boolean selected = e.path.equals(tab.selectedPath);
+        boolean isCut = e.path.equals(cutTarget);
+        int nameCol = isCut ? secondaryText(t) : t.text;
+        String displayName = isCut ? e.name + " (cut)" : e.name;
+
+        El moreBtn = El.button().width(compact ? 30 : 36).height(compact ? 26 : 30).padAll(0).radius(6)
+                .bgColor(selected ? surfaceBg(t) : hoverBg(t))
+                .borderWidth(selected ? 1 : 0)
+                .prop(PropId.BORDER_COLOR, Color.of(dividerColor(t)))
+                .onClicked(() -> state.openActionSheet(e))
+                .children(El.label().text(BARS).textColor(selected ? accent : secondaryText(t))
+                        .align(LvAlign.CENTER));
+
+        List<El> cells = new ArrayList<>();
+        cells.add(fileBadge(e, badge));
+        cells.add(styledText(displayName, nameFont, selected, nameCol).flexGrow(1));
+        if (showCols) {
+            cells.add(styledText(FileOps.formatDate(e.lastModifiedMs), 12, false, secondaryText(t)).width(142));
+            cells.add(styledText(e.typeLabel, 12, false, secondaryText(t)).width(106));
+            cells.add(styledText(e.isDirectory ? "" : FileOps.formatSize(e.size), 12, false, secondaryText(t)).width(80));
+        }
+        cells.add(moreBtn);
+
+        return El.row(compact ? 6 : 10).key("row-" + e.path.toString())
+                .style(selected ? ROW_SELECTED_SLOT : ROW_SLOT)
+                .width(Layout.pct(100)).height(rowH)
+                .prop(PropId.CLICKABLE, 1)
+                .crossAlign(LvFlexAlign.ALIGN_CENTER)
+                .scrollable(false).scrollbarMode(0)
+                .onClicked(() -> state.tapEntry(e))
+                .children(cells.toArray(new El[0]));
     }
 
     /** Touch-friendly Large Tiles grid view (4 tiles per row desktop, 3 compact). */

@@ -10,6 +10,9 @@ import io.lvjb.demo.explorer.ExplorerState.ViewMode;
 import io.lvjb.demo.explorer.ExplorerTheme;
 import io.lvjb.demo.explorer.FileOps;
 import io.lvjb.demo.explorer.FileOps.FileEntry;
+import io.lvjb.runtime.Node;
+import io.lvjb.runtime.PropId;
+import java.util.Objects;
 import io.lvjb.demo.explorer.FileViews;
 import io.lvjb.runtime.EventDispatcher;
 import io.lvjb.runtime.Layout;
@@ -331,9 +334,42 @@ public final class Win11ExplorerApp {
         if (Files.exists(sandbox.resolve("Projects").resolve("Docs")))
             throw new AssertionError("Delete modal must remove Docs folder");
 
+        // 9) LazyColumn virtualization: a large directory mounts only the visible
+        // window + overscan, and selection stays reactive through the memo dep.
+        state.viewMode.set(ViewMode.DETAILS);
+        Path big = sandbox.resolve("BigDir");
+        Files.createDirectories(big);
+        for (int i = 0; i < 1200; i++) Files.write(big.resolve("file-" + i + ".txt"), new byte[0]);
+        state.navigate(big);
+        for (int i = 0; i < 20; i++) { pump.tick(); try { Thread.sleep(2); } catch (InterruptedException ignored) {} }
+        if (state.activeTab().totalEntries < 1200)
+            throw new AssertionError("BigDir must list 1200 entries");
+        int mounted = countLazy(pump.host().dumpTree());
+        if (mounted <= 0 || mounted >= 100)
+            throw new AssertionError("LazyColumn must virtualize 1200 files, mounted=" + mounted);
+        FileEntry first = state.activeTab().entries.get(0);
+        Object styleBefore = pump.host().node("row-" + first.path).get(PropId.STYLES);
+        state.tapEntry(first);
+        pump.tick();
+        if (!first.path.equals(state.activeTab().selectedPath))
+            throw new AssertionError("tap must select the first BigDir entry");
+        if (pump.host().node("exp-sel-bar") == null)
+            throw new AssertionError("selection bar must mount in the virtualized list");
+        Object styleAfter = pump.host().node("row-" + first.path).get(PropId.STYLES);
+        if (Objects.equals(styleBefore, styleAfter))
+            throw new AssertionError("selected row must re-render (memo dep must carry selection)");
+        state.goUp();
+        pump.tick();
+
         state.closeTab(tab2);
         pump.tick();
         if (state.tabs.get().size() != 1)
             throw new AssertionError("Closing tab2 must leave 1 tab");
+    }
+
+    private static int countLazy(String dump) {
+        int n = 0, i = 0;
+        while ((i = dump.indexOf("key=lazy-item-", i)) >= 0) { n++; i += 14; }
+        return n;
     }
 }

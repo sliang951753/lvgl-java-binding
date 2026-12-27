@@ -1374,6 +1374,26 @@ wire IDs; per-type C vtable; facades stay state-only).
     modal-mount apply, so selftests must tick again before asserting focus state.
     NavigatorExample now also exercises replace/popToRoot; LazyListExample asserts
     scopeSkipCount grows on a one-row boundary scroll.
+121. **LazyColumn in a real app (Win11ExplorerApp file list)**: the Details view
+    now virtualizes via LazyList.column — a 1200-file directory mounts only ~8
+    rows (visible + overscan) instead of 1200, so open/scroll cost is O(viewport).
+    Three things made it correct: (a) SELECTION REACTIVITY — ExplorerTab is an
+    immutable snapshot, so selection is not a State read inside rows; a memo dep
+    of just the path would skip re-render and leave the highlight stale. Added a
+    LazyList.column overload with a separate depFn: keyFn=path (stable identity),
+    depFn=path+"|"+selectedPath+"|"+cutTarget (content version) — selection/cut
+    changes re-render visible rows, pure scrolling still memo-skips. (b) REUSED
+    VIEWPORT — SIZE_CHANGED fires only on an actual size change; navigating to a
+    new dir reuses the same-height viewport, so a fresh controller (viewportH=0)
+    would never mount. Fix: ONE shared controller per viewport (Remember keyed by
+    a constant), LazyListController.bindView(tabId|dir) resets scroll+window on
+    tab/dir change but KEEPS viewportH, and the LazyList scope self-initializes
+    the window from viewportH when it is known but the window is uninitialized.
+    (c) fixed row stride = rowH+3 bakes in the old 3px column gap so the scrollbar
+    ratio stays exact. Selftest step 9 creates 1200 files, asserts bounded mounted
+    rows + that selecting a row changes its STYLES (proves the memo dep re-renders).
+    PITFALL: a selftest that earlier switched viewMode to TILES must reset DETAILS
+    before asserting on the Details list, else mainPane returns tilesPane.
 
 
 
