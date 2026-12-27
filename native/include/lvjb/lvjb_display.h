@@ -66,6 +66,18 @@ bool lvjb_display_chart_pressed(lv_obj_t *chart, uint32_t node_id, bool on);
  *  from the live line points — same frame/coords/scroll as the line. */
 bool lvjb_display_chart_area_fill(lv_obj_t *chart, uint32_t node_id, uint32_t mask);
 
+/** CHART_CURSOR (prop 156): BLOB argb u32 | dir u32. Lazily creates ONE cursor
+ *  per chart (color + direction); re-send is idempotent. Cursor dies with chart. */
+bool lvjb_display_chart_cursor(lv_obj_t *chart, uint32_t node_id,
+                               const uint8_t *blob, uint32_t len);
+/** CHART_CURSOR_POINT (prop 157): BLOB series u32 | point_id i32. Sticks the
+ *  cursor to a data point (line + marker); point_id -1 detaches. */
+bool lvjb_display_chart_cursor_point(lv_obj_t *chart, uint32_t node_id,
+                                     const uint8_t *blob, uint32_t len);
+/** CHART_CURSOR_POS (prop 158): BLOB x i32 | y i32. Free cursor positioning. */
+bool lvjb_display_chart_cursor_pos(lv_obj_t *chart, uint32_t node_id,
+                                   const uint8_t *blob, uint32_t len);
+
 /* --- W5: scale content (append-only) --- */
 
 /** SCALE_TEXT_SRC: "\n"-joined labels -> heap-owned NULL-terminated array

@@ -38,7 +38,8 @@ public final class TrendApp {
     // ---- state -------------------------------------------------------------
     static final class TrendState {
         static final int RT_N = 120;                 // realtime ring length
-        static final int HIST_N = 200000;            // historical sample count
+        static final int HIST_N = 200000;            // initial recorded samples
+        static final int HIST_CAP = 400000;          // growable buffer capacity
         static final long DT_MS = 60000;             // 1 sample / minute
         static final long T0 = 1700000000000L;       // epoch base
 
@@ -48,12 +49,17 @@ public final class TrendApp {
         final State<Boolean> paused = State.of(false);
         final State<Integer> rtTick = State.of(0);
         int rtPhase = 0;
-        // historical
-        final int[] hist = new int[HIST_N];
-        final State<Integer> winStart = State.of(0);
+        // historical: a growable recorded series. histLive = "follow the tail":
+        // new samples append and the window tracks the latest span. Any query /
+        // pan / zoom / cursor interaction pauses following (freezes the view).
+        final int[] hist = new int[HIST_CAP];
+        int histSize = HIST_N;
+        final State<Boolean> histLive = State.of(true);
+        final State<Integer> winStart = State.of(HIST_N - 20000);
         final State<Integer> winSpan = State.of(20000);
         final State<Integer> cursorSample = State.of(-1);
         final State<Integer> cursorValue = State.of(0);
+        final State<Integer> cursorPoint = State.of(-1);   // decimated idx for the chart cursor
         // cached decimation (keyed by window) so cursor-only changes don't re-decimate
         int cacheStart = -1, cacheSpan = -1, cacheBuckets = -1;
         Decimator.Result cache;
@@ -61,15 +67,18 @@ public final class TrendApp {
         TrendState() {
             for (int i = 0; i < RT_N; i++) { rtA[i] = 500; rtB[i] = 400; }
             java.util.Random rnd = new java.util.Random(42);
-            for (int i = 0; i < HIST_N; i++) {
-                double daily = 80 * Math.sin(i * 2 * Math.PI / 1440.0);
-                double fast = 18 * Math.sin(i * 0.05);
-                int v = (int) (220 + daily + fast + rnd.nextInt(12) - 6);
-                if (i % 4999 == 0) v += 380;          // periodic spike
-                if (i % 7919 == 0) v -= 260;          // periodic dip
-                hist[i] = v;
-            }
+            for (int i = 0; i < HIST_N; i++) hist[i] = sample(i, rnd);
         }
+
+        private static int sample(int i, java.util.Random rnd) {
+            double daily = 80 * Math.sin(i * 2 * Math.PI / 1440.0);
+            double fast = 18 * Math.sin(i * 0.05);
+            int v = (int) (220 + daily + fast + rnd.nextInt(12) - 6);
+            if (i % 4999 == 0) v += 380;          // periodic spike
+            if (i % 7919 == 0) v -= 260;          // periodic dip
+            return v;
+        }
+        private final java.util.Random liveRnd = new java.util.Random(7);
 
         void tickRealtime() {
             if (paused.get()) return;
@@ -81,40 +90,64 @@ public final class TrendApp {
             rtTick.set(rtTick.get() + 1);
         }
 
+        /** Append one live sample to the historical series. While histLive, the
+         *  window follows the tail; otherwise the view stays frozen (data still
+         *  accumulates in the background). */
+        void liveTick() {
+            if (histSize >= HIST_CAP) return;
+            hist[histSize] = sample(histSize, liveRnd);
+            histSize++;
+            if (histLive.get()) {
+                winStart.set(clamp(histSize - winSpan.get(), 0, histSize - 1));
+                cursorSample.set(-1);
+                cursorPoint.set(-1);
+            }
+        }
+
         Decimator.Result query(int buckets) {
             int s = winStart.get(), span = winSpan.get();
             if (cache != null && s == cacheStart && span == cacheSpan && buckets == cacheBuckets)
                 return cache;
-            int from = clamp(s, 0, HIST_N);
-            int to = clamp(s + span, 0, HIST_N);
+            int from = clamp(s, 0, histSize);
+            int to = clamp(s + span, 0, histSize);
             cache = Decimator.minMax(hist, from, to, buckets);
             cacheStart = s; cacheSpan = span; cacheBuckets = buckets;
             return cache;
         }
 
+        private void pauseFollow() { histLive.set(false); cursorSample.set(-1); cursorPoint.set(-1); }
+
         void pan(int deltaSamples) {
-            winStart.set(clamp(winStart.get() + deltaSamples, 0, HIST_N - 1));
-            cursorSample.set(-1);
+            pauseFollow();
+            winStart.set(clamp(winStart.get() + deltaSamples, 0, histSize - 1));
         }
         void zoom(double factor) {
-            int span = clamp((int) (winSpan.get() * factor), 200, HIST_N);
+            pauseFollow();
+            int span = clamp((int) (winSpan.get() * factor), 200, histSize);
             int center = winStart.get() + winSpan.get() / 2;
             winSpan.set(span);
-            winStart.set(clamp(center - span / 2, 0, HIST_N - span));
-            cursorSample.set(-1);
+            winStart.set(clamp(center - span / 2, 0, histSize - span));
         }
         void setRange(int span) {
-            winSpan.set(clamp(span, 200, HIST_N));
-            winStart.set(clamp(winStart.get(), 0, HIST_N - winSpan.get()));
+            pauseFollow();
+            winSpan.set(clamp(span, 200, histSize));
+            winStart.set(clamp(winStart.get(), 0, histSize - winSpan.get()));
+        }
+        void goLive() {
+            histLive.set(true);
+            winStart.set(clamp(histSize - winSpan.get(), 0, histSize - 1));
             cursorSample.set(-1);
+            cursorPoint.set(-1);
         }
         void onCursor(int decimatedIdx, int chartValue, int buckets) {
             if (decimatedIdx < 0) return;   // release/press-lost: keep last cursor (sticky readout)
             Decimator.Result r = query(buckets);
             if (decimatedIdx >= r.size()) return;
+            histLive.set(false);            // inspecting a point pauses following
             int src = r.sourceIndex[decimatedIdx];
             cursorSample.set(src);
             cursorValue.set(hist[src]);
+            cursorPoint.set(decimatedIdx);
         }
         static int clamp(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
         static String timeOf(long sample) {
@@ -127,10 +160,11 @@ public final class TrendApp {
 
     // ---- UI ----------------------------------------------------------------
     private static El button(String key, String label, int bg, Runnable onClick) {
-        return El.button().key(key).height(30).padAll(8).bgColor(bg)
-                .radius(4).borderWidth(0).scrollOnFocus(false)
+        return El.button().key(key).height(56).padAll(16).bgColor(bg)
+                .radius(6).borderWidth(0).scrollOnFocus(false)
                 .onClicked(() -> onClick.run())
-                .children(El.label().text(label).textColor(0xFFFFFFFF));
+                .children(El.label().text(label).textColor(0xFFFFFFFF)
+                        .prop(PropId.TEXT_STYLE, io.lvjb.runtime.StyleDescriptor.text(20, 0, 0, 0)));
     }
 
     private static El chart(String key, int width, int height, int pointCount,
@@ -145,6 +179,7 @@ public final class TrendApp {
         int lo = yMin - span / 10, hi = yMax + span / 10;
         return El.chart().key(key).width(width).height(height)
                 .bgColor(0xFF141922).borderWidth(0).radius(4)
+                .scrollable(false).scrollbarMode(0).scrollOnFocus(false)
                 .prop(PropId.CHART_TYPE, LvChartType.TYPE_LINE)
                 .prop(PropId.POINT_COUNT, pointCount)
                 .prop(PropId.CHART_AXIS, Display.chartAxis(LvChartAxis.AXIS_PRIMARY_Y, lo, hi))
@@ -154,9 +189,9 @@ public final class TrendApp {
     }
 
     private static El realtimePane(TrendState st, int vw, int vh) {
-        int cw = vw - 24, ch = vh - 150;
+        int cw = vw - 24, ch = vh - 185;
         int[] a = st.rtA.clone(), b = st.rtB.clone();
-        return El.column(8).key("rt-pane").width(vw).height(vh - 44).padAll(8)
+        return El.column(8).key("rt-pane").width(vw).height(vh - 72).padAll(8)
                 .bgColor(BG).scrollable(false)
                 .children(
                         El.label().key("rt-hdr")
@@ -176,25 +211,31 @@ public final class TrendApp {
     }
 
     private static El historicalPane(TrendState st, int vw, int vh) {
-        int cw = vw - 24, ch = vh - 140;
+        int cw = vw - 24, ch = vh - 215;
         int buckets = Math.max(Math.min(cw - 12, 256), 16);   // SERIES cap 512 -> <=256 buckets
         Decimator.Result r = st.query(buckets);
         int cs = st.cursorSample.get();
+        boolean live = st.histLive.get();
         String readout = cs < 0 ? "cursor: tap the chart to read a value"
                 : "cursor: " + TrendState.timeOf(cs) + "   |   "
                         + String.format("%.1f C", st.cursorValue.get() / 10.0);
-        String status = TrendState.HIST_N + " samples | " + r.size() + " pts | span " + st.winSpan.get();
-        return El.column(6).key("hist-pane").width(vw).height(vh - 44).padAll(8)
+        String status = st.histSize + " samples | " + r.size() + " pts | span " + st.winSpan.get()
+                + (live ? " | LIVE" : " | paused");
+        return El.column(6).key("hist-pane").width(vw).height(vh - 72).padAll(8)
                 .bgColor(BG).scrollable(false)
                 .children(
-                        El.label().key("hist-status").text(status).textColor(DIM),
+                        El.label().key("hist-status").text(status).textColor(live ? GREEN : DIM)
+                                .prop(PropId.TEXT_STYLE, io.lvjb.runtime.StyleDescriptor.text(20, 0, 0, 0)),
                         El.box().key("hist-chart-box").width(cw).height(ch)
                                 .bgColor(PANEL).radius(6).padAll(6).scrollable(false)
                                 .children(chart("hist-chart", cw - 12, ch - 12, r.size(),
                                         r.yMin, r.yMax, r.values, null, 1)
+                                        .chartCursor(0xFFFFC857, 12)
+                                        .chartCursorPoint(0, st.cursorPoint.get())
                                         .onChartPressed((idx, val) -> st.onCursor(idx, val, buckets))),
                         El.label().key("hist-readout").text(readout)
-                                .textColor(cs < 0 ? DIM : GREEN),
+                                .textColor(cs < 0 ? DIM : GREEN)
+                                .prop(PropId.TEXT_STYLE, io.lvjb.runtime.StyleDescriptor.text(20, 0, 0, 0)),
                         El.row(6).key("hist-ctrl").width(Layout.pct(100)).scrollable(false)
                                 .bgColor(0x00000000).borderWidth(0).padAll(0).children(
                                 button("h-left", "<", 0xFF2A3140, () -> st.pan(-st.winSpan.get() / 4)),
@@ -203,7 +244,9 @@ public final class TrendApp {
                                 button("h-zin", "+", 0xFF2A3140, () -> st.zoom(0.625)),
                                 button("h-1k", "1k", 0xFF2D6CDF, () -> st.setRange(1000)),
                                 button("h-10k", "10k", 0xFF2D6CDF, () -> st.setRange(10000)),
-                                button("h-all", "All", 0xFF2D6CDF, () -> st.setRange(TrendState.HIST_N))));
+                                button("h-all", "All", 0xFF2D6CDF, () -> st.setRange(st.histSize)),
+                                button("h-live", live ? "Live*" : "Live",
+                                        live ? 0xFF2E7D32 : 0xFF2A3140, st::goLive)));
     }
 
     private static El root(TrendState st, int vw, int vh) {
@@ -211,9 +254,10 @@ public final class TrendApp {
         return El.column(0).key("trend-root").width(vw).height(vh).bgColor(BG)
                 .scrollable(false).padAll(0).borderWidth(0)
                 .children(
-                        El.row(6).key("trend-tabs").width(vw).height(44).padAll(8)
+                        El.row(6).key("trend-tabs").width(vw).height(72).padAll(8)
                                 .bgColor(PANEL).scrollable(false).borderWidth(0).children(
-                                El.label().key("trend-title").text("TREND CONSOLE").textColor(ACCENT).flexGrow(1),
+                                El.label().key("trend-title").text("TREND CONSOLE").textColor(ACCENT).flexGrow(1)
+                                        .prop(PropId.TEXT_STYLE, io.lvjb.runtime.StyleDescriptor.text(28, 0, 0, 0)),
                                 button("tab-rt", "Realtime", tab == 0 ? 0xFF2D6CDF : 0xFF2A3140,
                                         () -> st.tab.set(0)),
                                 button("tab-hist", "Historical", tab == 1 ? 0xFF2D6CDF : 0xFF2A3140,
@@ -256,12 +300,30 @@ public final class TrendApp {
         Decimator.Result r2 = st.query(buckets);
         if (r2.size() > 2 * buckets) throw new AssertionError("still bounded after query");
 
-        // cursor mapping (decimated index -> original sample)
+        // cursor mapping (decimated index -> original sample) + chart cursor point
         st.onCursor(0, 0, buckets);
         if (st.cursorSample.get() < 0) throw new AssertionError("cursor must map to a sample");
         int src = st.cursorSample.get();
         if (st.cursorValue.get() != st.hist[src])
             throw new AssertionError("cursor value must equal original sample");
+        if (st.cursorPoint.get() != 0) throw new AssertionError("cursor point must track decimated idx");
+        if (st.histLive.get()) throw new AssertionError("inspecting a point must pause following");
+
+        // live follow: goLive resumes tail-tracking; liveTick grows data + moves window
+        st.goLive();
+        if (!st.histLive.get()) throw new AssertionError("goLive must resume following");
+        int size0 = st.histSize, ws0 = st.winStart.get();
+        for (int i = 0; i < 20; i++) { st.liveTick(); pump.tick(); }
+        if (st.histSize <= size0) throw new AssertionError("liveTick must append samples");
+        if (st.winStart.get() <= ws0) throw new AssertionError("live follow must advance the window");
+
+        // interaction pauses following: window freezes while data still accumulates
+        st.pan(-st.winSpan.get() / 4);
+        if (st.histLive.get()) throw new AssertionError("pan must pause following");
+        int wsFrozen = st.winStart.get(), sizeFrozen = st.histSize;
+        for (int i = 0; i < 20; i++) { st.liveTick(); pump.tick(); }
+        if (st.winStart.get() != wsFrozen) throw new AssertionError("paused window must stay frozen");
+        if (st.histSize <= sizeFrozen) throw new AssertionError("data must still accumulate while paused");
 
         // back to realtime keepAlive-ish: tab switch re-mounts cleanly
         st.tab.set(0); pump.tick();
@@ -272,8 +334,8 @@ public final class TrendApp {
     public static void main(String[] args) throws Exception {
         boolean selftest = System.getenv("DEMO_SELFTEST") != null;
         int maxFrames = Integer.getInteger("lvjb.demo.frames", 0);
-        int vw = Integer.getInteger("lvjb.demo.width", 480);
-        int vh = Integer.getInteger("lvjb.demo.height", 320);
+        int vw = Integer.getInteger("lvjb.demo.width", 1600);
+        int vh = Integer.getInteger("lvjb.demo.height", 900);
 
         NativeBridge.loadLibrary();
         NativeBridge.start(vw, vh, "Trend Console — lvjb");
@@ -292,12 +354,13 @@ public final class TrendApp {
             while (maxFrames <= 0 || frame < maxFrames) {
                 frame++;
                 if (frame % 6 == 0) st.tickRealtime();   // ~10 Hz at 60 fps
+                if (frame % 30 == 0) st.liveTick();      // historical live append ~2 Hz
                 pump.tick();
                 Thread.sleep(16);
             }
         }
         NativeBridge.stop();
         System.out.println("EXAMPLE OK: TrendApp (realtime ring + historical "
-                + TrendState.HIST_N + " samples decimated, query/pan/zoom/cursor)");
+                + TrendState.HIST_N + "+ live samples decimated, query/pan/zoom/cursor/follow)");
     }
 }

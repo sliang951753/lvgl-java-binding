@@ -650,6 +650,21 @@ public final class El {
      *  kept out of the LVGL event mask. */
     public static final int CHART_PRESSED_BIT = 1 << 20;
 
+    /** Chart cursor (Batch 4.3): lazily create a crosshair cursor with this ARGB
+     *  color + direction (LV_DIR_VER=12 for a vertical line). Idempotent. */
+    public El chartCursor(int argb, int dir) {
+        return prop(PropId.CHART_CURSOR, PropId.chartCursor(argb, dir));
+    }
+    /** Stick the chart cursor to a data point (series index + point id); a line +
+     *  marker is drawn at that point. pointId = -1 detaches the cursor. */
+    public El chartCursorPoint(int series, int pointId) {
+        return prop(PropId.CHART_CURSOR_POINT, PropId.chartCursorPoint(series, pointId));
+    }
+    /** Free-position the chart cursor at x/y relative to the plot. */
+    public El chartCursorPos(int x, int y) {
+        return prop(PropId.CHART_CURSOR_POS, PropId.chartCursorPos(x, y));
+    }
+
     @Override public String toString() {
         return "El(type=" + type + (key != null ? ", key=" + key : "")
                 + ", props=" + props.size() + ", children=" + children.size() + ")";

@@ -261,6 +261,33 @@ public final class PropId {
      *  via FOCUSED / DEFOCUSED events. */
     public static final int FOCUS_REQUEST = 155;
 
+    /** Batch 4.3 BLOB 8B (argb u32 | dir u32): lazily creates ONE chart cursor
+     *  with this color + direction (LV_DIR_VER=12 for a vertical crosshair).
+     *  Re-send is idempotent; the cursor dies with the chart. */
+    public static final int CHART_CURSOR = 156;
+    /** Batch 4.3 BLOB 8B (series u32 | point_id i32): sticks the cursor to a
+     *  data point (line + marker). point_id = -1 detaches. */
+    public static final int CHART_CURSOR_POINT = 157;
+    /** Batch 4.3 BLOB 8B (x i32 | y i32): free cursor positioning relative to
+     *  the chart plot (not point-snapped). */
+    public static final int CHART_CURSOR_POS = 158;
+
+    /** CHART_CURSOR descriptor: argb color + direction (LV_DIR_VER=12). */
+    public static byte[] chartCursor(int argb, int dir) {
+        return java.nio.ByteBuffer.allocate(8).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                .putInt(argb).putInt(dir).array();
+    }
+    /** CHART_CURSOR_POINT descriptor: series index + point id (-1 detaches). */
+    public static byte[] chartCursorPoint(int series, int pointId) {
+        return java.nio.ByteBuffer.allocate(8).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                .putInt(series).putInt(pointId).array();
+    }
+    /** CHART_CURSOR_POS descriptor: x/y relative to the chart plot. */
+    public static byte[] chartCursorPos(int x, int y) {
+        return java.nio.ByteBuffer.allocate(8).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                .putInt(x).putInt(y).array();
+    }
+
     /** Scroll-by descriptor: raw pixel offsets, optional animation. */
     public static byte[] scrollTo(int dx, int dy, boolean anim) {
         return scrollBlob(dx, dy, anim ? 1 : 0);

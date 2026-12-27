@@ -1473,6 +1473,21 @@ wire IDs; per-type C vtable; facades stay state-only).
     Montserrat lacks ·/◀▶/−/° glyphs (tofu) — use ASCII in demo labels. Gate:
     TrendApp selftest 480x320/640x480/1024x768/1920x1080; Java 337/337; SDL visual
     (realtime stream, historical decimation+spikes, green cursor readout, range query).
+128. **Draggable chart cursor + live-follow historical (Batch 4.3 finish)**: LVGL's
+    chart computes pressed_point_id ONLY on LV_EVENT_PRESSED (lv_chart.c:935), never
+    on PRESSING — so reading it back freezes the cursor at the initial press and a
+    drag does nothing. Fix: in chart_pressed_cb, on PRESSED/PRESSING recompute the
+    nearest point from the LIVE indev pointer (lv_indev_get_point - coords.x1 -
+    pad_left + scroll_left, then the LINE/CURVE formula (x*(cnt-1)+w/2)/w, BAR
+    x*cnt/w) using only public API. The cursor now follows a drag; RELEASED still
+    emits -1 (demo keeps it sticky). Historical live-follow: a growable buffer +
+    histLive State — liveTick appends samples and, while following, slides the window
+    to the tail; any pan/zoom/query/cursor interaction pauses following (freezes the
+    view, data still accumulates); a Live button resumes. UI scaling: default demo
+    1600x900, buttons height 56 / pad 16 / font 20 (valid Montserrat sizes are
+    12/14/16/18/20/24/28 — 22/26 throw), chart scrollable(false) so a drag is not
+    stolen by scroll takeover. Gate: ctest 3/3 (test_chart_cursor), Java 337/337,
+    examples ALL OK; SDL drag verified (cursor tracks pointer to release point).
 
 
 

@@ -555,10 +555,22 @@ Rules:
   chart zoom; zoom lives in the data domain). Cache the Result by window so a
   cursor-only change does not re-decimate.
 - `El.onChartPressed` wires CHART_PRESSED(151): x = point index (-1 on release),
-  y = first-series value. LVGL emits the index on PRESSED and -1 on RELEASED, so
-  ignore the -1 to keep the cursor sticky after a click.
+  y = first-series value. The feedback recomputes the nearest point from the live
+  indev pointer on PRESSED **and PRESSING**, so the cursor follows a DRAG (LVGL's
+  own pressed_point only updates on PRESSED). Ignore the -1 RELEASED emit to keep
+  the cursor sticky after a click.
+- Visible cursor marker: `El.chartCursor(argb, dir)` (prop 156) lazily creates a
+  crosshair (dir 12 = LV_DIR_VER vertical line); `El.chartCursorPoint(series, id)`
+  (157) sticks it to a data point (line + dot), id -1 detaches; `El.chartCursorPos(x,y)`
+  (158) free-positions it. Drive the point id from the onChartPressed index.
+- Historical live-follow: keep a growable sample buffer + a `histLive` flag. A live
+  tick appends samples and, while following, slides the window to the tail; any
+  pan/zoom/query/cursor interaction pauses following (freezes the view while data
+  still accumulates); a Live button resumes. Set the chart `scrollable(false)` so a
+  drag is not stolen by scroll takeover.
 - Style: LVGL chart defaults to a white plot — set `bgColor` dark for a dark theme.
-  The default Montserrat font lacks `· ◀ ▶ − °` glyphs; use ASCII in labels.
+  The default Montserrat font lacks `· ◀ ▶ − °` glyphs; use ASCII in labels. Valid
+  `StyleDescriptor.text` sizes are 12/14/16/18/20/24/28 (others throw).
 
 Source: `TrendApp` (realtime ring + 200000-sample historical, query/pan/zoom/cursor);
 `DecimatorTest`. See lessons 126–127.

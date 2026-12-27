@@ -59,6 +59,8 @@ typedef struct {
     /* CHART_AREA_FILL: bit i = fade-fill series i (see lvjb_display.c cb) */
     uint32_t fill_mask;
     bool fill_on;                   /* DRAW_TASK_ADDED cb installed */
+    /* CHART_CURSOR: one lazily-created cursor per chart (dies with the chart) */
+    lv_chart_cursor_t *cursor;
 } chart_ent;
 
 #define CHART_CAP 32
@@ -286,8 +288,35 @@ static void chart_pressed_cb(lv_event_t *e)
          * exactly like RELEASED or the ring/bubble sticks on screen. */
         idx = -1;
     } else {
-        uint32_t p = lv_chart_get_pressed_point(obj);
-        idx = (p == LV_CHART_POINT_NONE) ? -1 : (int32_t)p;
+        /* PRESSED / PRESSING / VALUE_CHANGED: compute the nearest point from the
+         * LIVE indev pointer so the cursor follows a DRAG. LVGL's chart only
+         * updates pressed_point_id on PRESSED (lv_chart.c:935), not PRESSING, so
+         * reading it back would freeze the cursor at the initial press. Replicate
+         * get_index_from_x (LINE/CURVE/BAR) via public API. */
+        lv_indev_t *indev = lv_indev_active();
+        uint32_t cnt = lv_chart_get_point_count(obj);
+        if (indev && cnt > 0) {
+            lv_point_t p; lv_indev_get_point(indev, &p);
+            lv_area_t a; lv_obj_get_coords(obj, &a);
+            int32_t w = lv_obj_get_content_width(obj);
+            int32_t pad_left = lv_obj_get_style_pad_left(obj, LV_PART_MAIN);
+            int32_t x = p.x - a.x1 - pad_left + lv_obj_get_scroll_left(obj);
+            lv_chart_type_t type = lv_chart_get_type(obj);
+            if (x < 0) idx = 0;
+            else if (x > w) idx = (int32_t)cnt - 1;
+            else if (type == LV_CHART_TYPE_BAR || type == LV_CHART_TYPE_STACKED)
+                idx = (int32_t)(((int64_t)x * cnt) / w);
+            else if (type == LV_CHART_TYPE_LINE || type == LV_CHART_TYPE_CURVE)
+                idx = (int32_t)(((int64_t)x * (cnt - 1) + w / 2) / w);
+            else {
+                uint32_t pp = lv_chart_get_pressed_point(obj);
+                idx = (pp == LV_CHART_POINT_NONE) ? -1 : (int32_t)pp;
+            }
+            if (idx >= (int32_t)cnt) idx = (int32_t)cnt - 1;
+        } else {
+            uint32_t pp = lv_chart_get_pressed_point(obj);
+            idx = (pp == LV_CHART_POINT_NONE) ? -1 : (int32_t)pp;
+        }
     }
     if (idx == ent->last_pressed) return;
     ent->last_pressed = idx;
@@ -313,6 +342,50 @@ bool lvjb_display_chart_pressed(lv_obj_t *chart, uint32_t node_id, bool on)
      * by fn pointer would also strip unrelated ALL-codes cbs. */
     e->pressed_on = on;
     if (!on) e->last_pressed = -2;
+    return true;
+}
+
+/* --- CHART_CURSOR: a declarative crosshair / value cursor ------------------
+ * LVGL owns the cursor object (lv_chart_add_cursor); we track one per chart so
+ * re-sends don't leak duplicates. The cursor dies with the chart object. */
+bool lvjb_display_chart_cursor(lv_obj_t *chart, uint32_t node_id,
+                               const uint8_t *blob, uint32_t len)
+{
+    if (len < 8) return false;
+    if (!lv_obj_has_class(chart, &lv_chart_class)) return false;
+    chart_ent *e = chart_slot(node_id, true);
+    if (!e) return false;
+    uint32_t argb = (uint32_t)rd_i32_at(blob);
+    uint32_t dir  = (uint32_t)rd_i32_at(blob + 4);
+    if (!e->cursor) {
+        lv_color_t c = lv_color_make((argb >> 16) & 0xFF, (argb >> 8) & 0xFF, argb & 0xFF);
+        e->cursor = lv_chart_add_cursor(chart, c, (lv_dir_t)dir);
+    }
+    return e->cursor != NULL;
+}
+
+bool lvjb_display_chart_cursor_point(lv_obj_t *chart, uint32_t node_id,
+                                     const uint8_t *blob, uint32_t len)
+{
+    if (len < 8) return false;
+    chart_ent *e = chart_slot(node_id, false);
+    if (!e || e->node_id != node_id || !e->cursor) return false;
+    uint32_t ser_idx = (uint32_t)rd_i32_at(blob);
+    int32_t point_id = rd_i32_at(blob + 4);
+    lv_chart_series_t *ser = (ser_idx < e->nser) ? e->series[ser_idx] : NULL;
+    lv_chart_set_cursor_point(chart, e->cursor, ser,
+                              point_id < 0 ? LV_CHART_POINT_NONE : (uint32_t)point_id);
+    return true;
+}
+
+bool lvjb_display_chart_cursor_pos(lv_obj_t *chart, uint32_t node_id,
+                                   const uint8_t *blob, uint32_t len)
+{
+    if (len < 8) return false;
+    chart_ent *e = chart_slot(node_id, false);
+    if (!e || e->node_id != node_id || !e->cursor) return false;
+    lv_point_t p = { rd_i32_at(blob), rd_i32_at(blob + 4) };
+    lv_chart_set_cursor_pos(chart, e->cursor, &p);
     return true;
 }
 

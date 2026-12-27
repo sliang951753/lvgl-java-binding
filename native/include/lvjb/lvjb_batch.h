@@ -363,6 +363,18 @@ enum lvjb_prop_id {
                                        * lv_group_focus_obj(obj) for modal /
                                        * page initial focus; not persistent
                                        * style state. */
+    LVJB_PROP_CHART_CURSOR     = 156, /* BLOB 8B: argb u32 | dir u32. Lazily
+                                       * creates ONE lv_chart cursor with this
+                                       * color + direction (LV_DIR_VER for a
+                                       * vertical crosshair). Re-send updates
+                                       * color/dir. Cursor dies with the chart. */
+    LVJB_PROP_CHART_CURSOR_POINT = 157, /* BLOB 8B: series u32 | point_id i32.
+                                       * Sticks the cursor to a data point
+                                       * (line + marker). point_id = -1
+                                       * (LV_CHART_POINT_NONE) detaches. */
+    LVJB_PROP_CHART_CURSOR_POS = 158, /* BLOB 8B: x i32 | y i32. Sets the cursor
+                                       * coordinate relative to the chart plot
+                                       * (free positioning, not point-snapped). */
 };
 
 /** Event mask bits (mirrors EventMask.java). */

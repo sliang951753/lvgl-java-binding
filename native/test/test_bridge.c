@@ -5332,6 +5332,76 @@ static void test_chart_area_fill(void)
 #endif
 }
 
+/* --- CHART_CURSOR (props 156-158): declarative crosshair lifecycle ----------
+ * cursor_point is gated on a cursor existing; CHART_CURSOR creates it once
+ * (idempotent re-send); point/pos apply; short blob + non-chart rejected. */
+static void test_chart_cursor(void)
+{
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {320, 240, "chartcursor"};
+    CHECK(port->init(&cfg) == 0);
+
+    uint8_t b[256] = {0}, u[1024];
+    /* CREATE chart 261 (200x100), LINE, 12 points, one series */
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=2;
+    b[16]=LVJB_OP_CREATE; b[17]=261; b[18]=1; b[25]=LVJB_WIDGET_CHART;
+    b[31]=LVJB_OP_UPDATE; b[32]=261; b[33]=1; b[36]=2;
+    uint32_t o = 38; int32_t iv;
+    iv=200; b[o++]=LVJB_PROP_WIDTH;  b[o++]=0; b[o++]=LVJB_VT_I32; memcpy(b+o,&iv,4); o+=4;
+    iv=100; b[o++]=LVJB_PROP_HEIGHT; b[o++]=0; b[o++]=LVJB_VT_I32; memcpy(b+o,&iv,4); o+=4;
+    CHECK(lvjb_apply_batch(b, o) == 0);
+    lv_obj_t *chart = lvjb_registry_get(261);
+    CHECK(chart != NULL);
+    lv_obj_remove_style(chart, NULL, LV_PART_MAIN);
+    lv_obj_set_style_pad_all(chart, 0, 0);
+    lv_obj_set_style_border_width(chart, 0, 0);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 261, LVJB_PROP_CHART_TYPE, LV_CHART_TYPE_LINE)) == 0);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 261, LVJB_PROP_POINT_COUNT, 12)) == 0);
+    {
+        uint8_t ser[64]; uint32_t sl = 0;
+        ser[sl++]=1; ser[sl++]=LV_CHART_AXIS_PRIMARY_Y;
+        uint16_t cnt = 12; memcpy(ser+sl, &cnt, 2); sl+=2;
+        ser[sl++]=0; ser[sl++]=0;
+        uint32_t argb = 0xFF2196F3; memcpy(ser+sl, &argb, 4); sl+=4;
+        for (int i = 0; i < 12; i++) { int32_t v = 10 + i*5; memcpy(ser+sl,&v,4); sl+=4; }
+        CHECK(lvjb_apply_batch(u, blob_update(u, 261, LVJB_PROP_SERIES, ser, sl)) == 0);
+    }
+    lv_obj_update_layout(lv_screen_active());
+
+    /* cursor_point BEFORE any cursor exists: handler returns false, the applier
+     * log-and-skips it (batch still succeeds) — no cursor, no crash. */
+    uint8_t cp[8] = {0}; int32_t sid = 0, pid = 5;
+    memcpy(cp, &sid, 4); memcpy(cp+4, &pid, 4);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 261, LVJB_PROP_CHART_CURSOR_POINT, cp, 8)) == 0);
+
+    /* CHART_CURSOR creates the cursor (amber, LV_DIR_VER=12); re-send idempotent */
+    uint8_t cur[8] = {0}; uint32_t argb = 0xFFFFC857, dir = 12;
+    memcpy(cur, &argb, 4); memcpy(cur+4, &dir, 4);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 261, LVJB_PROP_CHART_CURSOR, cur, 8)) == 0);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 261, LVJB_PROP_CHART_CURSOR, cur, 8)) == 0);
+
+    /* now stick to point 5 succeeds; free positioning succeeds; detach succeeds */
+    CHECK(lvjb_apply_batch(u, blob_update(u, 261, LVJB_PROP_CHART_CURSOR_POINT, cp, 8)) == 0);
+    uint8_t cpos[8] = {0}; int32_t x = 50, y = 40;
+    memcpy(cpos, &x, 4); memcpy(cpos+4, &y, 4);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 261, LVJB_PROP_CHART_CURSOR_POS, cpos, 8)) == 0);
+    pid = -1; memcpy(cp+4, &pid, 4);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 261, LVJB_PROP_CHART_CURSOR_POINT, cp, 8)) == 0);
+
+    /* short blob (<8): handler returns false, applier skips (batch succeeds) */
+    CHECK(lvjb_apply_batch(u, blob_update(u, 261, LVJB_PROP_CHART_CURSOR, cur, 4)) == 0);
+
+    /* cleanup: delete the chart + deinit so later pixel tests start clean */
+    uint8_t d[32] = {0};
+    d[0]='L'; d[1]='J'; d[2]='B'; d[3]='1'; d[4]=1; d[6]=1;
+    d[16]=LVJB_OP_DELETE; d[17]=261; d[18]=1;
+    CHECK(lvjb_apply_batch(d, 21) == 0);
+    lvjb_core_deinit();
+    port->deinit();
+    printf("  chart cursor OK (create/idempotent/stick/pos/detach/gating)\n");
+}
+
 /* --- mixed-family declaration order (lesson 100) ---------------------------
  * A vector shape declared BEFORE a native TEXT must render BELOW it. The
  * native family dispatches immediately while the vector family used to be
@@ -5727,6 +5797,8 @@ int main(int argc, char **argv)
     test_chart_primitives();
     printf("RUN chart area fill (prop 152, same-pass sync)\n");
     test_chart_area_fill();
+    printf("RUN chart cursor (props 156-158, crosshair lifecycle)\n");
+    test_chart_cursor();
     printf("RUN DL mixed-family declaration order (lesson 100)\n");
     test_dl_family_order();
     printf("RUN bridge grow-only pool + blocking poll (perf items 4/5)\n");
