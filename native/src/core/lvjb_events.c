@@ -54,7 +54,7 @@ typedef struct {
     bool hooked;      /* single ALL-codes trampoline registered on obj */
 } sub_entry;
 
-#define SUB_CAP 128
+#define SUB_CAP 1024
 static sub_entry g_subs[SUB_CAP];
 
 static sub_entry *sub_find(lv_obj_t *obj)

@@ -1,0 +1,453 @@
+package io.lvjb.demo.explorer;
+
+import io.lvjb.demo.explorer.FileOps.FileEntry;
+import io.lvjb.demo.explorer.FileOps.FolderStats;
+import io.lvjb.demo.explorer.FileOps.ListResult;
+import io.lvjb.demo.explorer.FileOps.SortBy;
+import io.lvjb.ui.State;
+
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * Pure reactive state for {@code Win11ExplorerApp}:
+ * multi-tab navigation stacks, touch-friendly selection, Copy/Cut/Paste
+ * clipboard, Move-to target picker, Details/Tiles view mode, and declarative
+ * modal dialogs.
+ */
+public final class ExplorerState {
+
+    public enum ViewMode { DETAILS, TILES }
+    public enum ClipboardMode { NONE, COPY, CUT }
+
+    public static final class ExplorerTab {
+        public final int id;
+        public final Path currentDir;
+        public final List<Path> backStack;
+        public final List<Path> forwardStack;
+        public final List<FileEntry> entries;
+        public final int totalEntries;
+        public final Path selectedPath;
+        public final String error;
+
+        public ExplorerTab(int id, Path currentDir, List<Path> backStack, List<Path> forwardStack,
+                           List<FileEntry> entries, int totalEntries, Path selectedPath, String error) {
+            this.id = id;
+            this.currentDir = currentDir;
+            this.backStack = backStack;
+            this.forwardStack = forwardStack;
+            this.entries = entries;
+            this.totalEntries = totalEntries;
+            this.selectedPath = selectedPath;
+            this.error = error;
+        }
+
+        public String title() {
+            return FileOps.segmentLabel(currentDir);
+        }
+
+        public FileEntry selectedEntry() {
+            if (selectedPath == null) return null;
+            for (FileEntry e : entries) {
+                if (e.path.equals(selectedPath)) return e;
+            }
+            return null;
+        }
+    }
+
+    public static final class ModalDialog {
+        public enum Kind { ACTION_SHEET, PROPERTIES, NEW_FOLDER, RENAME, MOVE_TO, CONFIRM_DELETE }
+
+        public final Kind kind;
+        public final FileEntry target;
+        public final FolderStats folderStats;
+
+        private ModalDialog(Kind kind, FileEntry target, FolderStats folderStats) {
+            this.kind = kind;
+            this.target = target;
+            this.folderStats = folderStats;
+        }
+
+        public static ModalDialog actionSheet(FileEntry e)               { return new ModalDialog(Kind.ACTION_SHEET, e, null); }
+        public static ModalDialog properties(FileEntry e, FolderStats s) { return new ModalDialog(Kind.PROPERTIES, e, s); }
+        public static ModalDialog newFolder()                            { return new ModalDialog(Kind.NEW_FOLDER, null, null); }
+        public static ModalDialog rename(FileEntry e)                    { return new ModalDialog(Kind.RENAME, e, null); }
+        public static ModalDialog moveTo(FileEntry e)                    { return new ModalDialog(Kind.MOVE_TO, e, null); }
+        public static ModalDialog confirmDelete(FileEntry e)             { return new ModalDialog(Kind.CONFIRM_DELETE, e, null); }
+    }
+
+    private final AtomicInteger nextTabId = new AtomicInteger(1);
+    public final Map<String, Path> quickAccess;
+    public final List<Path> drives;
+
+    public final State<List<ExplorerTab>> tabs;
+    public final State<Integer> activeTabId;
+
+    public final State<Boolean> darkMode = State.of(false);
+    public final State<ViewMode> viewMode = State.of(ViewMode.DETAILS);
+    public final State<SortBy> sortBy = State.of(SortBy.NAME);
+    public final State<Boolean> sortAsc = State.of(true);
+
+    // Clipboard state (Copy / Cut / Paste across tabs & directories)
+    public final State<ClipboardMode> clipboardMode = State.of(ClipboardMode.NONE);
+    public final State<Path> clipboardPath = State.of(null);
+
+    // Declarative modal dialog & form scratch state
+    public final State<ModalDialog> activeDialog = State.of(null);
+    public final State<String> dialogDraftName = State.of("New Folder");
+    public final State<String> statusMessage = State.of("Ready • Tap item to select, tap again to open folder");
+
+    public ExplorerState(Path initialDir) {
+        Path start = initialDir.toAbsolutePath().normalize();
+        this.quickAccess = FileOps.detectQuickAccess(start);
+        this.drives = FileOps.listDrives();
+        ExplorerTab first = buildTab(nextTabId.getAndIncrement(), start,
+                Collections.emptyList(), Collections.emptyList(), null);
+        this.tabs = State.of(Collections.singletonList(first));
+        this.activeTabId = State.of(first.id);
+    }
+
+    public ExplorerTab activeTab() {
+        int id = activeTabId.get();
+        List<ExplorerTab> list = tabs.get();
+        for (ExplorerTab t : list) if (t.id == id) return t;
+        return list.get(0);
+    }
+
+    private ExplorerTab peekActiveTab() {
+        int id = activeTabId.peek();
+        List<ExplorerTab> list = tabs.peek();
+        for (ExplorerTab t : list) if (t.id == id) return t;
+        return list.get(0);
+    }
+
+    // --- Tab operations ---
+
+    public int openNewTab(Path dir) {
+        Path target = (dir != null && Files.isDirectory(dir)) ? dir.toAbsolutePath().normalize()
+                : peekActiveTab().currentDir;
+        ExplorerTab created = buildTab(nextTabId.getAndIncrement(), target,
+                Collections.emptyList(), Collections.emptyList(), null);
+        List<ExplorerTab> next = new ArrayList<>(tabs.peek());
+        next.add(created);
+        tabs.set(next);
+        activeTabId.set(created.id);
+        statusMessage.set("Opened new tab: " + created.title());
+        return created.id;
+    }
+
+    public void switchTab(int tabId) {
+        activeTabId.set(tabId);
+    }
+
+    public void closeTab(int tabId) {
+        List<ExplorerTab> cur = tabs.peek();
+        if (cur.size() <= 1) return; // always keep at least one tab
+        List<ExplorerTab> next = new ArrayList<>();
+        int removedIdx = 0;
+        for (int i = 0; i < cur.size(); i++) {
+            if (cur.get(i).id == tabId) removedIdx = i;
+            else next.add(cur.get(i));
+        }
+        tabs.set(next);
+        if (activeTabId.peek() == tabId) {
+            int fallback = Math.min(removedIdx, next.size() - 1);
+            activeTabId.set(next.get(fallback).id);
+        }
+    }
+
+    // --- Navigation ---
+
+    public void navigate(Path dir) {
+        if (dir == null || !Files.isDirectory(dir)) return;
+        Path norm = dir.toAbsolutePath().normalize();
+        ExplorerTab cur = peekActiveTab();
+        if (norm.equals(cur.currentDir)) {
+            refresh();
+            return;
+        }
+        List<Path> back = new ArrayList<>(cur.backStack);
+        back.add(cur.currentDir);
+        replaceTab(buildTab(cur.id, norm, back, Collections.emptyList(), null));
+        statusMessage.set("Opened " + FileOps.segmentLabel(norm));
+    }
+
+    public void goBack() {
+        ExplorerTab cur = peekActiveTab();
+        if (cur.backStack.isEmpty()) return;
+        List<Path> back = new ArrayList<>(cur.backStack);
+        Path prev = back.remove(back.size() - 1);
+        List<Path> fwd = new ArrayList<>(cur.forwardStack);
+        fwd.add(cur.currentDir);
+        replaceTab(buildTab(cur.id, prev, back, fwd, null));
+    }
+
+    public void goForward() {
+        ExplorerTab cur = peekActiveTab();
+        if (cur.forwardStack.isEmpty()) return;
+        List<Path> fwd = new ArrayList<>(cur.forwardStack);
+        Path next = fwd.remove(fwd.size() - 1);
+        List<Path> back = new ArrayList<>(cur.backStack);
+        back.add(cur.currentDir);
+        replaceTab(buildTab(cur.id, next, back, fwd, null));
+    }
+
+    public void goUp() {
+        ExplorerTab cur = peekActiveTab();
+        Path parent = cur.currentDir.getParent();
+        if (parent != null) navigate(parent);
+    }
+
+    public void refresh() {
+        ExplorerTab cur = peekActiveTab();
+        replaceTab(buildTab(cur.id, cur.currentDir, cur.backStack, cur.forwardStack, cur.selectedPath));
+    }
+
+    public void refreshAllTabs() {
+        List<ExplorerTab> next = new ArrayList<>();
+        for (ExplorerTab t : tabs.peek()) {
+            next.add(buildTab(t.id, t.currentDir, t.backStack, t.forwardStack, t.selectedPath));
+        }
+        tabs.set(next);
+    }
+
+    // --- Touch-friendly selection & open ---
+
+    /**
+     * Touch-friendly interaction (no right-click or double-click required):
+     * first tap selects the item; tapping an already-selected folder opens it.
+     */
+    public void tapEntry(FileEntry entry) {
+        ExplorerTab cur = peekActiveTab();
+        if (entry.path.equals(cur.selectedPath)) {
+            if (entry.isDirectory) {
+                navigate(entry.path);
+            } else {
+                openProperties();
+            }
+            return;
+        }
+        replaceTab(new ExplorerTab(cur.id, cur.currentDir, cur.backStack, cur.forwardStack,
+                cur.entries, cur.totalEntries, entry.path, cur.error));
+        statusMessage.set("Selected " + entry.name + " (" + (entry.isDirectory ? "Folder" : FileOps.formatSize(entry.size)) + ")");
+    }
+
+    public void clearSelection() {
+        ExplorerTab cur = peekActiveTab();
+        if (cur.selectedPath == null) return;
+        replaceTab(new ExplorerTab(cur.id, cur.currentDir, cur.backStack, cur.forwardStack,
+                cur.entries, cur.totalEntries, null, cur.error));
+        statusMessage.set("Selection cleared");
+    }
+
+    public void clearClipboard() {
+        clipboardMode.set(ClipboardMode.NONE);
+        clipboardPath.set(null);
+        statusMessage.set("Clipboard cleared");
+    }
+
+    public void openActionSheet(FileEntry entry) {
+        if (entry == null) return;
+        selectPathInActiveTab(entry.path);
+        activeDialog.set(ModalDialog.actionSheet(entry));
+    }
+
+    public void openFolderProperties() {
+        FileEntry target = FileOps.inspect(peekActiveTab().currentDir);
+        FolderStats stats = FileOps.computeFolderStats(target.path);
+        activeDialog.set(ModalDialog.properties(target, stats));
+    }
+
+    public void openSelected() {
+        FileEntry sel = peekActiveTab().selectedEntry();
+        if (sel == null) return;
+        if (sel.isDirectory) navigate(sel.path);
+        else openProperties();
+    }
+
+    public void toggleSort(SortBy col) {
+        if (sortBy.peek() == col) {
+            sortAsc.set(!sortAsc.peek());
+        } else {
+            sortBy.set(col);
+            sortAsc.set(true);
+        }
+        refreshAllTabs();
+    }
+
+    // --- File operations (Copy / Cut / Paste / Move / New Folder / Rename / Delete) ---
+
+    public void copySelected() {
+        FileEntry sel = peekActiveTab().selectedEntry();
+        if (sel == null) return;
+        clipboardMode.set(ClipboardMode.COPY);
+        clipboardPath.set(sel.path);
+        statusMessage.set("Copied '" + sel.name + "' — navigate to any folder or tab and tap Paste");
+    }
+
+    public void cutSelected() {
+        FileEntry sel = peekActiveTab().selectedEntry();
+        if (sel == null) return;
+        clipboardMode.set(ClipboardMode.CUT);
+        clipboardPath.set(sel.path);
+        statusMessage.set("Cut '" + sel.name + "' — navigate to destination and tap Paste");
+    }
+
+    public void pasteHere() {
+        ClipboardMode mode = clipboardMode.peek();
+        Path src = clipboardPath.peek();
+        if (mode == ClipboardMode.NONE || src == null || !Files.exists(src)) {
+            statusMessage.set("Clipboard is empty");
+            return;
+        }
+        Path destDir = peekActiveTab().currentDir;
+        try {
+            Path result;
+            if (mode == ClipboardMode.COPY) {
+                result = FileOps.copyTo(src, destDir);
+                statusMessage.set("Copied to '" + result.getFileName() + "'");
+            } else {
+                result = FileOps.moveTo(src, destDir);
+                clipboardMode.set(ClipboardMode.NONE);
+                clipboardPath.set(null);
+                statusMessage.set("Moved '" + result.getFileName() + "' here");
+            }
+            refreshAllTabs();
+            selectPathInActiveTab(result);
+        } catch (IOException ex) {
+            statusMessage.set("Paste failed: " + ex.getMessage());
+        }
+    }
+
+    public void moveSelectedTo(Path destDir) {
+        ModalDialog dlg = activeDialog.peek();
+        FileEntry sel = (dlg != null && dlg.target != null) ? dlg.target : peekActiveTab().selectedEntry();
+        if (sel == null || destDir == null) return;
+        try {
+            Path moved = FileOps.moveTo(sel.path, destDir);
+            activeDialog.set(null);
+            statusMessage.set("Moved '" + sel.name + "' -> " + FileOps.segmentLabel(destDir));
+            if (sel.path.equals(clipboardPath.peek())) {
+                clipboardMode.set(ClipboardMode.NONE);
+                clipboardPath.set(null);
+            }
+            refreshAllTabs();
+            if (destDir.equals(peekActiveTab().currentDir)) selectPathInActiveTab(moved);
+        } catch (IOException ex) {
+            statusMessage.set("Move failed: " + ex.getMessage());
+            activeDialog.set(null);
+        }
+    }
+
+    public void openNewFolderDialog() {
+        dialogDraftName.set("New Folder");
+        activeDialog.set(ModalDialog.newFolder());
+    }
+
+    public void confirmNewFolder() {
+        try {
+            Path created = FileOps.createFolder(peekActiveTab().currentDir, dialogDraftName.peek());
+            activeDialog.set(null);
+            refreshAllTabs();
+            selectPathInActiveTab(created);
+            statusMessage.set("Created folder '" + created.getFileName() + "'");
+        } catch (IOException ex) {
+            statusMessage.set("Create folder failed: " + ex.getMessage());
+            activeDialog.set(null);
+        }
+    }
+
+    public void openRenameDialog() {
+        FileEntry sel = peekActiveTab().selectedEntry();
+        if (sel == null) return;
+        dialogDraftName.set(sel.name);
+        activeDialog.set(ModalDialog.rename(sel));
+    }
+
+    public void confirmRename() {
+        ModalDialog dlg = activeDialog.peek();
+        if (dlg == null || dlg.target == null) return;
+        try {
+            Path renamed = FileOps.rename(dlg.target.path, dialogDraftName.peek());
+            activeDialog.set(null);
+            refreshAllTabs();
+            selectPathInActiveTab(renamed);
+            statusMessage.set("Renamed to '" + renamed.getFileName() + "'");
+        } catch (IOException ex) {
+            statusMessage.set("Rename failed: " + ex.getMessage());
+            activeDialog.set(null);
+        }
+    }
+
+    public void openMoveToDialog() {
+        FileEntry sel = peekActiveTab().selectedEntry();
+        if (sel == null) return;
+        activeDialog.set(ModalDialog.moveTo(sel));
+    }
+
+    public void openDeleteDialog() {
+        FileEntry sel = peekActiveTab().selectedEntry();
+        if (sel == null) return;
+        activeDialog.set(ModalDialog.confirmDelete(sel));
+    }
+
+    public void confirmDelete() {
+        ModalDialog dlg = activeDialog.peek();
+        if (dlg == null || dlg.target == null) return;
+        try {
+            FileOps.deleteRecursive(dlg.target.path);
+            if (dlg.target.path.equals(clipboardPath.peek())) {
+                clipboardMode.set(ClipboardMode.NONE);
+                clipboardPath.set(null);
+            }
+            activeDialog.set(null);
+            refreshAllTabs();
+            statusMessage.set("Deleted '" + dlg.target.name + "'");
+        } catch (IOException ex) {
+            statusMessage.set("Delete failed: " + ex.getMessage());
+            activeDialog.set(null);
+        }
+    }
+
+    public void openProperties() {
+        FileEntry sel = peekActiveTab().selectedEntry();
+        FileEntry target = sel != null ? sel : FileOps.inspect(peekActiveTab().currentDir);
+        FolderStats stats = target.isDirectory ? FileOps.computeFolderStats(target.path) : null;
+        activeDialog.set(ModalDialog.properties(target, stats));
+    }
+
+    public void dismissDialog() {
+        activeDialog.set(null);
+    }
+
+    // --- Internal helpers ---
+
+    private ExplorerTab buildTab(int id, Path dir, List<Path> back, List<Path> fwd, Path keepSelection) {
+        ListResult res = FileOps.listDirectory(dir, sortBy.peek(), sortAsc.peek());
+        Path validSel = null;
+        if (keepSelection != null) {
+            for (FileEntry e : res.entries) {
+                if (e.path.equals(keepSelection)) { validSel = keepSelection; break; }
+            }
+        }
+        return new ExplorerTab(id, dir, back, fwd, res.entries, res.totalCount, validSel, res.error);
+    }
+
+    private void replaceTab(ExplorerTab updated) {
+        List<ExplorerTab> next = new ArrayList<>();
+        for (ExplorerTab t : tabs.peek()) next.add(t.id == updated.id ? updated : t);
+        tabs.set(next);
+    }
+
+    private void selectPathInActiveTab(Path p) {
+        ExplorerTab cur = peekActiveTab();
+        replaceTab(new ExplorerTab(cur.id, cur.currentDir, cur.backStack, cur.forwardStack,
+                cur.entries, cur.totalEntries, p, cur.error));
+    }
+}

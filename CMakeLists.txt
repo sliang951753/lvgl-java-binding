@@ -104,16 +104,16 @@ set(LV_BUILD_INSTALL OFF CACHE BOOL "" FORCE)  # only install binding outputs in
 set(LV_BUILD_CONF_PATH ${CMAKE_CURRENT_SOURCE_DIR}/native/lv_conf.h CACHE STRING "" FORCE)
 # Reuse an existing checkout for EVERY build dir (build/cm, build/win-*):
 # without this, a fresh build dir re-clones (and first wipes) SOURCE_DIR.
-if(NOT DEFINED FETCHCONTENT_SOURCE_DIR_LVGL
+if((NOT DEFINED FETCHCONTENT_SOURCE_DIR_LVGL OR FETCHCONTENT_SOURCE_DIR_LVGL STREQUAL "")
    AND EXISTS ${CMAKE_CURRENT_SOURCE_DIR}/build/lvgl-961/CMakeLists.txt)
-    set(FETCHCONTENT_SOURCE_DIR_LVGL ${CMAKE_CURRENT_SOURCE_DIR}/build/lvgl-961)
+    set(FETCHCONTENT_SOURCE_DIR_LVGL "${CMAKE_CURRENT_SOURCE_DIR}/build/lvgl-961"
+        CACHE PATH "Local LVGL 9.6.1 checkout" FORCE)
 endif()
 FetchContent_Declare(
     lvgl
-    GIT_REPOSITORY https://github.com/lvgl/lvgl.git
-    GIT_TAG        v9.6.1   # pinned; bump deliberately + re-run codegen
-    GIT_SHALLOW    TRUE
-    SOURCE_DIR     ${CMAKE_CURRENT_SOURCE_DIR}/build/lvgl-961  # reuse local checkout if present
+    URL        https://github.com/lvgl/lvgl/archive/refs/tags/v9.6.1.tar.gz
+    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/build/lvgl-961  # reuse local checkout if present
 )
 FetchContent_MakeAvailable(lvgl)
 if(LVJB_FETCH_FREETYPE)

@@ -31,11 +31,11 @@
 
 #define LV_COLOR_FORMAT_DEFAULT LV_COLOR_FORMAT_ARGB8888
 
-/* stdlib: builtin malloc pool keeps MCU/Termux builds uniform */
-#define LV_USE_STDLIB_MALLOC    LV_STDLIB_BUILTIN
-#define LV_USE_STDLIB_STRING    LV_STDLIB_BUILTIN
-#define LV_USE_STDLIB_SPRINTF   LV_STDLIB_BUILTIN
-#define LV_MEM_SIZE (4 * 1024 * 1024U)
+/* stdlib: use platform C heap so large multi-tab/HD apps + FreeType + layers
+ * never hit a fixed static pool ceiling. */
+#define LV_USE_STDLIB_MALLOC    LV_STDLIB_CLIB
+#define LV_USE_STDLIB_STRING    LV_STDLIB_CLIB
+#define LV_USE_STDLIB_SPRINTF   LV_STDLIB_CLIB
 
 /* Threading: the binding owns its render thread (native/src/port/os).
  * LVGL needs its own OSAL only when a driver touches LVGL from another

@@ -32,7 +32,7 @@
 #define LVJB_FONT_NAME_MAX 31   /* LV_FONT_MANAGER_NAME_MAX_LEN - 1 */
 #define LVJB_FONT_SRC_CAP 64
 #define LVJB_FONT_ALIAS_CAP 64
-#define LVJB_FONT_BIND_CAP 128
+#define LVJB_FONT_BIND_CAP 1024
 #define LVJB_FONT_CHAIN_MAX 8
 
 /* --- LE cursor (sequential reads only: C eval order is unspecified) -------- */

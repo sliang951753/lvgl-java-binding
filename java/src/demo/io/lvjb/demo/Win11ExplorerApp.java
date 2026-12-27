@@ -1,0 +1,275 @@
+package io.lvjb.demo;
+
+import io.lvjb.demo.explorer.ExplorerChrome;
+import io.lvjb.demo.explorer.ExplorerDialogs;
+import io.lvjb.demo.explorer.ExplorerIcons;
+import io.lvjb.demo.explorer.ExplorerState;
+import io.lvjb.demo.explorer.ExplorerState.ExplorerTab;
+import io.lvjb.demo.explorer.ExplorerState.ModalDialog;
+import io.lvjb.demo.explorer.ExplorerState.ViewMode;
+import io.lvjb.demo.explorer.ExplorerTheme;
+import io.lvjb.demo.explorer.FileOps;
+import io.lvjb.demo.explorer.FileOps.FileEntry;
+import io.lvjb.demo.explorer.FileViews;
+import io.lvjb.runtime.EventDispatcher;
+import io.lvjb.runtime.Layout;
+import io.lvjb.runtime.NativeBridge;
+import io.lvjb.runtime.StateStore;
+import io.lvjb.ui.El;
+import io.lvjb.ui.HostPump;
+import io.lvjb.ui.Theme;
+import io.lvjb.ui.ThemeScope;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+
+import static io.lvjb.demo.explorer.ExplorerTheme.*;
+
+/**
+ * Multi-platform, touch-friendly Windows 11 File Explorer built with
+ * {@code io.lvjb.ui} (Fluent Design 2 Light/Dark, TTF fonts, vector &amp; symbol
+ * icons, multi-tab browsing, real {@code java.nio.file} Copy/Cut/Paste/Move/Rename/Delete,
+ * and Properties modal dialog).
+ *
+ * <p>Touch-first design (zero right-click context menus):
+ * <ul>
+ *   <li>Single tap selects an item; tapping a selected folder opens it (or tap "Open").</li>
+ *   <li>All file actions live in the touch-sized Command Bar (+ New, Cut, Copy, Paste, Move to, Rename, Delete, Properties).</li>
+ *   <li>"Move to" opens a one-tap destination picker listing other open tabs, subfolders, parent, and Quick Access.</li>
+ * </ul>
+ *
+ * <p>Run interactively on Windows:
+ * <pre>{@code
+ * java -Djava.library.path=bin -cp "bin/lvjb.jar;build/demo-classes" io.lvjb.demo.Win11ExplorerApp
+ * }</pre>
+ */
+public final class Win11ExplorerApp {
+
+    public static void main(String[] args) throws Exception {
+        boolean selftest = System.getenv("DEMO_SELFTEST") != null;
+        int maxFrames = Integer.getInteger("lvjb.demo.frames", 0);
+        int vw = Integer.getInteger("lvjb.demo.width", 640);
+        int vh = Integer.getInteger("lvjb.demo.height", 480);
+
+        Path sandboxDir = null;
+        Path initialDir;
+        if (selftest) {
+            sandboxDir = Files.createTempDirectory("lvjb-explorer-selftest-");
+            seedSandbox(sandboxDir);
+            initialDir = sandboxDir;
+        } else {
+            String custom = System.getProperty("lvjb.explorer.dir", "");
+            initialDir = custom.isEmpty() ? Paths.get("").toAbsolutePath() : Paths.get(custom);
+        }
+
+        NativeBridge.loadLibrary();
+        NativeBridge.start(vw, vh, "File Explorer");
+
+        try {
+            // Register cross-platform TTF fonts (Segoe UI / Lato / DejaVu + NotoSansSC fallback)
+            ExplorerTheme.initFonts();
+
+            ExplorerState state = new ExplorerState(initialDir);
+            StateStore store = new StateStore();
+            EventDispatcher dispatcher = new EventDispatcher();
+
+            try (HostPump pump = new HostPump(store, dispatcher, () -> {
+                boolean dark = state.darkMode.get();
+                Theme theme = dark ? DARK : LIGHT;
+                int accent = theme.accent;
+                ExplorerTheme.apply(store, dark);
+
+                ExplorerTab tab = state.activeTab();
+                ModalDialog dlg = state.activeDialog.get();
+
+                return ThemeScope.provide(theme, () -> {
+                    El workspace = El.row(0).key("exp-workspace")
+                            .style(PLAIN_SLOT)
+                            .width(Layout.pct(100)).flexGrow(1)
+                            .scrollable(false).scrollbarMode(0)
+                            .children(
+                                    FileViews.sidebar(state, tab, accent),
+                                    El.box().key("exp-vdiv").width(1).height(Layout.pct(100))
+                                            .padAll(0).radius(0).borderWidth(0).bgColor(dividerColor(theme)),
+                                    FileViews.mainPane(state, tab, accent));
+
+                    boolean hasSel = tab.selectedEntry() != null;
+
+                    // Single fixed-height 50px action bar slot: switches in-place
+                    // between Primary Command Bar and Contextual Selection Bar so
+                    // selecting an item NEVER shifts the file list position.
+                    El actionBar = hasSel
+                            ? ExplorerChrome.selectionBar(state, tab, accent)
+                            : ExplorerChrome.commandBar(state, tab, accent);
+
+                    El shell = El.column(0).key("exp-shell")
+                            .width(vw).height(vh).padAll(0).radius(0).borderWidth(0)
+                            .bgColor(theme.bg)
+                            .scrollable(false).scrollbarMode(0)
+                            .children(
+                                    ExplorerChrome.tabStrip(state, accent),
+                                    ExplorerChrome.addressBar(state, tab, accent),
+                                    ExplorerIcons.hDivider(dividerColor(theme)).key("exp-d1"),
+                                    actionBar,
+                                    ExplorerIcons.hDivider(dividerColor(theme)).key("exp-d2"),
+                                    workspace,
+                                    ExplorerIcons.hDivider(dividerColor(theme)).key("exp-d3"),
+                                    ExplorerChrome.statusBar(state, tab, accent));
+
+                    return El.stack().width(vw).height(vh).padAll(0)
+                            .bgColor(theme.bg).borderWidth(0).radius(0)
+                            .scrollable(false).scrollbarMode(0)
+                            .children(
+                                    shell,
+                                    El.when(dlg != null, () ->
+                                            ExplorerDialogs.render(state, dlg, accent, vw, vh)));
+                });
+            }, HostPump.DEFAULT_EVENT_BUF_RECORDS)) {
+                pump.tick(); // initial mount
+
+                if (selftest) {
+                    runSelfTest(pump, state, sandboxDir);
+                }
+
+                System.out.println("WIN11 EXPLORER RUNNING (font=" + ExplorerTheme.loadedFontName() + ")");
+                int frame = 0;
+                while (maxFrames <= 0 || frame < maxFrames) {
+                    frame++;
+                    pump.tick();
+                    Thread.sleep(16);
+                }
+            }
+        } finally {
+            NativeBridge.stop();
+            if (sandboxDir != null) {
+                try { FileOps.deleteRecursive(sandboxDir); } catch (Exception ignored) {}
+            }
+        }
+        System.out.println("EXAMPLE OK: Win11ExplorerApp (multi-tab, TTF fonts, icons, Copy/Cut/Paste/Move/Rename/Delete, Properties)");
+    }
+
+    private static void seedSandbox(Path root) throws Exception {
+        Files.createDirectories(root.resolve("Projects"));
+        Files.createDirectories(root.resolve("Archive"));
+        Files.write(root.resolve("README.md"), "# LVJB File Explorer\nHello world!\n".getBytes(StandardCharsets.UTF_8));
+        Files.write(root.resolve("App.java"), "class App {}\n".getBytes(StandardCharsets.UTF_8));
+        Files.write(root.resolve("文档_日本語_한국어.txt"), "Multi-language font fallback test\n".getBytes(StandardCharsets.UTF_8));
+    }
+
+    // --- Sandboxed CI selftest (DEMO_SELFTEST=1) -----------------------------
+
+    private static void runSelfTest(HostPump pump, ExplorerState state, Path sandbox) throws Exception {
+        // 1) Initial mount + Details sticky header
+        if (pump.host().node("exp-det-hdr") == null || pump.host().node("exp-det-body") == null)
+            throw new AssertionError("Details sticky header and scrollable body must mount");
+
+        // 2) Multi-tab: open second tab into Projects subfolder, switch back to Tab 1
+        int tab1 = state.activeTab().id;
+        int tab2 = state.openNewTab(sandbox.resolve("Projects"));
+        pump.tick();
+        if (state.tabs.get().size() != 2 || state.activeTab().id != tab2)
+            throw new AssertionError("Second tab must open and become active");
+        state.switchTab(tab1);
+        pump.tick();
+
+        // 3) Select README -> Contextual Selection Bar mounts + Touch Action Sheet opens/dismisses
+        FileEntry readme = FileOps.inspect(sandbox.resolve("README.md"));
+        state.tapEntry(readme);
+        pump.tick();
+        if (pump.host().node("exp-sel-bar") == null)
+            throw new AssertionError("Contextual selection bar must mount when an item is selected");
+        state.openActionSheet(readme);
+        pump.tick();
+        if (pump.host().node("exp-modal") == null)
+            throw new AssertionError("Touch Action Sheet modal must mount");
+        state.dismissDialog();
+        pump.tick();
+
+        // 3b) Copy & Paste in same folder (conflict-safe "- Copy" rename)
+        state.copySelected();
+        state.pasteHere();
+        pump.tick();
+        Path copyPath = sandbox.resolve("README - Copy.md");
+        if (!Files.exists(copyPath))
+            throw new AssertionError("Copy/Paste must create 'README - Copy.md'");
+        state.clearClipboard();
+        state.clearSelection();
+        pump.tick();
+        if (pump.host().node("exp-sel-bar") != null)
+            throw new AssertionError("Selection bar must unmount when selection is cleared");
+        state.tapEntry(FileOps.inspect(copyPath));
+        pump.tick();
+
+        // 4) Rename the copy via Rename modal dialog
+        state.openRenameDialog();
+        pump.tick();
+        if (pump.host().node("exp-modal") == null)
+            throw new AssertionError("Rename modal must mount");
+        state.dialogDraftName.set("Notes.md");
+        state.confirmRename();
+        pump.tick();
+        Path notesPath = sandbox.resolve("Notes.md");
+        if (!Files.exists(notesPath))
+            throw new AssertionError("Rename must create Notes.md");
+
+        // 5) Move to... modal -> move Notes.md into Archive subfolder
+        state.openMoveToDialog();
+        pump.tick();
+        state.moveSelectedTo(sandbox.resolve("Archive"));
+        pump.tick();
+        if (!Files.exists(sandbox.resolve("Archive").resolve("Notes.md")))
+            throw new AssertionError("Move-to must move Notes.md into Archive");
+
+        // 6) Cut & Paste across tabs: cut App.java in Tab 1, switch to Tab 2 (Projects), paste
+        state.tapEntry(FileOps.inspect(sandbox.resolve("App.java")));
+        state.cutSelected();
+        state.switchTab(tab2);
+        state.pasteHere();
+        pump.tick();
+        if (!Files.exists(sandbox.resolve("Projects").resolve("App.java")) || Files.exists(sandbox.resolve("App.java")))
+            throw new AssertionError("Cross-tab Cut/Paste must move App.java to Projects");
+
+        // 7) New Folder modal + Properties modal + Tiles view + Dark mode
+        state.openNewFolderDialog();
+        pump.tick();
+        state.dialogDraftName.set("Docs");
+        state.confirmNewFolder();
+        pump.tick();
+        if (!Files.isDirectory(sandbox.resolve("Projects").resolve("Docs")))
+            throw new AssertionError("New Folder modal must create Docs");
+
+        state.openProperties();
+        pump.tick();
+        if (pump.host().node("exp-modal") == null)
+            throw new AssertionError("Properties modal must mount");
+        state.dismissDialog();
+        pump.tick();
+
+        state.viewMode.set(ViewMode.TILES);
+        state.darkMode.set(true);
+        pump.tick();
+        if (pump.host().node("exp-main-tiles") == null)
+            throw new AssertionError("Tiles view must mount");
+
+        // 8) Touch tap-to-open on already-selected Docs -> enters Docs -> goUp -> select & Delete modal
+        state.tapEntry(FileOps.inspect(sandbox.resolve("Projects").resolve("Docs")));
+        pump.tick();
+        if (!sandbox.resolve("Projects").resolve("Docs").equals(state.activeTab().currentDir))
+            throw new AssertionError("Second tap on selected folder must open it");
+        state.goUp();
+        state.tapEntry(FileOps.inspect(sandbox.resolve("Projects").resolve("Docs")));
+        state.openDeleteDialog();
+        pump.tick();
+        state.confirmDelete();
+        pump.tick();
+        if (Files.exists(sandbox.resolve("Projects").resolve("Docs")))
+            throw new AssertionError("Delete modal must remove Docs folder");
+
+        state.closeTab(tab2);
+        pump.tick();
+        if (state.tabs.get().size() != 1)
+            throw new AssertionError("Closing tab2 must leave 1 tab");
+    }
+}
