@@ -112,7 +112,7 @@ public final class Win11ExplorerApp {
                                             FileViews.sidebar(state, tab, accent),
                                             El.box().key("exp-vdiv").width(1).height(Layout.pct(100))
                                                     .padAll(0).radius(0).borderWidth(0).bgColor(dividerColor(theme)),
-                                            FileViews.mainPane(state, tab, accent));
+                                            FileViews.mainPane(state, tab, accent, false, vw - 211));
 
                     boolean hasSel = tab.selectedEntry() != null;
 
@@ -220,6 +220,13 @@ public final class Win11ExplorerApp {
                 throw new AssertionError("Desktop layout must keep the sidebar");
             if (pump.host().node("exp-tabs") == null)
                 throw new AssertionError("Desktop layout must keep the top tab strip");
+            // Narrow desktop panes drop the secondary Details columns so Name
+            // stays readable; wide panes keep them. Pin both sides of the break.
+            int vwSelf = Integer.getInteger("lvjb.demo.width", 640);
+            boolean expectCols = (vwSelf - 211) >= 560;
+            boolean hasDate = pump.host().node("exp-det-date-hdr") != null;
+            if (hasDate != expectCols)
+                throw new AssertionError("Details secondary columns must match pane width (vw=" + vwSelf + ")");
         }
 
         // 2) Multi-tab: open second tab into Projects subfolder, switch back to Tab 1

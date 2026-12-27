@@ -1249,6 +1249,22 @@ wire IDs; per-type C vtable; facades stay state-only).
     top-tab-strip toggle (exp-theme-btn) uses the same icon + label (built
     inline, since actionPill's icon slot only takes a symbol string), so all
     resolutions share one moon/sun affordance.
+114. **Narrow-desktop Details columns adapt to pane width**: the compact
+    breakpoint (vw<600 || vh<380) only switches the whole chrome to the icon
+    rail; a viewport like 640x480 stays DESKTOP (sidebar + top tab strip) yet
+    is too slim for the fixed secondary Details columns (Date 142 + Type 106
+    + Size 80 + Menu 40 = 368px). With the sidebar taking 210px, the Name
+    flexGrow column collapsed to a single letter "N". Fix: thread the pane
+    content width (vw - 211, i.e. minus sidebar 210 + divider 1) into
+    mainPane/detailsPane and gate the secondary columns on
+    showCols = !compact && contentW >= 560 — below that, desktop drops to
+    Name + Menu (keeping desktop padding/fonts), exactly like compact but
+    without collapsing the sidebar. Verified 640x480 shows full readable
+    names (Name + Menu) and 1000x640 keeps all five columns. Selftest pins
+    both sides via the keyed exp-det-date-hdr node. Trap (lesson 111 again):
+    keying ONLY the Date header among unkeyed sibling header cells trips
+    El.validateKeys "mixed keyed/unkeyed siblings" — key ALL header cells
+    (name/date/type/size/menu) consistently.
 
 
 

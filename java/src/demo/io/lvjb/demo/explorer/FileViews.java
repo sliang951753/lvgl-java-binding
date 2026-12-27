@@ -101,6 +101,12 @@ public final class FileViews {
     /** Right main file pane: sticky header + scrollable Details list OR touch
      *  Tiles grid. {@code compact} trims padding for small screens. */
     public static El mainPane(ExplorerState state, ExplorerTab tab, int accent, boolean compact) {
+        return mainPane(state, tab, accent, compact, compact ? 0 : Integer.MAX_VALUE);
+    }
+
+    /** As above with an explicit pane content width so a narrow desktop pane
+     *  can drop the secondary Details columns (Name + Menu only). */
+    public static El mainPane(ExplorerState state, ExplorerTab tab, int accent, boolean compact, int contentW) {
         Theme t = ThemeScope.current();
         int pad = compact ? 8 : 28;
         if (tab.error != null) {
@@ -118,28 +124,32 @@ public final class FileViews {
         if (state.viewMode.get() == ViewMode.TILES) {
             return tilesPane(state, tab, accent, t, compact);
         }
-        return detailsPane(state, tab, accent, t, compact);
+        return detailsPane(state, tab, accent, t, compact, contentW);
     }
 
     /** Details view: sticky sortable column header + independently scrolling file list with per-row action button. */
-    private static El detailsPane(ExplorerState state, ExplorerTab tab, int accent, Theme t, boolean compact) {
+    private static El detailsPane(ExplorerState state, ExplorerTab tab, int accent, Theme t, boolean compact, int contentW) {
         SortBy sort = state.sortBy.get();
         boolean asc = state.sortAsc.get();
         String arrow = asc ? " ^" : " v";
 
         // Compact drops Date / Type / Size columns (Name + Menu only) so the
-        // name never gets squeezed off a narrow viewport.
+        // name never gets squeezed off a narrow viewport. A narrow DESKTOP
+        // viewport (sidebar still present, e.g. 640x480) likewise drops the
+        // secondary columns once the pane is too slim to fit them plus a
+        // usable Name column — otherwise Name collapses to a single letter.
+        boolean showCols = !compact && contentW >= 560;
         List<El> hdrCells = new ArrayList<>();
         hdrCells.add(sortHdrBtn("Name" + (sort == SortBy.NAME ? arrow : ""),
-                () -> state.toggleSort(SortBy.NAME), t, compact).flexGrow(1));
-        if (!compact) {
+                () -> state.toggleSort(SortBy.NAME), t, compact).key("exp-det-name-hdr").flexGrow(1));
+        if (showCols) {
             hdrCells.add(sortHdrBtn("Date modified" + (sort == SortBy.MODIFIED ? arrow : ""),
-                    () -> state.toggleSort(SortBy.MODIFIED), t, false).width(142));
-            hdrCells.add(styledText("Type", 12, true, secondaryText(t)).width(106));
+                    () -> state.toggleSort(SortBy.MODIFIED), t, false).key("exp-det-date-hdr").width(142));
+            hdrCells.add(styledText("Type", 12, true, secondaryText(t)).key("exp-det-type-hdr").width(106));
             hdrCells.add(sortHdrBtn("Size" + (sort == SortBy.SIZE ? arrow : ""),
-                    () -> state.toggleSort(SortBy.SIZE), t, false).width(80));
+                    () -> state.toggleSort(SortBy.SIZE), t, false).key("exp-det-size-hdr").width(80));
         }
-        hdrCells.add(styledText("Menu", compact ? 10 : 11, true, secondaryText(t)).width(compact ? 34 : 40));
+        hdrCells.add(styledText("Menu", compact ? 10 : 11, true, secondaryText(t)).key("exp-det-menu-hdr").width(compact ? 34 : 40));
 
         El colHeader = El.row(compact ? 4 : 8).key("exp-det-hdr")
                 .width(Layout.pct(100)).height(compact ? 28 : 36)
@@ -183,7 +193,7 @@ public final class FileViews {
                 List<El> cells = new ArrayList<>();
                 cells.add(fileBadge(e, badge));
                 cells.add(styledText(displayName, nameFont, selected, nameCol).flexGrow(1));
-                if (!compact) {
+                if (showCols) {
                     cells.add(styledText(FileOps.formatDate(e.lastModifiedMs), 12, false, secondaryText(t)).width(142));
                     cells.add(styledText(e.typeLabel, 12, false, secondaryText(t)).width(106));
                     cells.add(styledText(e.isDirectory ? "" : FileOps.formatSize(e.size), 12, false, secondaryText(t)).width(80));
