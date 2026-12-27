@@ -151,6 +151,8 @@ public final class Host {
     private int renderCount, submitCount;
     /** Perf item 2 diagnostics: scope-local re-renders executed. */
     private int scopeRenderCount;
+    /** Plan v2 Batch 1.1: scope re-renders SKIPPED by El.memo / dep-key match. */
+    private int scopeSkipCount;
 
     public Host(StateStore store, EventDispatcher dispatcher, Supplier<El> renderFn) {
         this.store = store;
@@ -165,6 +167,50 @@ public final class Host {
     public int submitCount() { return submitCount; }
     /** Perf item 2: scope-local re-render counter (root renders excluded). */
     public int scopeRenderCount() { return scopeRenderCount; }
+    /** Plan v2 Batch 1.1: scope re-renders skipped by El.memo / dep-key match. */
+    public int scopeSkipCount() { return scopeSkipCount; }
+
+    /** Plan v2 Batch 1.1: declarative-tree inspector. Returns a text dump of
+     *  the mounted Entry tree — per node: wire type, key, nodeId, scope/memo
+     *  marker, and (for scope shells) the composition's live slot + active
+     *  effect counts — prefixed by the global render/scope/skip counters.
+     *  Read-only; used to quantify virtualization (mounted node count) and
+     *  El.memo skip rate. Pure Java, no native calls. */
+    public String dumpTree() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("renders=").append(renderCount)
+          .append(" scopeRenders=").append(scopeRenderCount)
+          .append(" scopeSkips=").append(scopeSkipCount)
+          .append(" submits=").append(submitCount).append('\n');
+        if (root == null) {
+            sb.append("(empty)\n");
+            return sb.toString();
+        }
+        dumpEntry(root, 0, sb);
+        return sb.toString();
+    }
+
+    private void dumpEntry(Entry e, int depth, StringBuilder sb) {
+        for (int i = 0; i < depth; i++) sb.append("  ");
+        boolean isScope = e.scope != null;
+        if (isScope) {
+            sb.append("[scope");
+            if (e.el.hasScopeDep) sb.append("/memo");
+            sb.append("] key=").append(e.el.key == null ? "-" : e.el.key)
+              .append(" slots=").append(e.composition.slotCount())
+              .append(" effects=").append(e.composition.effectCount());
+            if (e.scopeDirty) sb.append(" dirty");
+            sb.append('\n');
+            if (e.child != null) dumpEntry(e.child, depth + 1, sb);
+            return;
+        }
+        sb.append("type=").append(e.el.type)
+          .append(" key=").append(e.el.key == null ? "-" : e.el.key)
+          .append(" id=").append(e.node == null ? -1 : e.node.id());
+        if (e.exiting) sb.append(" exiting");
+        sb.append('\n');
+        for (Entry c : e.children) dumpEntry(c, depth + 1, sb);
+    }
 
     /** Escape hatch (§5): runtime node of the current root element. */
     public Node rootNode() { return root == null ? null : topNode(root); }
@@ -426,6 +472,7 @@ public final class Host {
             if (el.hasScopeDep && prev.hasScopeDep && !e.scopeDirty
                     && java.util.Objects.equals(prev.scopeDep, el.scopeDep)
                     && java.util.Objects.equals(prev.context, el.context)) {
+                scopeSkipCount++;   // Plan v2 Batch 1.1: memo hit, subtree skipped
                 return;
             }
             updateScope(e);

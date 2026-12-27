@@ -141,4 +141,9 @@ final class Composition {
         cursor = 0;
         effectCursor = 0;
     }
+
+    /** Diagnostic (Plan v2 dumpTree): live slot count and committed effect
+     *  count for this composition boundary. */
+    int slotCount() { return slots.size(); }
+    int effectCount() { return effects.size(); }
 }
