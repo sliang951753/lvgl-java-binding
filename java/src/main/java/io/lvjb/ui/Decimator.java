@@ -34,6 +34,17 @@ public final class Decimator {
         public int size() { return values.length; }
     }
 
+    /** A contiguous sub-range {@code [from,to)} of a decimated result, with an
+     *  explicit y range. Panning over a FROZEN decimation slices it this way so
+     *  the rendered points translate rigidly (no per-frame re-decimation morph). */
+    public static Result slice(Result r, int from, int to, int yMin, int yMax) {
+        if (from < 0) from = 0;
+        if (to > r.size()) to = r.size();
+        if (to <= from) return new Result(new int[0], new int[0], yMin, yMax);
+        return new Result(java.util.Arrays.copyOfRange(r.values, from, to),
+                          java.util.Arrays.copyOfRange(r.sourceIndex, from, to), yMin, yMax);
+    }
+
     /** Min/max per bucket over {@code data[from..to)} into {@code buckets} buckets.
      *  Emits each bucket's min and max in temporal order, so transients survive.
      *  If the span already has ≤ 2*buckets points, returns them verbatim. */

@@ -576,7 +576,11 @@ Rules:
   **moves the cursor**, otherwise drag **pans the window** by
   `Δwin = −(x − startX)·winSpan/plotWidth` (data follows the finger); a press with
   no travel is a **tap** that places the cursor on release. Panning pauses
-  live-follow and clears the cursor. `El.onChartGesture` (prop 160, TYPE_GESTURE)
+  live-follow and clears the cursor. To keep the data points STABLE while panning
+  (no per-frame morph), freeze a wide decimation at drag start and render a rigid
+  `Decimator.slice` of it (fixed y range) as the window slides; re-freeze only when
+  the window leaves the frozen coverage, and keep the slice within the 1..512
+  SERIES cap. `El.onChartGesture` (prop 160, TYPE_GESTURE)
   is an *optional* LVGL velocity-gated flick alternative; pixel-drag is the default.
 - Historical live-follow: keep a growable sample buffer + a `histLive` flag. A live
   tick appends samples and, while following, slides the window to the tail; any

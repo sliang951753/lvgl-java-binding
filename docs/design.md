@@ -1509,7 +1509,13 @@ wire IDs; per-type C vtable; facades stay state-only).
     and clears the cursor. CRITICAL: winStart must clamp to [0, histSize-winSpan]
     (NOT histSize-1) — otherwise panning to the right edge shrinks the visible
     window (looks like zoom). Panning translates the window; the time width
-    (winSpan) is invariant, only +/- zoom changes it. CHART_GESTURE(160)+El.onChartGesture remain as an optional
+    (winSpan) is invariant, only +/- zoom changes it. STABLE POINTS: re-decimating
+    every pan frame morphs the curve (min/max bucket boundaries slide with the
+    window), so on entering a pan drag FREEZE a wide decimation ([s-span, s+2span],
+    buckets-2 for SERIES-cap headroom) and render a rigid sourceIndex slice of it
+    (Decimator.slice) with a fixed y range; the points translate without morphing.
+    Re-freeze only when the window slides out of coverage; clear on release. Guard
+    the slice to 1..512 (SERIES cap) or the chart throws. CHART_GESTURE(160)+El.onChartGesture remain as an optional
     flick alternative. Gate: ctest 3/3, Java 337/337, base-only OK, examples ALL OK;
     SDL verified tap-places-cursor / drag-empty-pans / drag-cursor-moves-cursor.
 

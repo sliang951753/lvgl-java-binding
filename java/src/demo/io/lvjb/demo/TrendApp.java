@@ -63,6 +63,10 @@ public final class TrendApp {
         // cached decimation (keyed by window) so cursor-only changes don't re-decimate
         int cacheStart = -1, cacheSpan = -1, cacheBuckets = -1;
         Decimator.Result cache;
+        // Frozen decimation for a pan drag: the rendered points stay FIXED while
+        // the window slides over them (rigid translation, no per-frame morph).
+        Decimator.Result dragFrozen;
+        int dragFrozenYMin, dragFrozenYMax, dragFrozenFrom, dragFrozenTo;
 
         TrendState() {
             for (int i = 0; i < RT_N; i++) { rtA[i] = 500; rtB[i] = 400; }
@@ -117,6 +121,42 @@ public final class TrendApp {
 
         private void pauseFollow() { histLive.set(false); cursorSample.set(-1); cursorPoint.set(-1); }
 
+        /** Freeze a wide decimation around the current window so a pan drag slides
+         *  over FIXED points instead of re-decimating (morphing) every frame. The
+         *  frozen window spans [s-span, s+2span] — a full page of drag each way. */
+        void beginPanDrag(int buckets) {
+            int span = winSpan.get(), s = winStart.get();
+            int from = clamp(s - span, 0, histSize);
+            int to = clamp(s + 2 * span, 0, histSize);
+            int wide = Math.max(to - from, 1);
+            // (buckets-2) leaves headroom so the visible slice stays <= 2*buckets
+            // (<=512, the SERIES cap) even with min/max edge points.
+            int b = clamp((int) ((long) (buckets - 2) * wide / Math.max(span, 1)), 16, 4096);
+            dragFrozen = Decimator.minMax(hist, from, to, b);
+            dragFrozenYMin = dragFrozen.yMin; dragFrozenYMax = dragFrozen.yMax;
+            dragFrozenFrom = from; dragFrozenTo = to;
+        }
+
+        /** Decimation to render: a rigid slice of the frozen drag decimation while
+         *  panning (stable points + fixed y range), else the normal window query. */
+        Decimator.Result viewResult(int buckets) {
+            if (dragMode != 3 || dragFrozen == null) return query(buckets);
+            int s = winStart.get(), span = winSpan.get();
+            if (s < dragFrozenFrom || s + span > dragFrozenTo) beginPanDrag(buckets);
+            int[] si = dragFrozen.sourceIndex;
+            int lo = lowerBound(si, s), hi = lowerBound(si, s + span + 1);
+            if (hi - lo > 512) hi = lo + 512;        // SERIES cap safety
+            if (hi <= lo) return query(buckets);
+            return Decimator.slice(dragFrozen, lo, hi, dragFrozenYMin, dragFrozenYMax);
+        }
+
+        /** First index with a[i] >= key (a is ascending). */
+        private static int lowerBound(int[] a, int key) {
+            int lo = 0, hi = a.length;
+            while (lo < hi) { int m = (lo + hi) >>> 1; if (a[m] < key) lo = m + 1; else hi = m; }
+            return lo;
+        }
+
         void pan(int deltaSamples) {
             pauseFollow();
             // keep the FULL time width visible: winStart in [0, histSize-winSpan]
@@ -152,6 +192,7 @@ public final class TrendApp {
             if (idx < 0) {                       // release / press-lost
                 if (dragMode == 1) placeCursor(lastIdx, buckets);  // it was a tap
                 dragMode = 0;
+                dragFrozen = null;               // resume normal per-window decimation
                 return;
             }
             lastIdx = idx;
@@ -166,7 +207,7 @@ public final class TrendApp {
                 if (Math.abs(dx) < DRAG_THRESHOLD) return;       // still maybe a tap
                 if (dragStartCursor >= 0 && Math.abs(dragStartIdx - dragStartCursor) <= 3)
                     dragMode = 2;                                // grabbed the cursor line
-                else { dragMode = 3; pauseFollow(); }            // dragging empty -> pan
+                else { dragMode = 3; pauseFollow(); beginPanDrag(buckets); }  // pan: freeze points
             }
             if (dragMode == 2) {
                 placeCursor(idx, buckets);                       // move the cursor
@@ -257,7 +298,7 @@ public final class TrendApp {
     private static El historicalPane(TrendState st, int vw, int vh) {
         int cw = vw - 24, ch = vh - 215;
         int buckets = Math.max(Math.min(cw - 12, 256), 16);   // SERIES cap 512 -> <=256 buckets
-        Decimator.Result r = st.query(buckets);
+        Decimator.Result r = st.viewResult(buckets);
         int cs = st.cursorSample.get();
         boolean live = st.histLive.get();
         String readout = cs < 0 ? "cursor: tap the chart to read a value"
@@ -390,6 +431,33 @@ public final class TrendApp {
         if (st.winStart.get() >= wsBeforeDrag) throw new AssertionError("drag-right must pan backward");
         if (st.histLive.get()) throw new AssertionError("drag pan must pause following");
         st.onChartPoint(-1, 0, buckets, plotW);     // release
+        // pan-drag renders STABLE points: a fixed source sample keeps its value as
+        // the window slides (frozen decimation, not per-frame re-decimation).
+        st.goLive(); st.cursorPoint.set(-1);
+        st.onChartPoint(10, 100, buckets, plotW);   // anchor
+        st.onChartPoint(10, 160, buckets, plotW);   // enter pan (freezes decimation)
+        Decimator.Result d1 = st.viewResult(buckets);
+        int probeSrc = d1.sourceIndex[d1.size() / 2];
+        int probeVal = d1.values[d1.size() / 2];
+        st.onChartPoint(10, 220, buckets, plotW);   // pan further
+        Decimator.Result d2 = st.viewResult(buckets);
+        int foundAt = -1;
+        for (int i = 0; i < d2.size(); i++) if (d2.sourceIndex[i] == probeSrc) { foundAt = i; break; }
+        if (foundAt < 0) throw new AssertionError("frozen point must persist during pan");
+        if (d2.values[foundAt] != probeVal) throw new AssertionError("pan must not change data points");
+        if (d1.size() < 1 || d1.size() > 512 || d2.size() < 1 || d2.size() > 512)
+            throw new AssertionError("drag slice must stay within SERIES cap 1..512");
+        st.onChartPoint(-1, 0, buckets, plotW);     // release
+        // stress: a long drag across the range keeps every slice within the cap
+        st.setRange(20000); st.goLive(); st.cursorPoint.set(-1);
+        st.onChartPoint(10, 100, buckets, plotW);
+        for (int x = 160; x <= 1500; x += 60) {
+            st.onChartPoint(10, x, buckets, plotW);
+            Decimator.Result dr = st.viewResult(buckets);
+            if (dr.size() < 1 || dr.size() > 512)
+                throw new AssertionError("drag slice out of SERIES cap: " + dr.size());
+        }
+        st.onChartPoint(-1, 0, buckets, plotW);
         // a tap (press + release, no travel) places the cursor
         st.onChartPoint(5, 50, buckets, plotW);
         st.onChartPoint(-1, 0, buckets, plotW);
