@@ -1286,6 +1286,23 @@ wire IDs; per-type C vtable; facades stay state-only).
     roots that cancelSubtree(newRoot) cannot reach. ReviewR5FixTest pins all
     three (note: a disposed node leaves the store map only on the next
     collectDiff, so the test drains before asserting nodeCount==0).
+116. **Navigator stack + CompositionLocal capture-during-render**: the
+    declarative Navigator (io.lvjb.ui.Navigator) holds a State<List<RouteEntry>>
+    and renders each page as an El.scope keyed by route id, so Remember state
+    and DisposableEffect cleanups follow the route lifecycle (pop unmounts →
+    LIFO cleanup). Default mounts only the top route (embedded memory); a
+    keepAlive route stays mounted HIDDEN below the top so its state survives.
+    push/pop/replace/popToRoot mutate the State; the tree reconciles. The
+    Navigator is provided via a CompositionLocal<Navigator>. PITFALL:
+    CompositionLocal.current() is only valid DURING render (provide sets the
+    active context, restored after). An event handler runs outside render, so
+    Navigator.current() inside onClicked returns the default (null). The
+    idiomatic fix (Compose pattern): capture `Navigator n = Navigator.current()`
+    in the page builder (runs during render) and close over n in the handler.
+    NavigatorExample proves push/pop via captured current(), keepAlive state
+    preservation across a round trip, and DisposableEffect cleanup on pop.
+    Batch 1.1 dumpTree()/scopeSkipCount are the metrics Phase 2 virtualization
+    asserts against (mounted node count = visible + 2*overscan; memo skips).
 
 
 
