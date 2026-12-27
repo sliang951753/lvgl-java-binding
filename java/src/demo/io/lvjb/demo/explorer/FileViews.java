@@ -195,7 +195,8 @@ public final class FileViews {
                     i -> entries.get(i).path.toString(),
                     i -> entries.get(i).path.toString() + "|" + tab.selectedPath + "|" + cutTarget,
                     i -> El.column(0).height(stride).width(Layout.pct(100))
-                            .scrollable(false).borderWidth(0)
+                            .bgColor(0x00000000).borderWidth(0).padAll(0).radius(0)
+                            .scrollable(false)
                             .children(detailsRow(state, entries.get(i), tab, t, compact,
                                     showCols, cutTarget, accent, rowH, badge, nameFont)));
             body = El.box().key("exp-det-body").style(SURFACE_SLOT)

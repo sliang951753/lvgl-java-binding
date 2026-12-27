@@ -66,8 +66,8 @@ public final class LazyList {
             }
 
             List<El> kids = new ArrayList<>();
-            kids.add(El.box().key("lazy-top").width(Layout.pct(100))
-                    .height(first * h).scrollable(false).borderWidth(0));
+            kids.add(neutral(El.box().key("lazy-top").width(Layout.pct(100))
+                    .height(first * h)).scrollable(false));
             for (int i = first; i <= last && i < n; i++) {
                 final int idx = i;
                 Object k = keyFn.apply(idx);
@@ -76,15 +76,15 @@ public final class LazyList {
             }
             int bottomH = (n - 1 - last) * h;
             if (bottomH < 0) bottomH = 0;
-            kids.add(El.box().key("lazy-bottom").width(Layout.pct(100))
-                    .height(bottomH).scrollable(false).borderWidth(0));
+            kids.add(neutral(El.box().key("lazy-bottom").width(Layout.pct(100))
+                    .height(bottomH)).scrollable(false));
 
-            El content = El.column(0).key("lazy-content").width(Layout.pct(100))
-                    .height(Layout.contentSize()).scrollable(false)
+            El content = neutral(El.column(0).key("lazy-content").width(Layout.pct(100))
+                    .height(Layout.contentSize())).scrollable(false)
                     .children(kids.toArray(new El[0]));
 
-            return El.column(0).key("lazy-viewport").width(Layout.pct(100))
-                    .height(Layout.pct(100)).scrollable(true)
+            return neutral(El.column(0).key("lazy-viewport").width(Layout.pct(100))
+                    .height(Layout.pct(100))).scrollable(true)
                     .ref(node -> ctl.viewport = node)
                     .onValue(EventMask.SCROLL, (sx, sy) -> {
                         ctl.scrollY = sy;
@@ -108,5 +108,13 @@ public final class LazyList {
 
     private static int clamp(int v, int lo, int hi) {
         return LazyListController.clamp(v, lo, hi);
+    }
+
+    /** Neutralize a structural container so the list introduces no framing of
+     *  its own: transparent bg (ARGB alpha 0 -> bg_opa 0), no border/pad/radius.
+     *  Without this, raw LVGL obj defaults paint nested borders + padding around
+     *  the rows (the host's row styles assume a flat, edge-to-edge container). */
+    private static El neutral(El e) {
+        return e.bgColor(0x00000000).borderWidth(0).padAll(0).radius(0);
     }
 }

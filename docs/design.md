@@ -1394,6 +1394,17 @@ wire IDs; per-type C vtable; facades stay state-only).
     rows + that selecting a row changes its STYLES (proves the memo dep re-renders).
     PITFALL: a selftest that earlier switched viewMode to TILES must reset DETAILS
     before asserting on the Details list, else mainPane returns tilesPane.
+122. **LazyList structural containers must be neutralized**: raw El.column/El.box
+    carry LVGL default obj styling (border + padding + bg), so the lazy viewport /
+    content / spacers / per-item wrapper painted nested rounded frames, deep left
+    indentation and a tall empty top band around the rows — the host's flat row
+    styles assume an edge-to-edge container. Fix: a neutral() helper applies
+    bgColor(0x00000000).borderWidth(0).padAll(0).radius(0) to every structural
+    container. KEY: the BG_COLOR wire prop extracts the ARGB alpha into bg_opa
+    (lvjb_style.c), so bgColor with alpha 0 makes a container transparent without
+    a dedicated BG_OPA local prop. The Explorer item wrapper gets the same neutral
+    treatment. Verified visually at 1000x640 + fullscreen 2240x945: flat table,
+    correct ~44px rows, selection highlight + scroll virtualization intact.
 
 
 
