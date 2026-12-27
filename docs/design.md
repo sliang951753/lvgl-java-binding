@@ -1501,23 +1501,32 @@ wire IDs; per-type C vtable; facades stay state-only).
     surface. Instead carry the plot-relative PIXEL X in the pressed feedback
     (CHART_PRESSED payload1 = x, replacing the unused series value; dedupe on
     (index,x) so a pan that keeps the same decimated index still emits). Java model
-    B: anchor (startX,startWin,startIdx,startCursor) on first press; after ~8px
-    travel, press-on-cursor (|startIdx-cursorPoint|<=3) -> drag moves cursor, else
-    drag pans by Δwin = -(x-startX)*winSpan/plotWidth (data follows finger, stable
-    because it uses the fixed start anchor, not the shifting decimated index — no
-    oscillation); no travel = tap places cursor on release. Pan pauses live-follow
+    A: a DRAG always pans by Δwin = -(x-startX)*winSpan/plotWidth (data follows
+    finger, stable because it uses the fixed start anchor, not the shifting
+    decimated index — no oscillation); a TAP (<8px travel) places/moves the cursor
+    on release. An earlier model B grabbed the cursor when a drag started within ±3
+    decimated points of it, but that invisible boundary caused mis-operation, so it
+    was removed — drag=pan / tap=cursor has no ambiguous zone. Pan pauses live-follow
     and clears the cursor. CRITICAL: winStart must clamp to [0, histSize-winSpan]
     (NOT histSize-1) — otherwise panning to the right edge shrinks the visible
     window (looks like zoom). Panning translates the window; the time width
-    (winSpan) is invariant, only +/- zoom changes it. STABLE POINTS: re-decimating
-    every pan frame morphs the curve (min/max bucket boundaries slide with the
-    window), so on entering a pan drag FREEZE a wide decimation ([s-span, s+2span],
-    buckets-2 for SERIES-cap headroom) and render a rigid sourceIndex slice of it
-    (Decimator.slice) with a fixed y range; the points translate without morphing.
-    Re-freeze only when the window slides out of coverage; clear on release. Guard
-    the slice to 1..512 (SERIES cap) or the chart throws. CHART_GESTURE(160)+El.onChartGesture remain as an optional
+    (winSpan) is invariant, only +/- zoom changes it. STABLE POINTS (the TradingView /
+    SwiftUI Charts / Vico principle: immutable data model + continuous viewport
+    transform, never re-sample per frame): render ALWAYS from ONE absolute-grid LOD
+    (level-of-detail) decimation, for both normal viewing AND panning. Bucket step =
+    ceil(span/(buckets-2)) is fixed by ZOOM; boundaries align to absolute multiples of
+    step; the LOD covers [s-span, s+2span] and is rebuilt only when zoom changes or the
+    window leaves coverage. Panning just slides a rigid sourceIndex slice
+    (Decimator.slice) — no re-sampling, no jump, reversible. CRITICAL: an earlier
+    version used window-relative query() for normal render and a separate frozen
+    decimation for drag, so the representation SWITCHED at drag onset and the points
+    jumped the instant you dragged; unifying them removes that discontinuity. y range
+    auto-fits the visible slice normally and is held fixed during a drag (captured at
+    onset from the current slice, so no vertical jump either). Guard the slice to
+    1..512 (SERIES cap) or the chart throws. CHART_GESTURE(160)+El.onChartGesture remain as an optional
     flick alternative. Gate: ctest 3/3, Java 337/337, base-only OK, examples ALL OK;
-    SDL verified tap-places-cursor / drag-empty-pans / drag-cursor-moves-cursor.
+    SDL verified tap-places-cursor / drag-always-pans / rigid translation at span
+    20000 AND 1000 + selftest asserts no drag-onset discontinuity.
 
 
 

@@ -569,18 +569,21 @@ Rules:
   LVGL `LV_PART_CURSOR` part styles — the cursor line width/opacity/dash and the
   point-marker size/radius/opacity. `dashWidth 0` = solid. The colour still comes
   from `chartCursor` (LVGL overrides the part colour with the cursor colour).
-- **Swipe-to-pan / cursor drag (TrendApp model B)** — driven by the pixel x, not a
-  velocity-gated flick, so it is reliable with mouse and touch: on the first press
-  anchor `(startX, startWin, startIdx, startCursor)`; once travel exceeds ~8px,
-  decide — if the press landed on the cursor (|startIdx − cursorPoint| ≤ 3) drag
-  **moves the cursor**, otherwise drag **pans the window** by
-  `Δwin = −(x − startX)·winSpan/plotWidth` (data follows the finger); a press with
-  no travel is a **tap** that places the cursor on release. Panning pauses
-  live-follow and clears the cursor. To keep the data points STABLE while panning
-  (no per-frame morph), freeze a wide decimation at drag start and render a rigid
-  `Decimator.slice` of it (fixed y range) as the window slides; re-freeze only when
-  the window leaves the frozen coverage, and keep the slice within the 1..512
-  SERIES cap. `El.onChartGesture` (prop 160, TYPE_GESTURE)
+- **Swipe-to-pan + tap-cursor (TrendApp model A)** — driven by the pixel x, not a
+  velocity-gated flick, so it is reliable with mouse and touch. A **drag always
+  pans** the window by `Δwin = −(x − startX)·winSpan/plotWidth` (data follows the
+  finger); a **tap** (press + release with <8px travel) places/moves the cursor.
+  There is NO cursor-grab zone, so pan vs cursor can never be mis-triggered (an
+  earlier model B grabbed the cursor when a drag started within ±3 decimated points
+  of it — that invisible boundary caused mis-operation and was removed). Panning
+  pauses live-follow and clears the cursor. To keep the data points STABLE while
+  panning (no per-frame morph and no jump at drag onset), render ALWAYS from one
+  absolute-grid LOD decimation (normal viewing AND drag): bucket step is fixed by
+  zoom, boundaries align to absolute sample multiples, and panning just slides a
+  rigid `Decimator.slice` of it — never re-sample per frame or switch representation
+  mid-gesture (the TradingView / SwiftUI Charts principle). The y range auto-fits the
+  visible slice normally and is held fixed during a drag; keep the slice within the
+  1..512 SERIES cap. `El.onChartGesture` (prop 160, TYPE_GESTURE)
   is an *optional* LVGL velocity-gated flick alternative; pixel-drag is the default.
 - Historical live-follow: keep a growable sample buffer + a `histLive` flag. A live
   tick appends samples and, while following, slides the window to the tail; any

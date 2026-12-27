@@ -63,10 +63,14 @@ public final class TrendApp {
         // cached decimation (keyed by window) so cursor-only changes don't re-decimate
         int cacheStart = -1, cacheSpan = -1, cacheBuckets = -1;
         Decimator.Result cache;
-        // Frozen decimation for a pan drag: the rendered points stay FIXED while
-        // the window slides over them (rigid translation, no per-frame morph).
-        Decimator.Result dragFrozen;
-        int dragFrozenYMin, dragFrozenYMax, dragFrozenFrom, dragFrozenTo;
+        // Stable absolute-grid LOD (level-of-detail) decimation, keyed by zoom (step).
+        // Used for ALL rendering (normal + drag) so panning never re-samples or
+        // switches representation — the TradingView / SwiftUI Charts approach: an
+        // immutable data model + a continuous viewport transform, no per-frame morph.
+        Decimator.Result lod;
+        int lodStep, lodFrom, lodTo;
+        int dragYMin, dragYMax;    // y range held fixed for the duration of a pan drag
+        boolean dragYSet;
 
         TrendState() {
             for (int i = 0; i < RT_N; i++) { rtA[i] = 500; rtB[i] = 400; }
@@ -121,33 +125,39 @@ public final class TrendApp {
 
         private void pauseFollow() { histLive.set(false); cursorSample.set(-1); cursorPoint.set(-1); }
 
-        /** Freeze a wide decimation around the current window so a pan drag slides
-         *  over FIXED points instead of re-decimating (morphing) every frame. The
-         *  frozen window spans [s-span, s+2span] — a full page of drag each way. */
-        void beginPanDrag(int buckets) {
-            int span = winSpan.get(), s = winStart.get();
-            int from = clamp(s - span, 0, histSize);
-            int to = clamp(s + 2 * span, 0, histSize);
-            int wide = Math.max(to - from, 1);
-            // (buckets-2) leaves headroom so the visible slice stays <= 2*buckets
-            // (<=512, the SERIES cap) even with min/max edge points.
-            int b = clamp((int) ((long) (buckets - 2) * wide / Math.max(span, 1)), 16, 4096);
-            dragFrozen = Decimator.minMax(hist, from, to, b);
-            dragFrozenYMin = dragFrozen.yMin; dragFrozenYMax = dragFrozen.yMax;
-            dragFrozenFrom = from; dragFrozenTo = to;
-        }
-
-        /** Decimation to render: a rigid slice of the frozen drag decimation while
-         *  panning (stable points + fixed y range), else the normal window query. */
+        /** The decimation to render — ALWAYS a rigid slice of one stable absolute-grid
+         *  LOD, for both normal viewing and panning. The LOD is rebuilt only when the
+         *  zoom (bucket step) changes or the window leaves its cached region; panning
+         *  just slides the slice, so the points never re-sample or jump. The y range
+         *  auto-fits the visible slice normally and is held fixed during a pan drag. */
         Decimator.Result viewResult(int buckets) {
-            if (dragMode != 3 || dragFrozen == null) return query(buckets);
-            int s = winStart.get(), span = winSpan.get();
-            if (s < dragFrozenFrom || s + span > dragFrozenTo) beginPanDrag(buckets);
-            int[] si = dragFrozen.sourceIndex;
+            int span = winSpan.get(), s = winStart.get();
+            int per = Math.max(buckets - 2, 1);
+            int step = Math.max(1, (span + per - 1) / per);   // ceil(span/per): slice <=512
+            if (lod == null || step != lodStep || s < lodFrom || s + span > lodTo) {
+                int from = clamp(s - span, 0, histSize);
+                int to = clamp(s + 2 * span, 0, histSize);
+                from = (from / step) * step;                   // align to absolute grid
+                int b = Math.max(1, (to - from) / step);
+                to = Math.min(from + b * step, histSize);
+                lod = Decimator.minMax(hist, from, to, b);
+                lodStep = step; lodFrom = from; lodTo = to;
+            }
+            int[] si = lod.sourceIndex;
             int lo = lowerBound(si, s), hi = lowerBound(si, s + span + 1);
-            if (hi - lo > 512) hi = lo + 512;        // SERIES cap safety
+            if (hi - lo > 512) hi = lo + 512;                  // SERIES cap safety
             if (hi <= lo) return query(buckets);
-            return Decimator.slice(dragFrozen, lo, hi, dragFrozenYMin, dragFrozenYMax);
+            int yMin, yMax;
+            if (dragMode == 3 && dragYSet) {                   // hold y for the whole drag
+                yMin = dragYMin; yMax = dragYMax;
+            } else {                                           // auto-fit the visible slice
+                yMin = Integer.MAX_VALUE; yMax = Integer.MIN_VALUE;
+                for (int i = lo; i < hi; i++) {
+                    int v = lod.values[i]; if (v < yMin) yMin = v; if (v > yMax) yMax = v;
+                }
+                if (yMin > yMax) { yMin = 0; yMax = 0; }
+            }
+            return Decimator.slice(lod, lo, hi, yMin, yMax);
         }
 
         /** First index with a[i] >= key (a is ascending). */
@@ -180,38 +190,35 @@ public final class TrendApp {
             cursorSample.set(-1);
             cursorPoint.set(-1);
         }
-        // ---- pointer interaction (model B): drag-on-cursor moves the cursor,
-        // drag-on-empty pans the window, a tap places the cursor. Driven by the
-        // plot-relative pixel x (not a velocity-gated flick) so it is reliable
-        // with both mouse and touch. ----
-        int dragMode = 0;          // 0 idle, 1 deciding, 2 cursor-drag, 3 pan
-        int dragStartX, dragStartWin, dragStartIdx, dragStartCursor, lastIdx;
+        // ---- pointer interaction (model A): a DRAG always pans the window; a TAP
+        // (press + release with <8px travel) places/moves the cursor. There is no
+        // invisible cursor-grab zone, so pan vs cursor can never be mis-triggered.
+        // Driven by the plot-relative pixel x (reliable with mouse and touch). ----
+        int dragMode = 0;          // 0 idle, 1 deciding (tap?), 3 panning
+        int dragStartX, dragStartWin, lastIdx;
         static final int DRAG_THRESHOLD = 8;   // px of travel before a press is a drag
 
         void onChartPoint(int idx, int x, int buckets, int plotW) {
             if (idx < 0) {                       // release / press-lost
                 if (dragMode == 1) placeCursor(lastIdx, buckets);  // it was a tap
                 dragMode = 0;
-                dragFrozen = null;               // resume normal per-window decimation
+                dragYSet = false;                // resume auto-fit y range (LOD persists)
                 return;
             }
             lastIdx = idx;
             if (dragMode == 0) {                 // first press: anchor the gesture
                 dragMode = 1;
                 dragStartX = x; dragStartWin = winStart.get();
-                dragStartIdx = idx; dragStartCursor = cursorPoint.get();
                 return;
             }
             int dx = x - dragStartX;
             if (dragMode == 1) {
                 if (Math.abs(dx) < DRAG_THRESHOLD) return;       // still maybe a tap
-                if (dragStartCursor >= 0 && Math.abs(dragStartIdx - dragStartCursor) <= 3)
-                    dragMode = 2;                                // grabbed the cursor line
-                else { dragMode = 3; pauseFollow(); beginPanDrag(buckets); }  // pan: freeze points
+                dragMode = 3; pauseFollow();                     // drag = pan (always)
+                Decimator.Result cur = viewResult(buckets);      // hold the CURRENT y range
+                dragYMin = cur.yMin; dragYMax = cur.yMax; dragYSet = true;
             }
-            if (dragMode == 2) {
-                placeCursor(idx, buckets);                       // move the cursor
-            } else if (dragMode == 3) {
+            if (dragMode == 3) {
                 // data follows the finger: drag right (dx>0) -> earlier samples.
                 // Clamp to [0, histSize-winSpan] so the FULL time width stays visible
                 // (panning translates the window; it must never shrink/zoom it).
@@ -220,9 +227,10 @@ public final class TrendApp {
             }
         }
 
-        /** Place the cursor at a decimated index (tap or cursor-drag). */
+        /** Place the cursor at a decimated index (a tap). Maps through the SAME LOD
+         *  the chart renders, so the index lines up with the drawn points. */
         void placeCursor(int decimatedIdx, int buckets) {
-            Decimator.Result r = query(buckets);
+            Decimator.Result r = viewResult(buckets);
             if (decimatedIdx < 0 || decimatedIdx >= r.size()) return;
             histLive.set(false);                 // inspecting a point pauses following
             int src = r.sourceIndex[decimatedIdx];
@@ -301,7 +309,7 @@ public final class TrendApp {
         Decimator.Result r = st.viewResult(buckets);
         int cs = st.cursorSample.get();
         boolean live = st.histLive.get();
-        String readout = cs < 0 ? "cursor: tap the chart to read a value"
+        String readout = cs < 0 ? "tap = read cursor   |   drag = pan window"
                 : "cursor: " + TrendState.timeOf(cs) + "   |   "
                         + String.format("%.1f C", st.cursorValue.get() / 10.0);
         String status = st.histSize + " samples | " + r.size() + " pts | span " + st.winSpan.get()
@@ -458,10 +466,42 @@ public final class TrendApp {
                 throw new AssertionError("drag slice out of SERIES cap: " + dr.size());
         }
         st.onChartPoint(-1, 0, buckets, plotW);
+        // 1k span: panning across re-freeze boundaries is reversible — absolute-grid
+        // decimation restores IDENTICAL points when returning to the same window.
+        st.setRange(1000); st.goLive(); st.cursorPoint.set(-1);
+        st.onChartPoint(10, 100, buckets, plotW);
+        st.onChartPoint(10, 160, buckets, plotW);
+        Decimator.Result k1 = st.viewResult(buckets);
+        for (int x = 220; x <= 1400; x += 60) st.onChartPoint(10, x, buckets, plotW);
+        for (int x = 1360; x >= 160; x -= 60) st.onChartPoint(10, x, buckets, plotW);
+        Decimator.Result kBack = st.viewResult(buckets);
+        if (kBack.size() != k1.size()) throw new AssertionError("absolute-grid pan must be reversible");
+        for (int i = 0; i < k1.size(); i++)
+            if (kBack.sourceIndex[i] != k1.sourceIndex[i] || kBack.values[i] != k1.values[i])
+                throw new AssertionError("pan back must restore identical points (no morph)");
+        st.onChartPoint(-1, 0, buckets, plotW);
+        // no discontinuity at drag ONSET: at the same window, normal render and drag
+        // render must yield identical points (one shared LOD, no representation switch)
+        st.setRange(1000); st.goLive(); st.cursorPoint.set(-1);
+        Decimator.Result n0 = st.viewResult(buckets);
+        st.dragMode = 3; st.dragYSet = true; st.dragYMin = n0.yMin; st.dragYMax = n0.yMax;
+        Decimator.Result d0 = st.viewResult(buckets);
+        if (n0.size() != d0.size()) throw new AssertionError("drag onset must not change point count");
+        for (int i = 0; i < n0.size(); i++)
+            if (n0.sourceIndex[i] != d0.sourceIndex[i] || n0.values[i] != d0.values[i])
+                throw new AssertionError("drag onset must not change points");
+        st.dragMode = 0; st.dragYSet = false;
         // a tap (press + release, no travel) places the cursor
         st.onChartPoint(5, 50, buckets, plotW);
         st.onChartPoint(-1, 0, buckets, plotW);
         if (st.cursorPoint.get() != 5) throw new AssertionError("tap must place the cursor");
+        // model A: a drag starting ON the cursor still PANS (no ambiguous grab zone)
+        int wsOnCursor = st.winStart.get();
+        st.onChartPoint(5, 50, buckets, plotW);     // press right on the cursor
+        st.onChartPoint(5, 150, buckets, plotW);    // drag 100px -> must pan, not grab
+        if (st.cursorPoint.get() != -1) throw new AssertionError("drag must pan even from the cursor");
+        if (st.winStart.get() == wsOnCursor) throw new AssertionError("drag from cursor must move window");
+        st.onChartPoint(-1, 0, buckets, plotW);
 
         // back to realtime keepAlive-ish: tab switch re-mounts cleanly
         st.tab.set(0); pump.tick();
