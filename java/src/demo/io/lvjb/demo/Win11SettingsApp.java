@@ -24,6 +24,7 @@ import io.lvjb.runtime.StyleDescriptor;
 import io.lvjb.runtime.Transition;
 import io.lvjb.ui.Effects;
 import io.lvjb.ui.El;
+import io.lvjb.ui.FocusGroupScope;
 import io.lvjb.ui.HostPump;
 import io.lvjb.ui.Theme;
 import io.lvjb.ui.ThemeScope;
@@ -89,14 +90,16 @@ public final class Win11SettingsApp {
                             .bgColor(theme.bg).borderWidth(0).radius(0)
                             .scrollable(false).scrollbarMode(0)
                             .children(
-                                    El.row(0).key("w11-shell").width(vw).height(vh)
-                                            .bgColor(theme.bg).borderWidth(0).radius(0).padAll(0)
-                                            .scrollable(false).scrollbarMode(0)
-                                            .children(
-                                                    navRail(state, accent, vh),
-                                                    contentPane(state, accent, vw - NAV_W, vh)),
+                                    FocusGroupScope.provide(1, () ->
+                                            El.row(0).key("w11-shell").width(vw).height(vh)
+                                                    .bgColor(theme.bg).borderWidth(0).radius(0).padAll(0)
+                                                    .scrollable(false).scrollbarMode(0)
+                                                    .children(
+                                                            navRail(state, accent, vh),
+                                                            contentPane(state, accent, vw - NAV_W, vh))),
                                     El.when(dialog != null, () ->
-                                            modalOverlay(state, dialog, accent, vw, vh))));
+                                            FocusGroupScope.provide(2, () ->
+                                                    modalOverlay(state, dialog, accent, vw, vh)))));
         }, HostPump.DEFAULT_EVENT_BUF_RECORDS)) {
             pump.tick(); // mount
 
@@ -182,6 +185,7 @@ public final class Win11SettingsApp {
         return El.button().key(key)
                 .width(Layout.pct(100)).height(38).padAll(0).radius(6)
                 .borderWidth(0)
+                .focusable()
                 .transition(ANIM_BG)
                 .bgColor(selected ? navHoverBg(t) : t.bg)
                 .onClicked(onClick)

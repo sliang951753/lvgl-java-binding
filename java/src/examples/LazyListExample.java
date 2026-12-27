@@ -66,6 +66,16 @@ public final class LazyListExample {
         int mounted2 = countItems(dump);
         if (mounted2 >= 100) throw new AssertionError("still virtualized, mounted=" + mounted2);
 
+        // one-row boundary scroll: surviving middle rows must memo-skip
+        int skipsBefore = host.scopeSkipCount();
+        ctl.scrollToIndex(5001);
+        submit(host.frame(null));
+        for (int i = 0; i < 30; i++) { pump(host, eventBuf); Thread.sleep(3); }
+        if (host.scopeSkipCount() <= skipsBefore)
+            throw new AssertionError("boundary scroll must memo-skip surviving rows");
+        if (!host.dumpTree().contains("key=lazy-item-5001 "))
+            throw new AssertionError("one-row scroll must advance the window");
+
         // scroll back to top
         ctl.scrollToIndex(0);
         submit(host.frame(null));

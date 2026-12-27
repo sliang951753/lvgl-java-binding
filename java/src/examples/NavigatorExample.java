@@ -62,6 +62,12 @@ public final class NavigatorExample {
                                 .children(El.label().text("Back")));
     }
 
+    private static El settingsPage() {
+        Effects.disposableEffect(() -> { lifecycle.add("settings+"); return () -> lifecycle.add("settings-"); });
+        return El.box().key("settingsPage").width(320).height(240).bgColor(0xFFFFFFFF).padAll(10)
+                .children(El.label().key("settingsTitle").text("Settings page"));
+    }
+
     public static void main(String[] args) throws Exception {
         NativeBridge.loadLibrary();
         NativeBridge.start(320, 240, "navigator");
@@ -102,10 +108,29 @@ public final class NavigatorExample {
         text(host, "homeTitle", "Home count=2", "keepAlive Remember must survive the round trip");
         if (nav.size() != 1 || nav.canPop()) throw new AssertionError("pop must restore root");
 
+        // replace: push detail again, then replace the top (stack depth unchanged)
+        click(host, host.node("openDetail"));
+        submit(host.frame(null));
+        nav.replace(Navigator.route("settings", NavigatorExample::settingsPage));
+        submit(host.frame(null));
+        present(host, "settingsTitle", true);
+        present(host, "detailTitle", false);
+        if (nav.size() != 2) throw new AssertionError("replace must not grow the stack");
+        if (!lifecycle.contains("settings+")) throw new AssertionError("replace must mount new top");
+
+        // popToRoot: clear back to the keepAlive home in one step
+        nav.popToRoot();
+        submit(host.frame(null));
+        present(host, "settingsTitle", false);
+        present(host, "homeTitle", true);
+        if (nav.size() != 1 || nav.canPop()) throw new AssertionError("popToRoot must restore root");
+        if (!lifecycle.contains("settings-")) throw new AssertionError("popToRoot must clean up");
+        text(host, "homeTitle", "Home count=2", "keepAlive must survive popToRoot");
+
         for (int i = 0; i < 8; i++) { pump(host, eventBuf); Thread.sleep(3); }
         NativeBridge.stop();
-        System.out.println("EXAMPLE OK: NavigatorExample (push/pop via current(), "
-                + "keepAlive state preserved, DisposableEffect cleanup on pop)");
+        System.out.println("EXAMPLE OK: NavigatorExample (push/pop/replace/popToRoot via "
+                + "current(), keepAlive state preserved, DisposableEffect cleanup on leave)");
     }
 
     private static void present(Host host, String key, boolean want) {

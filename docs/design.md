@@ -1356,6 +1356,24 @@ wire IDs; per-type C vtable; facades stay state-only).
     on the wire (LinkedHashMap insertion order guarantees it) so the node is in
     its group before default binds. FocusGroupTest (4) + KeypadFocusExample
     (autoFocus form, modal isolation + page restore, FOCUSED/DEFOCUSED feedback).
+120. **Feature adoption: examples + manual + demos**: the three Plan v2 features
+    are documented (usage-manual §6h Navigator / §6i LazyColumn / §6j FocusGroup
+    / §6k dumpTree + case study §8.9) and applied in demos. HmiConsoleApp is the
+    combined industrial-HMI reference (Navigator keepAlive stack + 500-row
+    LazyColumn + FocusGroupScope modal isolation, DEMO_SELFTEST contract, in the
+    examples gate). Win11SettingsApp adopts FocusGroupScope additively (group 1
+    shell / group 2 FluentDialog, focusable nav + dialog buttons) without
+    regressing its elaborate selftest (3/3 stable). PITFALLS when wiring features
+    into real trees: (a) every sibling under a container must be uniformly keyed
+    — adding El.lazyColumn / FocusGroupScope.provide next to keyed boxes trips
+    "mixed keyed/unkeyed siblings" until ALL siblings (title bars, info labels,
+    action rows, modal titles) carry keys; (b) a fresh LazyColumn needs a few
+    pump ticks after mount for layout to resolve + SIZE_CHANGED to fire before
+    its window mounts (mounted==0 immediately after the first tick is expected);
+    (c) autoFocus FOCUSED feedback is dispatched on the NEXT pump tick after the
+    modal-mount apply, so selftests must tick again before asserting focus state.
+    NavigatorExample now also exercises replace/popToRoot; LazyListExample asserts
+    scopeSkipCount grows on a one-row boundary scroll.
 
 
 

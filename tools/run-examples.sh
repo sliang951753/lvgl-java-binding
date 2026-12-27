@@ -52,6 +52,10 @@ if [ -f build/cm/liblvjb_native.so ] && [ -d build/demo-classes ]; then
         -Djava.library.path=build/cm \
         -cp "build/classes:build/demo-classes" io.lvjb.demo.Win11ExplorerApp \
         | tee /dev/stderr | grep -q "EXAMPLE OK"
+    echo "== HmiConsoleApp (Navigator + LazyColumn + FocusGroup) =="
+    DEMO_SELFTEST=1 java -Dlvjb.demo.frames=3 -Djava.library.path=build/cm \
+        -cp "build/classes:build/demo-classes" io.lvjb.demo.HmiConsoleApp \
+        | tee /dev/stderr | grep -q "EXAMPLE OK"
 fi
 
 echo "ALL EXAMPLES OK"

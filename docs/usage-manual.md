@@ -323,6 +323,138 @@ Rules:
 Source: `EffectsExample` (setup/cleanup on enter/leave, no re-run on stable
 re-render). See lesson 108.
 
+## 6h. Screen stack: Navigator
+
+Declarative route stack — the Compose Navigation / SwiftUI `NavigationStack`
+analog. A `Navigator` holds `State<List<RouteEntry>>`; each route renders as an
+`El.scope` keyed by its route id, so `Remember` state and `DisposableEffect`
+cleanups follow the route lifecycle automatically.
+
+```java
+Navigator nav = new Navigator(Navigator.route("home", HomePage::new));
+Host host = new Host(store, disp, nav::render);
+
+// inside a page builder (runs DURING render) capture the navigator, then close
+// over it in handlers — current() is render-only, like any CompositionLocal:
+El homePage() {
+    Navigator n = Navigator.current();
+    State<Integer> count = Remember.remember(() -> State.of(0));
+    return El.column(8).children(
+        El.label().text("count=" + count.get()),
+        El.button().onClicked(() ->
+            n.push(Navigator.route("detail", () -> detailPage()))));
+}
+```
+
+API: `push(route)`, `pop()`, `replace(route)`, `popToRoot()`, `canPop()`,
+`top()`, `size()`. `Navigator.route(id, builder)` and
+`Navigator.route(id, builder, keepAlive)`.
+
+Rules:
+- By default only the TOP route is mounted (embedded memory). `pop()` unmounts
+  it and runs its Composition cleanups in LIFO order.
+- `keepAlive` routes stay mounted HIDDEN below the top, preserving scroll
+  position and `Remember` state across a push/pop round trip.
+- The navigator is provided via a `CompositionLocal`; capture
+  `Navigator.current()` in the page builder (during render) and close over it —
+  calling `current()` inside `onClicked` returns the default (`null`).
+
+Source: `NavigatorExample` (push/pop via captured `current()`, keepAlive state
+preservation, DisposableEffect cleanup on pop). See lesson 116.
+
+## 6i. Virtualized list: LazyColumn
+
+Fixed-height virtualized scrolling — the Compose `LazyColumn` / SwiftUI
+`LazyVStack` analog. Only the visible window plus `overscan` rows on each side
+are mounted; pure Java, reusing the existing SCROLL / SIZE_CHANGED events and
+SCROLL_TO command (no C or wire change).
+
+```java
+El.lazyColumn(
+    10000,                       // item count
+    40,                          // fixed row height (px)
+    2,                           // overscan rows each side
+    i -> i,                      // keyFn: stable key per index
+    i -> El.box().height(40)     // itemBuilder
+            .children(El.label().text("Item " + i)));
+
+// with a controller for programmatic scrolling:
+LazyListController ctl = new LazyListController();
+LazyList.column(ctl, 10000, 40, 2, i -> i, itemBuilder);
+ctl.scrollToIndex(5000);         // mounts that window + positions the scrollbar
+```
+
+Rules:
+- Content is `topSpacer(first*h) + window items + bottomSpacer((count-1-last)*h)`,
+  so total scroll height stays `count*h` — LVGL's native scrollbar ratio and
+  inertial scrolling are preserved.
+- The scroll handler writes the window `State` ONLY when `[first,last]` crosses
+  a row boundary; pixel-level micro-scrolls trigger no reconcile.
+- Each item is a keyed memo scope, so rows that stay in the window across a
+  scroll skip re-rendering (`Host.scopeSkipCount`).
+- The viewport needs a definite height (e.g. `height(pct(100))` inside a sized
+  parent); SIZE_CHANGED reports it. Spacer + item siblings are all keyed.
+- Verify with `Host.dumpTree()`: mounted node count ≈ visible + 2*overscan, not
+  `count`.
+
+Source: `LazyListExample` (10000 rows, bounded mounted nodes, scrollToIndex far
++ back); `LazyListTest`. See lesson 117.
+
+## 6j. Input focus groups: FocusGroupScope
+
+State-driven keypad / encoder / external-keyboard focus — the industrial-HMI
+answer to LVGL `lv_group` (A3b). No imperative focus RPC: focus is declared
+state, LVGL owns the actual focused object and reports FOCUSED / DEFOCUSED back.
+
+```java
+// page belongs to group 1; fields join it automatically
+FocusGroupScope.provide(1, () -> El.column(8).children(
+    El.button().key("name").focusable().autoFocus(1),  // initial focus hint
+    El.button().key("ok").focusable()));
+
+// a modal in its OWN group takes over input while mounted; dismissing it
+// restores the page underneath (keys cannot bleed through)
+FocusGroupScope.provide(2, () -> dialog());
+```
+
+API: `FocusGroupScope.provide(groupId, content)`, `FocusGroupScope.current()`,
+`FocusGroupScope.activeGroup()`; `El.focusable()`, `El.autoFocus(trigger)`,
+`El.focusDefault()`. Wire props (append-only): `FOCUS_GROUP=153`,
+`FOCUS_DEFAULT=154`, `FOCUS_REQUEST=155`.
+
+Rules:
+- `El.focusable()` joins the ambient group (default 1 when no scope) and carries
+  `FOCUS_DEFAULT` reactively: 1 while its group is the active input group, else
+  0. The topmost mounted scope is active (bound to every keypad/encoder indev).
+- A modal scope mounting group 2 unbinds the page group; on unmount the page
+  rebinds — automatic modal isolation, no manual restore.
+- `autoFocus(trigger)` is an incrementing single-shot `FOCUS_REQUEST` hint; bump
+  the value to re-request. LVGL decides the real focus and emits FOCUSED /
+  DEFOCUSED (subscribe with `El.on(EventMask.FOCUSED, ...)`).
+- C-side: groups are lazily created by id and recycled when the last member
+  leaves or the node is deleted (UAF-safe; indevs unbound before group delete).
+- Sibling scopes must be uniformly keyed (wrap bare `provide()` in
+  `El.scope("slot", ...)` if a sibling is keyed).
+
+Source: `KeypadFocusExample` (autoFocus form, modal isolation + page restore);
+`FocusGroupTest`; C `test_focus`. See lessons 118–119.
+
+## 6k. Debug inspection: Host.dumpTree()
+
+Quantify reconciliation without a debugger — print the live tree and counters:
+
+```java
+System.out.println(host.dumpTree());
+// node type / key / nodeId / [scope/memo] / slot + active-effect counts,
+// plus global renderCount / scopeRenderCount / scopeSkipCount.
+int skips = host.scopeSkipCount();   // El.memo hits that skipped re-render
+```
+
+Use it to assert virtualization budgets (mounted nodes ≈ visible + 2*overscan),
+memo effectiveness (scopeSkipCount grows on stable re-render), and scope
+isolation (a high-frequency State dirtying only its own scope, not the root).
+Source: `DumpTreeTest`; see lesson 115.
+
 ## 7. Quick checklist
 
 | Situation | Rule |
@@ -532,3 +664,41 @@ The gate asserts exactly 1 THEME_SET and 0 node UPDATEs in the re-skin
 batch. Same-frame revert (A→B→A before submit) withdraws the pending
 change. Don't hand-repaint themed widgets with per-node bgColor —
 that fights the theme and bloats the wire.
+
+### 8.9 Industrial HMI: Navigator + LazyColumn + FocusGroup together
+
+`HmiConsoleApp` is the combined reference for the three Plan v2 features in a
+keypad-driven device console (480×320 panel):
+
+```java
+Navigator nav = new Navigator(Navigator.route("devices", App::devicesPage, true));
+HostPump pump = new HostPump(store, disp, nav::render);
+
+// devices page: focus group 1 + a 500-row virtualized list
+El devicesPage() {
+    Navigator n = Navigator.current();             // capture during render
+    return FocusGroupScope.provide(1, () -> El.column(0).children(
+        titleBar(),
+        El.box().height(VH - 40).children(
+            El.lazyColumn(500, 44, 2, i -> i,
+                i -> El.button().key("dev-" + i).height(44).focusable()
+                        .onClicked(() -> n.push(Navigator.route("detail",
+                                () -> detailPage(i))))))));
+}
+
+// detail page: a Configure modal in its OWN group isolates keypad input
+El.when(configureModal.get(), () -> El.scope("modal-slot", () ->
+    FocusGroupScope.provide(2, () -> configureDialog())));
+```
+
+What it demonstrates end-to-end (asserted by `DEMO_SELFTEST=1`):
+- Navigator push/pop with a keepAlive list (scroll window survives the trip).
+- LazyColumn mounts only the visible window + overscan of 500 rows
+  (`Host.dumpTree()` count, not 500).
+- FocusGroupScope modal isolation: opening Configure makes group 2 the active
+  input group (`activeGroup()==2`, modal field `FOCUS_GROUP==2`), `autoFocus`
+  emits FOCUSED feedback; dismissing restores group 1.
+
+`Win11SettingsApp` applies the same FocusGroupScope pattern to its real Fluent
+modals (group 1 shell / group 2 dialog, focusable nav + dialog buttons) — keypad
+input cannot bleed through an open dialog. See lessons 116–120.

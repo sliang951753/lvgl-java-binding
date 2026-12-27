@@ -68,11 +68,13 @@ public final class FluentDialog {
                 .children(
                         El.button().key(key + "-primary").height(34).padAll(10).radius(4)
                                 .bgColor(primaryColor).borderWidth(0)
+                                .focusable().autoFocus(1)
                                 .onClicked(onPrimary)
                                 .children(El.label().text(primaryLabel).textColor(0xFFFFFFFF)),
                         El.button().key(key + "-cancel").height(34).padAll(10).radius(4)
                                 .bgColor(surfaceBg).borderWidth(1)
                                 .prop(PropId.BORDER_COLOR, Color.of(dividerColor(t)))
+                                .focusable()
                                 .onClicked(onDismiss)
                                 .children(El.label().text(secondaryLabel).textColor(t.text)));
 
