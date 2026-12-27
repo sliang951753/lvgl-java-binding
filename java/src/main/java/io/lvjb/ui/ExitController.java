@@ -3,6 +3,7 @@ package io.lvjb.ui;
 import io.lvjb.runtime.EventDispatcher;
 import io.lvjb.runtime.EventMask;
 import io.lvjb.runtime.PropId;
+import io.lvjb.runtime.Transition;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -46,6 +47,14 @@ final class ExitController {
         if (!(policy instanceof byte[]) || !exitAnimates((byte[]) policy)) return false;
         e.exiting = true;
         exiting.add(e);
+        // Exit interrupts any in-flight ENTER animation (Compose/SwiftUI
+        // semantics): a PLAYING enter timeline keeps driving OPA/Y and would
+        // fight the exit OPA target, so the exit transition never converges
+        // and ANIM_READY never fires (the node stalls alive forever). Pause
+        // the timeline first to freeze its pose; the exit fade then runs
+        // alone. No-op for nodes without a timeline. Done BEFORE the exit
+        // targets so the pause itself cannot race them.
+        e.node.set(PropId.ANIM_PLAY, Transition.PAUSED);
         // exit targets: fade out + shrink height (both animatable); props
         // without a policy snap immediately, the rest converge in C.
         // Set targets BEFORE enabling ANIM_CANCEL so retargeting any in-flight

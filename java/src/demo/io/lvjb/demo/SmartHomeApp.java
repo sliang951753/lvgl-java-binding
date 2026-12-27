@@ -219,7 +219,7 @@ public final class SmartHomeApp {
         //    ANIM_READY triggers hardUnmount + climate-leave cleanup
         state.page.set(Page.AUTOMATIONS);
         pump.tick();
-        long exitDeadline = System.nanoTime() + 450_000_000L;
+        long exitDeadline = System.nanoTime() + 3_000_000_000L;
         while (!state.lifecycleLog.contains("climate-leave") && System.nanoTime() < exitDeadline) {
             pump.tick();
         }

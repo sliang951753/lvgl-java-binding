@@ -44,12 +44,13 @@ public final class ExplorerDialogs {
 
     public static El render(ExplorerState state, ModalDialog dlg, int accent, int vw, int vh) {
         Theme t = ThemeScope.current();
+        boolean compact = vw < 600 || vh < 380;
         switch (dlg.kind) {
-            case ACTION_SHEET:   return actionSheetDialog(state, dlg.target, accent, vw, vh, t);
+            case ACTION_SHEET:   return actionSheetDialog(state, dlg.target, accent, vw, vh, t, compact);
             case PROPERTIES:     return propertiesDialog(state, dlg.target, dlg.folderStats, accent, vw, vh, t);
             case NEW_FOLDER:     return newFolderDialog(state, accent, vw, vh, t);
             case RENAME:         return renameDialog(state, dlg.target, accent, vw, vh, t);
-            case MOVE_TO:        return moveToDialog(state, dlg.target, accent, vw, vh, t);
+            case MOVE_TO:        return moveToDialog(state, dlg.target, accent, vw, vh, t, compact);
             case CONFIRM_DELETE:
             default:             return deleteDialog(state, dlg.target, vw, vh, t);
         }
@@ -59,12 +60,12 @@ public final class ExplorerDialogs {
      * Touch-friendly Action Sheet (SwiftUI {@code .confirmationDialog} / Compose
      * {@code ModalBottomSheet} style) — direct replacement for right-click context menus.
      */
-    private static El actionSheetDialog(ExplorerState state, FileEntry e, int accent, int vw, int vh, Theme t) {
+    private static El actionSheetDialog(ExplorerState state, FileEntry e, int accent, int vw, int vh, Theme t, boolean compact) {
         List<El> rows = new ArrayList<>();
         rows.add(hstack(12).width(Layout.pct(100)).crossAlign(LvFlexAlign.ALIGN_CENTER).children(
-                fileHeroCanvas(e, 42),
+                fileHeroCanvas(e, compact ? 32 : 42),
                 vstack(2).flexGrow(1).children(
-                        styledText(e.name, 15, true, t.text),
+                        styledText(e.name, compact ? 13 : 15, true, t.text),
                         styledText(e.isDirectory ? "File folder" : e.typeLabel + " • " + FileOps.formatSize(e.size),
                                 12, false, secondaryText(t)))));
         rows.add(hDivider(dividerColor(t)));
@@ -73,29 +74,29 @@ public final class ExplorerDialogs {
             rows.add(sheetRow(DIR, "Open folder", accent, () -> {
                 state.dismissDialog();
                 state.navigate(e.path);
-            }, t));
+            }, t, compact));
         }
         rows.add(sheetRow(CUT, "Cut", t.text, () -> {
             state.cutSelected();
             state.dismissDialog();
-        }, t));
+        }, t, compact));
         rows.add(sheetRow(COPY, "Copy", t.text, () -> {
             state.copySelected();
             state.dismissDialog();
-        }, t));
-        rows.add(sheetRow(SHUFFLE, "Move to folder...", t.text, state::openMoveToDialog, t));
-        rows.add(sheetRow(EDIT, "Rename", t.text, state::openRenameDialog, t));
-        rows.add(sheetRow(SETTINGS, "Properties", t.text, state::openProperties, t));
+        }, t, compact));
+        rows.add(sheetRow(SHUFFLE, "Move to folder...", t.text, state::openMoveToDialog, t, compact));
+        rows.add(sheetRow(EDIT, "Rename", t.text, state::openRenameDialog, t, compact));
+        rows.add(sheetRow(SETTINGS, "Properties", t.text, state::openProperties, t, compact));
         rows.add(hDivider(dividerColor(t)));
-        rows.add(sheetRow(TRASH, "Delete", 0xFFC42B1C, state::openDeleteDialog, t));
+        rows.add(sheetRow(TRASH, "Delete", 0xFFC42B1C, state::openDeleteDialog, t, compact));
 
-        El body = vstack(6).width(Layout.pct(100)).children(rows.toArray(new El[0]));
+        El body = vstack(compact ? 4 : 6).width(Layout.pct(100)).children(rows.toArray(new El[0]));
         return modalShell("exp-modal", "Actions", 400, body,
                 null, accent, null, "Cancel", state::dismissDialog, vw, vh, t);
     }
 
-    private static El sheetRow(String sym, String label, int tint, El.Handler onClick, Theme t) {
-        return El.row(12).width(Layout.pct(100)).height(42).padAll(10).radius(6)
+    private static El sheetRow(String sym, String label, int tint, El.Handler onClick, Theme t, boolean compact) {
+        return El.row(12).width(Layout.pct(100)).height(compact ? 34 : 42).padAll(compact ? 6 : 10).radius(6)
                 .bgColor(hoverBg(t)).borderWidth(0)
                 .prop(PropId.CLICKABLE, 1)
                 .crossAlign(LvFlexAlign.ALIGN_CENTER)
@@ -103,7 +104,7 @@ public final class ExplorerDialogs {
                 .onClicked(onClick)
                 .children(
                         El.label().text(sym).textColor(tint).width(22),
-                        styledText(label, 14, tint == 0xFFC42B1C, tint == 0xFFC42B1C ? tint : t.text).flexGrow(1));
+                        styledText(label, compact ? 13 : 14, tint == 0xFFC42B1C, tint == 0xFFC42B1C ? tint : t.text).flexGrow(1));
     }
 
     private static El propertiesDialog(ExplorerState state, FileEntry e, FolderStats stats,
@@ -206,7 +207,7 @@ public final class ExplorerDialogs {
     }
 
     /** Touch-friendly Move-to destination picker (replaces drag-and-drop / right-click Send To). */
-    private static El moveToDialog(ExplorerState state, FileEntry target, int accent, int vw, int vh, Theme t) {
+    private static El moveToDialog(ExplorerState state, FileEntry target, int accent, int vw, int vh, Theme t, boolean compact) {
         ExplorerTab cur = state.activeTab();
         Map<String, Path> destinations = new LinkedHashMap<>();
 
@@ -235,7 +236,7 @@ public final class ExplorerDialogs {
             if (idx >= 8) break;
             Path dest = d.getValue();
             destButtons.add(El.row(10).key("mv-dst-" + idx++)
-                    .width(Layout.pct(100)).height(40).padAll(10).radius(6)
+                    .width(Layout.pct(100)).height(compact ? 34 : 40).padAll(compact ? 6 : 10).radius(6)
                     .bgColor(hoverBg(t)).borderWidth(0)
                     .prop(PropId.CLICKABLE, 1)
                     .crossAlign(LvFlexAlign.ALIGN_CENTER)
@@ -246,7 +247,7 @@ public final class ExplorerDialogs {
                             styledText(d.getKey(), 12, false, t.text).flexGrow(1)));
         }
 
-        El list = El.column(6).width(Layout.pct(100)).height(210)
+        El list = El.column(6).width(Layout.pct(100)).height(compact ? 120 : 210)
                 .style(PLAIN_SLOT).scrollable(true)
                 .children(destButtons.toArray(new El[0]));
 
@@ -277,6 +278,18 @@ public final class ExplorerDialogs {
                                  String primaryLabel, int primaryColor, El.Handler onPrimary,
                                  String secondaryLabel, El.Handler onDismiss,
                                  int vw, int vh, Theme t) {
+        // Small-screen (480x272) adaptation: cap the card to the viewport with
+        // a margin, give it a bounded height and a SCROLLABLE content area so
+        // tall dialogs (Action Sheet / Move-to / Properties) never overflow the
+        // screen. Desktop keeps the original content-sized, non-scrolling card.
+        boolean compact = vw < 600 || vh < 380;
+        int cardW = compact ? Math.min(width, vw - 24) : width;
+        int cardH = compact ? vh - 24 : Layout.contentSize();
+        int contentPad = compact ? 12 : 22;
+        int titleFont = compact ? 15 : 18;
+        int footerPad = compact ? 8 : 14;
+        int btnH = compact ? 30 : 36;
+
         int cardBg   = isDark(t) ? 0xFF2B2B2B : 0xFFFFFFFF;
         int footerBg = isDark(t) ? 0xFF202020 : 0xFFF3F3F3;
 
@@ -287,26 +300,28 @@ public final class ExplorerDialogs {
                 .scrollable(false).scrollbarMode(0)
                 .onClicked(onDismiss);
 
-        El content = El.column(12).key(key + "-body")
+        El content = El.column(compact ? 8 : 12).key(key + "-body")
                 .style(PLAIN_SLOT)
-                .width(Layout.pct(100)).height(Layout.contentSize())
-                .padAll(22)
-                .scrollable(false).scrollbarMode(0)
-                .children(styledText(title, 18, true, t.text), body);
+                .width(Layout.pct(100))
+                .height(compact ? Layout.pct(100) : Layout.contentSize())
+                .flexGrow(compact ? 1 : 0)
+                .padAll(contentPad)
+                .scrollable(compact)
+                .children(styledText(title, titleFont, true, t.text), body);
 
         List<El> footerBtns = new ArrayList<>();
         if (primaryLabel != null && onPrimary != null) {
-            footerBtns.add(El.row(0).key(key + "-ok").width(Layout.contentSize()).height(36).padAll(12).radius(6)
+            footerBtns.add(El.row(0).key(key + "-ok").width(Layout.contentSize()).height(btnH).padAll(compact ? 8 : 12).radius(6)
                     .bgColor(primaryColor).borderWidth(0)
                     .prop(PropId.CLICKABLE, 1)
                     .mainAlign(LvFlexAlign.ALIGN_CENTER)
                     .crossAlign(LvFlexAlign.ALIGN_CENTER)
                     .scrollable(false).scrollbarMode(0)
                     .onClicked(onPrimary)
-                    .children(styledText(primaryLabel, 13, true, 0xFFFFFFFF)));
+                    .children(styledText(primaryLabel, compact ? 12 : 13, true, 0xFFFFFFFF)));
         }
         if (secondaryLabel != null) {
-            footerBtns.add(El.row(0).key(key + "-cancel").width(Layout.contentSize()).height(36).padAll(12).radius(6)
+            footerBtns.add(El.row(0).key(key + "-cancel").width(Layout.contentSize()).height(btnH).padAll(compact ? 8 : 12).radius(6)
                     .bgColor(cardBg).borderWidth(1)
                     .prop(PropId.BORDER_COLOR, Color.of(dividerColor(t)))
                     .prop(PropId.CLICKABLE, 1)
@@ -314,12 +329,12 @@ public final class ExplorerDialogs {
                     .crossAlign(LvFlexAlign.ALIGN_CENTER)
                     .scrollable(false).scrollbarMode(0)
                     .onClicked(onDismiss)
-                    .children(styledText(secondaryLabel, 13, false, t.text)));
+                    .children(styledText(secondaryLabel, compact ? 12 : 13, false, t.text)));
         }
 
         El footer = El.row(10).key(key + "-footer")
                 .width(Layout.pct(100)).height(Layout.contentSize())
-                .padAll(14).radius(0).borderWidth(0)
+                .padAll(footerPad).radius(0).borderWidth(0)
                 .bgColor(footerBg)
                 .mainAlign(LvFlexAlign.ALIGN_END)
                 .crossAlign(LvFlexAlign.ALIGN_CENTER)
@@ -327,7 +342,7 @@ public final class ExplorerDialogs {
                 .children(footerBtns.toArray(new El[0]));
 
         El surface = El.column(0).key(key + "-surface")
-                .width(width).height(Layout.contentSize()).padAll(0)
+                .width(cardW).height(cardH).padAll(0)
                 .align(LvAlign.CENTER)
                 .bgColor(cardBg).radius(8)
                 .borderWidth(1).prop(PropId.BORDER_COLOR, Color.of(dividerColor(t)))

@@ -24,6 +24,13 @@ public final class UpdatePage {
     private UpdatePage() {}
 
     public static El render(SettingsState state, int accent) {
+        return render(state, accent, 740);
+    }
+
+    /** {@code contentW} is the content-pane width; the history table's first
+     *  column absorbs the remaining width so columns fill the card (LVGL 9.6
+     *  tables use fixed column widths with no auto-fill). */
+    public static El render(SettingsState state, int accent, int contentW) {
         return El.scope("pg-update", () -> {
             Theme t = ThemeScope.current();
             boolean checking = state.checkingUpdates.get();
@@ -33,10 +40,11 @@ public final class UpdatePage {
                 return () -> state.lifecycleLog.add("update-leave");
             });
 
+            int updColW = Math.max(200, contentW - 88 - 130 - 130);
             El history = El.table().key("upd-history-tbl")
                     .width(Layout.pct(100)).height(Layout.contentSize())
                     .prop(PropId.ROW_COUNT, 4).prop(PropId.COL_COUNT, 3)
-                    .command(PropId.COL_WIDTH, Display.colWidth(0, 310))
+                    .command(PropId.COL_WIDTH, Display.colWidth(0, updColW))
                     .command(PropId.COL_WIDTH, Display.colWidth(1, 130))
                     .command(PropId.COL_WIDTH, Display.colWidth(2, 130))
                     .command(PropId.CELL, Display.cell(0, 0, 0, "Update"))

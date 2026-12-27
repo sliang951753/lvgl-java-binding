@@ -25,10 +25,18 @@ public final class SystemPage {
     private SystemPage() {}
 
     public static El render(SettingsState state, int accent) {
+        return render(state, accent, 740);
+    }
+
+    /** {@code contentW} is the content-pane width (vw - nav rail); the storage
+     *  table's Category column absorbs the remaining width so the columns fill
+     *  the card (LVGL 9.6 tables have fixed column widths with no auto-fill,
+     *  so a pct(100) table with short columns left an empty right strip). */
+    public static El render(SettingsState state, int accent, int contentW) {
         return vstack(12).key("pg-system").width(Layout.pct(100)).children(
                 displayCard(state),
                 soundCard(state),
-                storageCard(accent));
+                storageCard(accent, contentW));
     }
 
     private static El displayCard(SettingsState state) {
@@ -94,12 +102,16 @@ public final class SystemPage {
         });
     }
 
-    private static El storageCard(int accent) {
+    private static El storageCard(int accent, int contentW) {
         Theme t = ThemeScope.current();
+        // Card content width = contentW - body pad(56) - card pad(32). Size the
+        // Category column to absorb what the fixed Size(140)/Share(160) columns
+        // leave, so the table fills the card edge-to-edge at any viewport.
+        int catW = Math.max(180, contentW - 88 - 140 - 160);
         El table = El.table().key("sys-storage-tbl")
                 .width(Layout.pct(100)).height(Layout.contentSize())
                 .prop(PropId.ROW_COUNT, 5).prop(PropId.COL_COUNT, 3)
-                .command(PropId.COL_WIDTH, Display.colWidth(0, 260))
+                .command(PropId.COL_WIDTH, Display.colWidth(0, catW))
                 .command(PropId.COL_WIDTH, Display.colWidth(1, 140))
                 .command(PropId.COL_WIDTH, Display.colWidth(2, 160))
                 .command(PropId.CELL, Display.cell(0, 0, 0, "Category"))

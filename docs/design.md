@@ -1173,6 +1173,40 @@ wire IDs; per-type C vtable; facades stay state-only).
     exit-fade selftest passes on SDL but fails headless (update-leave
     cleanup) — a pre-existing upstream headless anim-timing gap, separate
     from this work.
+110. **An exit transition must INTERRUPT any in-flight enter animation**:
+    the headless exit-fade stall (update-leave / climate-leave cleanup never
+    running) was caused by a PLAYING enter timeline (ANIM_PLAY=PLAYING +
+    ANIM_TIMELINE) continuing to drive OPA/Y while ExitController.beginExit
+    retargeted OPA=0 — the two anims fought, the exit never converged, and
+    ANIM_READY never fired so the node stayed alive forever (cleanup only
+    ran at HostPump.close). Fix: beginExit sets ANIM_PLAY=PAUSED BEFORE the
+    exit targets, freezing the enter timeline's pose so the exit fade runs
+    alone (no-op for nodes without a timeline; pause emits no premature
+    CANCEL). Diagnosed by instrumenting hardUnmount/Composition.clear: the
+    scope WAS cleared but only after the 1s selftest deadline. Also widen
+    the exit-fade selftest deadlines (SmartHome 450ms, Settings 1s) to 3s:
+    under sequential gate load the render thread is starved and a tight
+    deadline flakes even though the exit converges in ~180ms idle. Pin via
+    the demo selftests headless (run-examples), not a pure-Java unit test —
+    ANIM_READY comes from C.
+111. **Settings/Explorer layout & alignment review fixes**: (a) equal-height
+    Bento cards need a DEFINITE row height for pct(100) children to resolve
+    against — a content-sized row collapses pct-height children to 0 (cards
+    vanished); give home-bento1 height(210) and both cards pct(100). (b) LVGL
+    9.6 tables have FIXED column widths with no auto-fill sentinel, so a
+    pct(100) table whose columns sum short leaves an empty right strip and
+    truncated separators; thread the content-pane width into the page and
+    size the first column to absorb the remainder (contentW - bodyPad56 -
+    cardPad32 - fixedCols). (c) right-align trailing chevrons with a flex
+    row (label flexGrow + pinned chevron), not "label + '  >'" text. (d) keep
+    a CONSTANT border width on theme swatches (inactive border blends into
+    bg) so the selected border doesn't shift the inner content box / label
+    baseline. (e) Explorer compact dialogs: modalShell derives compact from
+    vw/vh, caps card width to vw-24 and height to vh-24 with a SCROLLABLE
+    content area + pinned footer so tall Action Sheet / Move-to / Properties
+    never overflow 480x272; shrink sheet rows / preset list in compact.
+    Trap: a keyed spacer among unkeyed siblings trips El.validateKeys
+    ("mixed keyed/unkeyed siblings") — keep sibling keying consistent.
 
 
 

@@ -201,11 +201,11 @@ public final class Win11SettingsApp {
         Section cur = state.section.get();
         El page;
         switch (cur) {
-            case SYSTEM:          page = SystemPage.render(state, accent); break;
+            case SYSTEM:          page = SystemPage.render(state, accent, w); break;
             case BLUETOOTH:       page = BluetoothPage.render(state, accent); break;
             case NETWORK:         page = NetworkPage.render(state, accent); break;
             case PERSONALIZATION: page = PersonalizationPage.render(state, accent); break;
-            case UPDATE:          page = UpdatePage.render(state, accent); break;
+            case UPDATE:          page = UpdatePage.render(state, accent, w); break;
             case HOME:
             default:              page = HomePage.render(state, accent); break;
         }
@@ -380,7 +380,7 @@ public final class Win11SettingsApp {
         // 7) Navigate back Home -> Update page exit fade completes -> update-leave runs
         state.section.set(Section.HOME);
         pump.tick();
-        long deadline = System.nanoTime() + 1_000_000_000L;
+        long deadline = System.nanoTime() + 3_000_000_000L;
         while (!state.lifecycleLog.contains("update-leave") && System.nanoTime() < deadline) {
             pump.tick();
         }

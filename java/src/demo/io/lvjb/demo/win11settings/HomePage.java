@@ -56,16 +56,22 @@ public final class HomePage {
                                                 .onClicked(state::openRenameDialog)
                                                 .children(El.label().text("Rename").textColor(accent)
                                                         .prop(PropId.TEXT_STYLE, StyleDescriptor.text(12, 0, 0, 0))))),
-                        // Quick status badges (Network + Windows Update)
-                        vstack(6).key("home-badges").width(190).children(
+                        // Quick status badges (Network + Windows Update).
+                        // Width matches the Cloud storage card column (260) so
+                        // the right-column left edges align across rows.
+                        vstack(6).key("home-badges").width(260).children(
                                 statusLink("Wi-Fi: " + (state.wifiOn.get() ? "Office-5G" : "Off"),
                                         () -> state.section.set(Section.NETWORK), t),
                                 statusLink("Windows Update: Up to date",
                                         () -> state.section.set(Section.UPDATE), t))),
 
-                // Row 1 Bento: Recommended settings + Cloud storage
-                hstack(14).key("home-bento1").width(Layout.pct(100)).children(
-                        card(8).key("home-rec").flexGrow(1).children(
+                // Row 1 Bento: Recommended settings + Cloud storage.
+                // The row needs a DEFINITE height for the cards' pct(100) to
+                // resolve against (a content-sized row collapses pct children
+                // to 0). 210 fits the taller Recommended card; both cards then
+                // stretch to equal height.
+                hstack(14).key("home-bento1").width(Layout.pct(100)).height(210).children(
+                        card(8).key("home-rec").flexGrow(1).height(Layout.pct(100)).children(
                                 groupHeader("Recommended settings", t),
                                 El.label().text("Recent and commonly used settings")
                                         .textColor(secondaryText(t))
@@ -76,7 +82,7 @@ public final class HomePage {
                                         () -> state.section.set(Section.SYSTEM), t),
                                 quickNavRow("Personalization & Colors",
                                         () -> state.section.set(Section.PERSONALIZATION), t)),
-                        card(10).key("home-cloud").width(260).children(
+                        card(10).key("home-cloud").width(260).height(Layout.pct(100)).children(
                                 groupHeader("Cloud storage", t),
                                 El.label().text("OneDrive • 142 GB of 1 TB used")
                                         .textColor(secondaryText(t))
@@ -85,6 +91,7 @@ public final class HomePage {
                                         .minValue(0).maxValue(100)
                                         .transition(ANIM_VALUE)
                                         .value(14),
+                                El.spacer().style(PLAIN_SLOT).width(1).flexGrow(1),
                                 El.button().height(32).bgColor(accent)
                                         .onClicked(() -> state.section.set(Section.SYSTEM))
                                         .children(El.label().text("Manage storage").textColor(0xFFFFFFFF)))),
@@ -108,19 +115,29 @@ public final class HomePage {
     }
 
     private static El quickNavRow(String label, El.Handler onClick, Theme t) {
-        return El.button().width(Layout.pct(100)).height(34).padAll(8)
+        // Flex row: label grows, chevron pinned to a common right edge so every
+        // row ends at the same x (the old "label + '  >'" string floated the
+        // chevron at ragged positions after each label).
+        return El.row(8).width(Layout.pct(100)).height(34).padAll(8)
                 .bgColor(subtleFill(t)).borderWidth(0).radius(4)
+                .crossAlign(LvFlexAlign.ALIGN_CENTER)
+                .scrollable(false).scrollbarMode(0)
                 .onClicked(onClick)
-                .children(El.label().text(label + "  >").textColor(t.text).align(LvAlign.LEFT_MID));
+                .children(
+                        El.label().text(label).textColor(t.text).flexGrow(1).align(LvAlign.LEFT_MID),
+                        El.label().text(">").textColor(secondaryText(t)));
     }
 
     private static El themePreset(String name, boolean dark, int accentIdx,
                                   int c1, int c2, SettingsState state, Theme t) {
         boolean active = state.darkMode.get() == dark && state.accentIdx.get() == accentIdx;
         int ring = ACCENTS[accentIdx];
+        // Constant 3px border on EVERY swatch (inactive blends into the bg) so
+        // the inner content box is identical — the BOTTOM_LEFT label sits on a
+        // common baseline whether or not the swatch is selected.
         return El.button().flexGrow(1).height(76).padAll(6).radius(6)
                 .bgColor(c1)
-                .applyIf(active, e -> e.borderWidth(3).prop(PropId.BORDER_COLOR, Color.of(ring)))
+                .borderWidth(3).prop(PropId.BORDER_COLOR, Color.of(active ? ring : c1))
                 .onClicked(() -> {
                     state.darkMode.set(dark);
                     state.accentIdx.set(accentIdx);
