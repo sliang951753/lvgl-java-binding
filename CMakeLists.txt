@@ -19,6 +19,10 @@ endif()
 # ---- Options ---------------------------------------------------------------
 set(LVJB_PORT "headless" CACHE STRING "Platform backend: headless | sdl | win32")
 set_property(CACHE LVJB_PORT PROPERTY STRINGS headless sdl win32)
+set(_lvjb_valid_ports headless sdl win32)
+if(NOT LVJB_PORT IN_LIST _lvjb_valid_ports)
+    message(FATAL_ERROR "Unknown LVJB_PORT='${LVJB_PORT}'. Expected one of: ${_lvjb_valid_ports}")
+endif()
 if(LVJB_PORT STREQUAL "sdl")
     # LVGL's built-in SDL2 driver + pkg-config resolution (Termux ships sdl2)
     add_compile_definitions(LVJB_PORT_SDL=1)
@@ -38,6 +42,12 @@ endif()
 option(LVJB_BUILD_JNI "Build JNI bridge into lvjb_native" OFF)
 option(LVJB_BUILD_JAR "Build lvjb.jar Java library" ${LVJB_BUILD_JNI})
 option(LVJB_BUILD_TESTS "Build native unit tests" ON)
+set(LVJB_BUILD_DEMO "" CACHE STRING
+    "Optional standalone demo fat-JAR to build: '' | Win11ExplorerApp | Win11SettingsApp | SmartHomeApp | WidgetsDemo | ALL")
+set_property(CACHE LVJB_BUILD_DEMO PROPERTY STRINGS
+    "" Win11ExplorerApp Win11SettingsApp SmartHomeApp WidgetsDemo ALL)
+set(LVJB_DEMO_FONTS "" CACHE STRING
+    "Optional semicolon-separated TTF/TTC font paths to embed into demo JAR(s) under assets/fonts/")
 
 # ---- Toolchain portability ----------------------------------------------------
 if(MSVC)
@@ -111,9 +121,10 @@ if((NOT DEFINED FETCHCONTENT_SOURCE_DIR_LVGL OR FETCHCONTENT_SOURCE_DIR_LVGL STR
 endif()
 FetchContent_Declare(
     lvgl
-    URL        https://github.com/lvgl/lvgl/archive/refs/tags/v9.6.1.tar.gz
-    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-    SOURCE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/build/lvgl-961  # reuse local checkout if present
+    GIT_REPOSITORY https://github.com/lvgl/lvgl.git
+    GIT_TAG        v9.6.1   # pinned; bump deliberately + re-run codegen
+    GIT_SHALLOW    TRUE
+    SOURCE_DIR     ${CMAKE_CURRENT_SOURCE_DIR}/build/lvgl-961  # reuse local checkout if present
 )
 FetchContent_MakeAvailable(lvgl)
 if(LVJB_FETCH_FREETYPE)
@@ -160,7 +171,9 @@ target_include_directories(lvjb_core PUBLIC native/include)
 # H1: NO ${lvgl_SOURCE_DIR}/src include — the public-API-only red line is
 # now compiler-enforced (lesson 35 removed all *_private.h includes; the
 # D1-era include path was stale and would silently re-allow them).
-target_link_libraries(lvjb_core PUBLIC lvgl lvjb_os)
+# Link FreeType PUBLIC here so lvjb_port, lvjb_native, and all test binaries
+# inherit it transitively without duplicating link lines.
+target_link_libraries(lvjb_core PUBLIC lvgl lvjb_os ${LVJB_FREETYPE_LIB})
 
 # ---- Port backend (all platform code lives here) ----------------------------
 add_library(lvjb_port STATIC native/src/port/lvjb_port_${LVJB_PORT}.c)
@@ -172,7 +185,6 @@ endif()
 # ---- Shared lib + JNI ---------------------------------------------------------
 add_library(lvjb_native SHARED native/src/lvjb_native.c)
 target_link_libraries(lvjb_native PRIVATE lvjb_port)
-target_link_libraries(lvjb_native PRIVATE ${LVJB_FREETYPE_LIB})
 # Windows: put the DLL at the build-dir root for every configuration (multi-
 # config generators would add Release/ Debug/), mirroring build/cm/liblvjb_
 # native.so so -Djava.library.path=<build dir> works on every platform.
@@ -210,18 +222,21 @@ add_custom_target(lvjb_codegen
     COMMENT "Generating Java types from LVGL public headers"
 )
 
-# ---- Java library JAR ---------------------------------------------------------
-if(LVJB_BUILD_JAR)
+# ---- Java library JAR & optional standalone Demo fat-JARs ---------------------
+if(LVJB_BUILD_JAR OR NOT LVJB_BUILD_DEMO STREQUAL "")
     find_program(LVJB_JAVAC javac HINTS $ENV{JAVA_HOME}/bin)
     find_program(LVJB_JAR   jar   HINTS $ENV{JAVA_HOME}/bin)
     if(NOT LVJB_JAVAC OR NOT LVJB_JAR)
-        message(FATAL_ERROR "javac/jar not found; set JAVA_HOME or pass -DLVJB_BUILD_JAR=OFF")
+        message(FATAL_ERROR "javac/jar not found; set JAVA_HOME or pass -DLVJB_BUILD_JAR=OFF -DLVJB_BUILD_DEMO=")
     endif()
-    set(LVJB_JAR_FILE "${CMAKE_CURRENT_BINARY_DIR}/lvjb.jar")
     file(GLOB_RECURSE _lvjb_java_handwritten CONFIGURE_DEPENDS
         "${CMAKE_CURRENT_SOURCE_DIR}/java/src/main/java/*.java"
         "${CMAKE_CURRENT_SOURCE_DIR}/java/src/main/resources/*"
     )
+endif()
+
+if(LVJB_BUILD_JAR)
+    set(LVJB_JAR_FILE "${CMAKE_CURRENT_BINARY_DIR}/lvjb.jar")
     add_custom_command(
         OUTPUT "${LVJB_JAR_FILE}"
         COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/build_jar.py
@@ -239,7 +254,53 @@ if(LVJB_BUILD_JAR)
     add_custom_target(lvjb_jar ALL DEPENDS "${LVJB_JAR_FILE}")
 endif()
 
-# ---- Install (JNI shared library + lvjb.jar -> <repo>/bin) --------------------
+set(_lvjb_demo_jar_files "")
+if(NOT LVJB_BUILD_DEMO STREQUAL "")
+    set(_lvjb_known_demos Win11ExplorerApp Win11SettingsApp SmartHomeApp WidgetsDemo)
+    if(LVJB_BUILD_DEMO STREQUAL "ALL")
+        set(_lvjb_demos_to_build ${_lvjb_known_demos})
+    else()
+        if(NOT LVJB_BUILD_DEMO IN_LIST _lvjb_known_demos)
+            message(FATAL_ERROR
+                "Unknown LVJB_BUILD_DEMO='${LVJB_BUILD_DEMO}'. Expected one of: ${_lvjb_known_demos}; ALL")
+        endif()
+        set(_lvjb_demos_to_build "${LVJB_BUILD_DEMO}")
+    endif()
+
+    file(GLOB_RECURSE _lvjb_demo_sources CONFIGURE_DEPENDS
+        "${CMAKE_CURRENT_SOURCE_DIR}/java/src/demo/*.java"
+        "${CMAKE_CURRENT_SOURCE_DIR}/assets/*"
+    )
+    set(_lvjb_extra_font_args "")
+    foreach(_f ${LVJB_DEMO_FONTS})
+        list(APPEND _lvjb_extra_font_args --extra-font "${_f}")
+    endforeach()
+
+    foreach(_demo ${_lvjb_demos_to_build})
+        set(_demo_jar "${CMAKE_CURRENT_BINARY_DIR}/${_demo}.jar")
+        add_custom_command(
+            OUTPUT "${_demo_jar}"
+            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/build_jar.py
+                    --lvgl-dir "${lvgl_SOURCE_DIR}"
+                    --repo-dir "${CMAKE_CURRENT_SOURCE_DIR}"
+                    --work-dir "${CMAKE_CURRENT_BINARY_DIR}/demo-jar-work/${_demo}"
+                    --out-jar  "${_demo_jar}"
+                    --javac    "${LVJB_JAVAC}"
+                    --jar      "${LVJB_JAR}"
+                    --demo     "${_demo}"
+                    ${_lvjb_extra_font_args}
+            DEPENDS ${_lvjb_java_handwritten}
+                    ${_lvjb_demo_sources}
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/build_jar.py"
+                    "${CMAKE_CURRENT_SOURCE_DIR}/tools/codegen/run.py"
+            COMMENT "Building standalone demo JAR ${_demo}.jar (with embedded resources)"
+        )
+        add_custom_target(lvjb_demo_${_demo} ALL DEPENDS "${_demo_jar}")
+        list(APPEND _lvjb_demo_jar_files "${_demo_jar}")
+    endforeach()
+endif()
+
+# ---- Install (JNI shared library + lvjb.jar + demo JARs -> <repo>/bin) --------
 install(TARGETS lvjb_native
     RUNTIME DESTINATION .
     LIBRARY DESTINATION .
@@ -248,18 +309,19 @@ install(TARGETS lvjb_native
 if(LVJB_BUILD_JAR)
     install(FILES "${LVJB_JAR_FILE}" DESTINATION .)
 endif()
+if(_lvjb_demo_jar_files)
+    install(FILES ${_lvjb_demo_jar_files} DESTINATION .)
+endif()
 
 # ---- Tests ---------------------------------------------------------------------
 if(LVJB_BUILD_TESTS)
     enable_testing()
     add_executable(test_batch native/test/test_batch.c)
     target_link_libraries(test_batch PRIVATE lvjb_port)
-    target_link_libraries(test_batch PRIVATE ${LVJB_FREETYPE_LIB})
     add_test(NAME batch_applier COMMAND test_batch)
 
     add_executable(test_bridge native/test/test_bridge.c)
     target_link_libraries(test_bridge PRIVATE lvjb_port)
-    target_link_libraries(test_bridge PRIVATE ${LVJB_FREETYPE_LIB})
     # D1c: flush-area probe exists only in the headless port
     if(LVJB_PORT STREQUAL "headless")
         target_compile_definitions(test_bridge PRIVATE LVJB_PORT_HEADLESS=1)
@@ -283,6 +345,5 @@ if(LVJB_BUILD_TESTS)
     # Phase 3 (A3b): declarative lv_group lifecycle
     add_executable(test_focus native/test/test_focus.c)
     target_link_libraries(test_focus PRIVATE lvjb_port)
-    target_link_libraries(test_focus PRIVATE ${LVJB_FREETYPE_LIB})
     add_test(NAME focus_group COMMAND test_focus)
 endif()

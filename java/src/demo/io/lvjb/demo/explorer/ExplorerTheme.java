@@ -12,10 +12,13 @@ import io.lvjb.runtime.Transition;
 import io.lvjb.ui.El;
 import io.lvjb.ui.Theme;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 
 /**
  * Windows 11 File Explorer Fluent Design 2 theme tokens, shared {@link StyleSlot}s,
@@ -72,14 +75,16 @@ public final class ExplorerTheme {
                 "build/lvgl-src/examples/libs/freetype/Lato-Regular.ttf",
                 "/System/Library/Fonts/Supplemental/Arial.ttf",
                 "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-                "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf"
+                "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+                "classpath:/assets/fonts/Lato-Regular.ttf"
         );
         String bold = firstExisting(
                 "C:/Windows/Fonts/segoeuib.ttf",
                 "build/lvgl-961/examples/libs/tiny_ttf/Ubuntu-Medium.ttf",
                 "build/lvgl-src/examples/libs/tiny_ttf/Ubuntu-Medium.ttf",
                 "/System/Library/Fonts/Supplemental/Arial Bold.ttf",
-                "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
+                "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+                "classpath:/assets/fonts/Ubuntu-Medium.ttf"
         );
         String cjk = firstExisting(
                 System.getProperty("lvjb.explorer.font.cjk", ""),
@@ -90,7 +95,8 @@ public final class ExplorerTheme {
                 "/System/Library/Fonts/STHeiti Medium.ttc",
                 "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
                 "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
-                "assets/fonts/NotoSansSC-subset.ttf"
+                "assets/fonts/NotoSansSC-subset.ttf",
+                "classpath:/assets/fonts/NotoSansSC-subset.ttf"
         );
         String jp = firstExisting(
                 "C:/Windows/Fonts/YuGothR.ttc",
@@ -158,10 +164,32 @@ public final class ExplorerTheme {
     private static String firstExisting(String... candidates) {
         for (String c : candidates) {
             if (c == null || c.isEmpty()) continue;
+            if (c.startsWith("classpath:")) {
+                String extracted = extractClasspathFont(c.substring("classpath:".length()));
+                if (extracted != null) return extracted;
+                continue;
+            }
             Path p = Paths.get(c);
             if (Files.isRegularFile(p)) return p.toAbsolutePath().toString();
         }
         return null;
+    }
+
+    /** Extract a JAR-embedded font resource once to a temp cache dir for FreeType. */
+    private static String extractClasspathFont(String resourcePath) {
+        try (InputStream in = ExplorerTheme.class.getResourceAsStream(resourcePath)) {
+            if (in == null) return null;
+            String fileName = resourcePath.substring(resourcePath.lastIndexOf('/') + 1);
+            Path cacheDir = Paths.get(System.getProperty("java.io.tmpdir"), "lvjb-fonts");
+            Files.createDirectories(cacheDir);
+            Path out = cacheDir.resolve(fileName);
+            if (!Files.isRegularFile(out) || Files.size(out) == 0) {
+                Files.copy(in, out, StandardCopyOption.REPLACE_EXISTING);
+            }
+            return out.toAbsolutePath().toString();
+        } catch (IOException ignored) {
+            return null;
+        }
     }
 
     public static boolean isDark(Theme t) { return t == DARK; }
