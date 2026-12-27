@@ -98,6 +98,20 @@ final class ExitController {
         }
     }
 
+    /** Cancel and hard-unmount every exiting entry, regardless of ancestry.
+     *  Called from Host.dispose(): an exiting root orphaned by a root-type
+     *  switch is NOT a descendant of the new root, so cancelSubtree alone
+     *  would leak its listeners. Drain from the tail; hardUnmount may itself
+     *  cancelSubtree descendants out of {@code exiting}, so re-check isEmpty
+     *  each pass (each entry is removed exactly once — no double unmount). */
+    void cancelAll() {
+        while (!exiting.isEmpty()) {
+            Host.Entry e = exiting.remove(exiting.size() - 1);
+            e.exiting = false;
+            hardUnmount.accept(e);
+        }
+    }
+
     private static boolean isDescendantOf(io.lvjb.runtime.Node n, io.lvjb.runtime.Node ancestor) {
         for (io.lvjb.runtime.Node p = n.parent(); p != null; p = p.parent()) {
             if (p == ancestor) return true;

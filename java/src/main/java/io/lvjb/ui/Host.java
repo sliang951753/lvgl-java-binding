@@ -240,6 +240,10 @@ public final class Host {
     public void dispose() {
         for (State<?> s : renderSubs) s.removeDependent(renderInvalidator);
         renderSubs.clear();
+        // review r5: drain the exit queue first — orphaned exiting roots (a
+        // root that itself exited on a type switch) are not descendants of the
+        // current root, so hardUnmount(root)'s cancelSubtree would miss them.
+        exit.cancelAll();
         if (root != null) {
             hardUnmount(root);
             root = null;
@@ -307,7 +311,12 @@ public final class Host {
             root = mount(newRoot, null);
         } else if (!slotMatches(root, newRoot)) {
             unmount(root);
-            rootComposition.clear();    // new root component -> fresh slots
+            // review r5: do NOT clear rootComposition here — it belongs to the
+            // top-level renderFn (Remember.enter at render start), not the old
+            // root subtree (scopes own separate compositions). Clearing it
+            // wiped the renderFn's own Remember/Effect state on a root-type
+            // switch. Stale slots are pruned by commitEffects()/touchedSlots
+            // once rootComposition is enqueued below.
             root = mount(newRoot, null);
         } else {
             update(root, newRoot);
@@ -527,6 +536,11 @@ public final class Host {
                 unmount(c);
                 Entry fresh = mount(k, e.node);
                 e.children.set(i, fresh);
+                // review r5: mount appends the fresh node at the END of the
+                // LVGL child list; reorder it into its Java slot so the native
+                // order matches the tree (mirrors updateKeyed's reorder).
+                Node nt = topNode(fresh);
+                if (nt != null) nt.reorder(i);
             }
         }
         while (e.children.size() > common) {
