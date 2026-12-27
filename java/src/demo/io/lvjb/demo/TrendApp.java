@@ -53,6 +53,7 @@ public final class TrendApp {
         // new samples append and the window tracks the latest span. Any query /
         // pan / zoom / cursor interaction pauses following (freezes the view).
         final int[] hist = new int[HIST_CAP];
+        final int[] histB = new int[HIST_CAP];   // 2nd channel: pressure (kPa x10), independent Y axis
         int histSize = HIST_N;
         final State<Boolean> histLive = State.of(true);
         final State<Integer> winStart = State.of(HIST_N - 20000);
@@ -60,6 +61,10 @@ public final class TrendApp {
         final State<Integer> cursorSample = State.of(-1);
         final State<Integer> cursorValue = State.of(0);
         final State<Integer> cursorPoint = State.of(-1);   // decimated idx for the chart cursor
+        // Configurable Y axis: yAuto=true re-fits the primary Y to the visible data;
+        // yAuto=false locks it to [yFixLo,yFixHi] (captured when the user toggles Fixed).
+        final State<Boolean> yAuto = State.of(true);
+        int yFixLo = -60, yFixHi = 700;
         // cached decimation (keyed by window) so cursor-only changes don't re-decimate
         int cacheStart = -1, cacheSpan = -1, cacheBuckets = -1;
         Decimator.Result cache;
@@ -75,7 +80,7 @@ public final class TrendApp {
         TrendState() {
             for (int i = 0; i < RT_N; i++) { rtA[i] = 500; rtB[i] = 400; }
             java.util.Random rnd = new java.util.Random(42);
-            for (int i = 0; i < HIST_N; i++) hist[i] = sample(i, rnd);
+            for (int i = 0; i < HIST_N; i++) { hist[i] = sample(i, rnd); histB[i] = sampleB(i, rnd); }
         }
 
         private static int sample(int i, java.util.Random rnd) {
@@ -84,6 +89,15 @@ public final class TrendApp {
             int v = (int) (220 + daily + fast + rnd.nextInt(12) - 6);
             if (i % 4999 == 0) v += 380;          // periodic spike
             if (i % 7919 == 0) v -= 260;          // periodic dip
+            return v;
+        }
+        /** Pressure channel (kPa x10): a different unit + scale, drawn on its own
+         *  (secondary) Y axis so the two ranges are controlled independently. */
+        private static int sampleB(int i, java.util.Random rnd) {
+            double slow = 28 * Math.sin(i * 2 * Math.PI / 2600.0);
+            double fast = 9 * Math.sin(i * 0.031 + 1.3);
+            int v = (int) (1013 + slow + fast + rnd.nextInt(8) - 4);
+            if (i % 6011 == 0) v += 45;           // occasional pressure bump
             return v;
         }
         private final java.util.Random liveRnd = new java.util.Random(7);
@@ -104,6 +118,7 @@ public final class TrendApp {
         void liveTick() {
             if (histSize >= HIST_CAP) return;
             hist[histSize] = sample(histSize, liveRnd);
+            histB[histSize] = sampleB(histSize, liveRnd);
             histSize++;
             if (histLive.get()) {
                 winStart.set(clamp(histSize - winSpan.get(), 0, histSize - 1));
@@ -148,7 +163,9 @@ public final class TrendApp {
             if (hi - lo > 512) hi = lo + 512;                  // SERIES cap safety
             if (hi <= lo) return query(buckets);
             int yMin, yMax;
-            if (dragMode == 3 && dragYSet) {                   // hold y for the whole drag
+            if (!yAuto.get()) {                                // user locked the Y range
+                yMin = yFixLo; yMax = yFixHi;
+            } else if (dragMode == 3 && dragYSet) {            // hold y for the whole drag
                 yMin = dragYMin; yMax = dragYMax;
             } else {                                           // auto-fit the visible slice
                 yMin = Integer.MAX_VALUE; yMax = Integer.MIN_VALUE;
@@ -165,6 +182,30 @@ public final class TrendApp {
             int lo = 0, hi = a.length;
             while (lo < hi) { int m = (lo + hi) >>> 1; if (a[m] < key) lo = m + 1; else hi = m; }
             return lo;
+        }
+
+        /** Toggle the primary Y axis between auto-fit and a locked range. Switching
+         *  to Fixed captures the CURRENT visible range so the view does not jump. */
+        void toggleYAuto(int buckets) {
+            if (yAuto.get()) {                       // Auto -> Fixed: lock current range
+                Decimator.Result r = viewResult(buckets);
+                int span = Math.max(r.yMax - r.yMin, 1);
+                yFixLo = r.yMin - span / 10; yFixHi = r.yMax + span / 10;
+            }
+            yAuto.set(!yAuto.get());
+            panRev.set(panRev.get() + 1);            // recompose so the new range applies now
+        }
+
+        /** Pressure samples aligned to the SAME decimated points as the primary
+         *  series (sample histB at the primary slice's sourceIndex), so the two
+         *  channels share x positions while keeping independent Y axes/units. */
+        int[] secondaryValues(Decimator.Result r) {
+            int[] b = new int[r.size()];
+            for (int i = 0; i < r.size(); i++) {
+                int src = r.sourceIndex[i];
+                b[i] = (src >= 0 && src < histSize) ? histB[src] : 0;
+            }
+            return b;
         }
 
         void pan(int deltaSamples) {
@@ -286,6 +327,71 @@ public final class TrendApp {
                 .prop(PropId.CHART_AREA_FILL, fillMask);
     }
 
+    /** Dual-axis line chart: series a on the PRIMARY Y axis, series b on the
+     *  SECONDARY Y axis, each with its own range/unit. Two CHART_AXIS commands
+     *  (append-only command path) set both axis ranges in one frame. */
+    private static El chartDual(String key, int w, int h, int pointCount,
+                                int[] a, int[] b, int y1Lo, int y1Hi, int y2Lo, int y2Hi, int fillMask) {
+        int[] axes = { LvChartAxis.AXIS_PRIMARY_Y, LvChartAxis.AXIS_SECONDARY_Y };
+        int[] colors = { LINE_A, LINE_B };
+        int[][] series = { a, b };
+        return El.chart().key(key).width(w).height(h)
+                .bgColor(0xFF141922).borderWidth(0).radius(4).padAll(0)
+                .scrollable(false).scrollbarMode(0).scrollOnFocus(false)
+                .prop(PropId.CHART_TYPE, LvChartType.TYPE_LINE)
+                .prop(PropId.POINT_COUNT, pointCount)
+                .command(PropId.CHART_AXIS, Display.chartAxis(LvChartAxis.AXIS_PRIMARY_Y, y1Lo, y1Hi))
+                .command(PropId.CHART_AXIS, Display.chartAxis(LvChartAxis.AXIS_SECONDARY_Y, y2Lo, y2Hi))
+                .prop(PropId.DIV_LINES, Display.divLines(4, 6))
+                .prop(PropId.SERIES, Display.seriesMulti(axes, colors, series))
+                .prop(PropId.CHART_AREA_FILL, fillMask);
+    }
+
+    private static El axisLabel(String key, String text, int x, int y, int w, int color) {
+        return El.label().key(key).text(text).textColor(color).width(w).x(x).y(y)
+                .prop(PropId.TEXT_STYLE, io.lvjb.runtime.StyleDescriptor.text(14, 0, 0, 0));
+    }
+
+    /** Historical chart with labeled axes: left Y = temperature (C, primary axis),
+     *  right Y = pressure (kPa, secondary axis, independent range), bottom X = the
+     *  time range across the current window. Labels are Java-positioned widgets
+     *  (LVGL 9 charts have no built-in tick labels), computed from the live ranges. */
+    private static El histChartLabeled(TrendState st, Decimator.Result r, int W, int H, int buckets) {
+        int[] b = st.secondaryValues(r);
+        int s1 = Math.max(r.yMax - r.yMin, 1);
+        int y1Lo = r.yMin - s1 / 10, y1Hi = r.yMax + s1 / 10;
+        int bMin = Integer.MAX_VALUE, bMax = Integer.MIN_VALUE;
+        for (int v : b) { if (v < bMin) bMin = v; if (v > bMax) bMax = v; }
+        if (bMin > bMax) { bMin = 0; bMax = 0; }
+        int s2 = Math.max(bMax - bMin, 1);
+        int y2Lo = bMin - s2 / 10, y2Hi = bMax + s2 / 10;
+        int leftW = 56, rightW = 60, bottomH = 26;
+        int chartW = W - leftW - rightW, chartH = H - bottomH;
+        El chart = chartDual("hist-chart", chartW, chartH, r.size(), r.values, b,
+                y1Lo, y1Hi, y2Lo, y2Hi, 1)
+                .chartCursor(0xFFFFC857, 12)
+                .chartCursorStyle(2, 255, 8, 6, 16, 8, 255)
+                .chartCursorPoint(0, st.cursorPoint.get())
+                .onChartPressed((idx, x) -> st.onChartPoint(idx, x, buckets, chartW))
+                .x(leftW).y(0);
+        El[] kids = new El[16];
+        kids[0] = chart;
+        int ticks = 5, k = 1;
+        for (int i = 0; i < ticks; i++) {
+            double f = i / (double) (ticks - 1);
+            int yy = Math.max(0, Math.min(chartH - 16, (int) (chartH * (1 - f)) - 8));
+            int v1 = (int) (y1Lo + f * (y1Hi - y1Lo));
+            kids[k++] = axisLabel("y1-" + i, String.format("%.0f", v1 / 10.0), 0, yy, leftW - 4, LINE_A);
+            int v2 = (int) (y2Lo + f * (y2Hi - y2Lo));
+            kids[k++] = axisLabel("y2-" + i, String.format("%.0f", v2 / 10.0), leftW + chartW + 4, yy, rightW - 4, LINE_B);
+            long samp = st.winStart.get() + (long) (f * st.winSpan.get());
+            int xx = leftW + (int) (chartW * f) - 50;
+            kids[k++] = axisLabel("x-" + i, TrendState.timeOf(samp), xx, chartH + 4, 100, DIM);
+        }
+        return El.box().key("hist-chart-labeled").width(W).height(H).padAll(0)
+                .bgColor(0xFF141922).radius(4).scrollable(false).children(kids);
+    }
+
     private static El realtimePane(TrendState st, int vw, int vh) {
         int cw = vw - 24, ch = vh - 185;
         int[] a = st.rtA.clone(), b = st.rtB.clone();
@@ -315,11 +421,13 @@ public final class TrendApp {
         Decimator.Result r = st.viewResult(buckets);
         int cs = st.cursorSample.get();
         boolean live = st.histLive.get();
-        String readout = cs < 0 ? "tap = read cursor   |   drag = pan window"
+        boolean yAuto = st.yAuto.get();
+        String readout = cs < 0 ? "tap = read cursor   |   drag = pan window   |   left: C  right: kPa"
                 : "cursor: " + TrendState.timeOf(cs) + "   |   "
-                        + String.format("%.1f C", st.cursorValue.get() / 10.0);
+                        + String.format("%.1f C", st.cursorValue.get() / 10.0) + "   |   "
+                        + String.format("%.1f kPa", st.histB[cs] / 10.0);
         String status = st.histSize + " samples | " + r.size() + " pts | span " + st.winSpan.get()
-                + (live ? " | LIVE" : " | paused");
+                + (live ? " | LIVE" : " | paused") + " | Y " + (yAuto ? "auto" : "fixed");
         return El.column(6).key("hist-pane").width(vw).height(vh - 72).padAll(8)
                 .bgColor(BG).scrollable(false)
                 .children(
@@ -327,12 +435,7 @@ public final class TrendApp {
                                 .prop(PropId.TEXT_STYLE, io.lvjb.runtime.StyleDescriptor.text(20, 0, 0, 0)),
                         El.box().key("hist-chart-box").width(cw).height(ch)
                                 .bgColor(PANEL).radius(6).padAll(6).scrollable(false)
-                                .children(chart("hist-chart", cw - 12, ch - 12, r.size(),
-                                        r.yMin, r.yMax, r.values, null, 1)
-                                        .chartCursor(0xFFFFC857, 12)
-                                        .chartCursorStyle(2, 255, 8, 6, 16, 8, 255)
-                                        .chartCursorPoint(0, st.cursorPoint.get())
-                                        .onChartPressed((idx, x) -> st.onChartPoint(idx, x, buckets, cw - 28))),
+                                .children(histChartLabeled(st, r, cw - 12, ch - 12, buckets)),
                         El.label().key("hist-readout").text(readout)
                                 .textColor(cs < 0 ? DIM : GREEN)
                                 .prop(PropId.TEXT_STYLE, io.lvjb.runtime.StyleDescriptor.text(20, 0, 0, 0)),
@@ -345,6 +448,8 @@ public final class TrendApp {
                                 button("h-1k", "1k", 0xFF2D6CDF, () -> st.setRange(1000)),
                                 button("h-10k", "10k", 0xFF2D6CDF, () -> st.setRange(10000)),
                                 button("h-all", "All", 0xFF2D6CDF, () -> st.setRange(st.histSize)),
+                                button("h-yaxis", yAuto ? "Y:Auto" : "Y:Fix",
+                                        yAuto ? 0xFF2A3140 : 0xFF8E5A2D, () -> st.toggleYAuto(buckets)),
                                 button("h-live", live ? "Live*" : "Live",
                                         live ? 0xFF2E7D32 : 0xFF2A3140, st::goLive)));
     }
@@ -504,6 +609,26 @@ public final class TrendApp {
         st.onChartPoint(10, 200, buckets, plotW);
         st.onChartPoint(-1, 0, buckets, plotW);
         if (st.panRev.get() <= rev0) throw new AssertionError("release must bump panRev (force y re-fit)");
+        // configurable Y axis: Fixed locks the range (stable while panning); Auto re-fits
+        st.setRange(1000); st.goLive();
+        st.toggleYAuto(buckets);                       // Auto -> Fixed (capture current range)
+        if (st.yAuto.get()) throw new AssertionError("toggle must switch to Fixed");
+        Decimator.Result rf = st.viewResult(buckets);
+        if (rf.yMin != st.yFixLo || rf.yMax != st.yFixHi)
+            throw new AssertionError("Fixed Y must use the locked range");
+        st.pan(-3000); pump.tick();
+        Decimator.Result rf2 = st.viewResult(buckets);
+        if (rf2.yMin != rf.yMin || rf2.yMax != rf.yMax)
+            throw new AssertionError("Fixed Y must stay locked while panning");
+        st.toggleYAuto(buckets);                       // Fixed -> Auto
+        if (!st.yAuto.get()) throw new AssertionError("toggle must switch back to Auto");
+        // secondary (pressure) series aligns to the primary decimated points
+        Decimator.Result rp = st.viewResult(buckets);
+        int[] sec = st.secondaryValues(rp);
+        if (sec.length != rp.size()) throw new AssertionError("secondary must align to primary count");
+        for (int i = 0; i < rp.size(); i++)
+            if (sec[i] != st.histB[rp.sourceIndex[i]])
+                throw new AssertionError("secondary must sample histB at primary sourceIndex");
         // a tap (press + release, no travel) places the cursor
         st.onChartPoint(5, 50, buckets, plotW);
         st.onChartPoint(-1, 0, buckets, plotW);

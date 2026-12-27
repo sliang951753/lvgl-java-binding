@@ -1531,5 +1531,30 @@ wire IDs; per-type C vtable; facades stay state-only).
     SDL verified tap-places-cursor / drag-always-pans / rigid translation at span
     20000 AND 1000 + selftest asserts no drag-onset discontinuity.
 
+130. Trend chart axes: configurable Y, labeled time/value axes, dual-unit independent
+    Y axes. (a) CONFIGURABLE Y: a yAuto State toggles the primary Y between auto-fit
+    and a locked [yFixLo,yFixHi]; switching Auto->Fixed captures the CURRENT visible
+    range (no jump) and viewResult honors the lock even while panning. (b) AXIS
+    LABELS: LVGL 9.6 charts have NO built-in tick labels (no lv_chart_set_axis_tick),
+    so render them as Java-positioned El.label widgets around the chart — left Y =
+    primary value+unit, right Y = secondary value+unit, bottom X = timeOf(sample)
+    across [winStart, winStart+winSpan]. Use a plain El.box (absolute layout, x/y)
+    with the chart inset by leftW/rightW/bottomH; set chart padAll(0) so plot==size
+    and label fractions map exactly; pass the inset chartW as the pan plotW. Size X
+    labels wide enough for the full "MM-dd HH:mm" string (100px @font14) or minutes
+    clip. (c) DUAL-UNIT INDEPENDENT Y: LVGL natively supports a SECONDARY Y axis —
+    lv_chart_add_series(color, axis) binds a series to an axis and each series maps
+    through its own axis range (chart->ymin[y_axis_sec]). The binding already wires
+    this: SERIES v2 carries a per-series axis byte and CHART_AXIS(72) sets a per-axis
+    range (mirrored to chart_ent.ymin/ymax[0/1]). To set BOTH axis ranges on one
+    chart use the append-only COMMAND path (.command(PropId.CHART_AXIS, blob) twice)
+    — El.prop is a Map keyed by propId so two .prop(CHART_AXIS) would collide, but
+    Node.command supports repeated propIds in one frame. Keep the two channels
+    x-aligned by sampling the secondary at the PRIMARY slice's sourceIndex
+    (secondaryValues), so they share decimated x positions with independent Y
+    ranges/units (temperature C left, pressure kPa right). Gate: ctest 3/3, Java
+    337/337, base-only OK, examples ALL OK; SDL verified two series + left C / right
+    kPa labels + full time X labels + cursor readout in both units + Y:Auto/Fix.
+
 
 
