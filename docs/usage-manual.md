@@ -590,17 +590,19 @@ Rules:
   pan/zoom/query/cursor interaction pauses following (freezes the view while data
   still accumulates); a Live button resumes. Set the chart `scrollable(false)` so a
   drag is not stolen by scroll takeover.
-- Chart axes (TrendApp): the primary Y axis is **configurable** — a `yAuto` toggle
-  switches between auto-fit and a locked range (Auto->Fixed captures the current
-  range so the view does not jump; the lock holds while panning). LVGL 9 charts have
-  no built-in tick labels, so **axis labels are Java-positioned `El.label` widgets**
-  around the chart: left Y = primary value+unit, right Y = secondary value+unit,
-  bottom X = the time range across the window. For **multiple units with independent
-  Y axes**, bind each series to an axis (`SERIES` v2 per-series axis byte) and set a
-  per-axis range via `CHART_AXIS(72)`; use the append-only `.command(PropId.CHART_AXIS,
-  …)` path twice (primary + secondary) since `.prop` is keyed by id and would collide.
-  Keep channels x-aligned by sampling the secondary at the primary slice's
-  `sourceIndex`. TrendApp shows temperature (C, left) + pressure (kPa, right).
+- Chart axes (TrendApp): each Y axis has its **own independent auto/fix toggle**
+  (`Y1:Auto/Fix` = left primary, `Y2:Auto/Fix` = right secondary) — toggling one does
+  not affect the other. Switching an axis Auto->Fixed captures that axis's current
+  range (no jump); the lock holds while panning and re-fits on release. LVGL 9 charts
+  have no built-in tick labels, so **axis labels are Java-positioned `El.label`
+  widgets** around the chart: left Y = primary value+unit, right Y = secondary
+  value+unit, bottom X = the time range across the window. For **multiple units with
+  independent Y axes**, bind each series to an axis (`SERIES` v2 per-series axis byte)
+  and set a per-axis range via `CHART_AXIS(72)`; use the append-only
+  `.command(PropId.CHART_AXIS, …)` path twice (primary + secondary) since `.prop` is
+  keyed by id and would collide. Keep channels x-aligned by sampling the secondary at
+  the primary slice's `sourceIndex`. TrendApp shows temperature (C, left) + pressure
+  (kPa, right).
 - Style: LVGL chart defaults to a white plot — set `bgColor` dark for a dark theme.
   The default Montserrat font lacks `· ◀ ▶ − °` glyphs; use ASCII in labels. Valid
   `StyleDescriptor.text` sizes are 12/14/16/18/20/24/28 (others throw).

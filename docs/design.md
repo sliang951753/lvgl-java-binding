@@ -1531,10 +1531,15 @@ wire IDs; per-type C vtable; facades stay state-only).
     SDL verified tap-places-cursor / drag-always-pans / rigid translation at span
     20000 AND 1000 + selftest asserts no drag-onset discontinuity.
 
-130. Trend chart axes: configurable Y, labeled time/value axes, dual-unit independent
-    Y axes. (a) CONFIGURABLE Y: a yAuto State toggles the primary Y between auto-fit
-    and a locked [yFixLo,yFixHi]; switching Auto->Fixed captures the CURRENT visible
-    range (no jump) and viewResult honors the lock even while panning. (b) AXIS
+130. Trend chart axes: independent per-axis Y control, labeled time/value axes,
+    dual-unit independent Y axes. (a) PER-AXIS Y: each axis has its OWN auto/fix
+    toggle (y1Auto/y1FixLo/y1FixHi for the primary left axis, y2Auto/y2FixLo/y2FixHi
+    for the secondary right axis) — "either unified or independent, not one auto and
+    one controllable". Switching an axis Auto->Fixed captures THAT axis's current
+    visible range (no jump); viewResult honors the primary lock and secondaryRange()
+    honors the secondary lock, both held during a pan drag (dragYMin/Max +
+    dragY2Min/Max captured at onset) and re-fit on release (panRev bump). Toggling one
+    axis must not affect the other. (b) AXIS
     LABELS: LVGL 9.6 charts have NO built-in tick labels (no lv_chart_set_axis_tick),
     so render them as Java-positioned El.label widgets around the chart — left Y =
     primary value+unit, right Y = secondary value+unit, bottom X = timeOf(sample)

@@ -61,10 +61,14 @@ public final class TrendApp {
         final State<Integer> cursorSample = State.of(-1);
         final State<Integer> cursorValue = State.of(0);
         final State<Integer> cursorPoint = State.of(-1);   // decimated idx for the chart cursor
-        // Configurable Y axis: yAuto=true re-fits the primary Y to the visible data;
-        // yAuto=false locks it to [yFixLo,yFixHi] (captured when the user toggles Fixed).
-        final State<Boolean> yAuto = State.of(true);
-        int yFixLo = -60, yFixHi = 700;
+        // Independent per-axis Y control: each axis toggles between auto-fit and a
+        // locked range (captured when the user switches that axis to Fixed). Axis 1
+        // = primary (left, temperature C); axis 2 = secondary (right, pressure kPa).
+        final State<Boolean> y1Auto = State.of(true);
+        int y1FixLo = -60, y1FixHi = 700;
+        final State<Boolean> y2Auto = State.of(true);
+        int y2FixLo = 950, y2FixHi = 1080;
+        int dragY2Min, dragY2Max;  // secondary y range held for the duration of a drag
         // cached decimation (keyed by window) so cursor-only changes don't re-decimate
         int cacheStart = -1, cacheSpan = -1, cacheBuckets = -1;
         Decimator.Result cache;
@@ -163,8 +167,8 @@ public final class TrendApp {
             if (hi - lo > 512) hi = lo + 512;                  // SERIES cap safety
             if (hi <= lo) return query(buckets);
             int yMin, yMax;
-            if (!yAuto.get()) {                                // user locked the Y range
-                yMin = yFixLo; yMax = yFixHi;
+            if (!y1Auto.get()) {                               // user locked the primary Y
+                yMin = y1FixLo; yMax = y1FixHi;
             } else if (dragMode == 3 && dragYSet) {            // hold y for the whole drag
                 yMin = dragYMin; yMax = dragYMax;
             } else {                                           // auto-fit the visible slice
@@ -184,16 +188,39 @@ public final class TrendApp {
             return lo;
         }
 
-        /** Toggle the primary Y axis between auto-fit and a locked range. Switching
-         *  to Fixed captures the CURRENT visible range so the view does not jump. */
-        void toggleYAuto(int buckets) {
-            if (yAuto.get()) {                       // Auto -> Fixed: lock current range
+        /** Toggle the PRIMARY (left) Y axis between auto-fit and a locked range.
+         *  Switching to Fixed captures the CURRENT visible range (no jump). */
+        void toggleY1Auto(int buckets) {
+            if (y1Auto.get()) {                      // Auto -> Fixed: lock current range
                 Decimator.Result r = viewResult(buckets);
                 int span = Math.max(r.yMax - r.yMin, 1);
-                yFixLo = r.yMin - span / 10; yFixHi = r.yMax + span / 10;
+                y1FixLo = r.yMin - span / 10; y1FixHi = r.yMax + span / 10;
             }
-            yAuto.set(!yAuto.get());
+            y1Auto.set(!y1Auto.get());
             panRev.set(panRev.get() + 1);            // recompose so the new range applies now
+        }
+
+        /** Toggle the SECONDARY (right) Y axis independently of the primary. */
+        void toggleY2Auto(int buckets) {
+            if (y2Auto.get()) {
+                int[] yr = secondaryRange(viewResult(buckets));
+                int span = Math.max(yr[1] - yr[0], 1);
+                y2FixLo = yr[0] - span / 10; y2FixHi = yr[1] + span / 10;
+            }
+            y2Auto.set(!y2Auto.get());
+            panRev.set(panRev.get() + 1);
+        }
+
+        /** Secondary Y range honoring its own auto/fix toggle and the drag hold:
+         *  locked when Fixed, held during a pan drag, else auto-fit to the slice. */
+        int[] secondaryRange(Decimator.Result r) {
+            if (!y2Auto.get()) return new int[]{ y2FixLo, y2FixHi };
+            if (dragMode == 3 && dragYSet) return new int[]{ dragY2Min, dragY2Max };
+            int[] b = secondaryValues(r);
+            int mn = Integer.MAX_VALUE, mx = Integer.MIN_VALUE;
+            for (int v : b) { if (v < mn) mn = v; if (v > mx) mx = v; }
+            if (mn > mx) { mn = 0; mx = 0; }
+            return new int[]{ mn, mx };
         }
 
         /** Pressure samples aligned to the SAME decimated points as the primary
@@ -261,8 +288,10 @@ public final class TrendApp {
             if (dragMode == 1) {
                 if (Math.abs(dx) < DRAG_THRESHOLD) return;       // still maybe a tap
                 dragMode = 3; pauseFollow();                     // drag = pan (always)
-                Decimator.Result cur = viewResult(buckets);      // hold the CURRENT y range
-                dragYMin = cur.yMin; dragYMax = cur.yMax; dragYSet = true;
+                Decimator.Result cur = viewResult(buckets);      // hold the CURRENT y ranges
+                int[] yr2 = secondaryRange(cur);                 // (both axes, independently)
+                dragYMin = cur.yMin; dragYMax = cur.yMax;
+                dragY2Min = yr2[0]; dragY2Max = yr2[1]; dragYSet = true;
             }
             if (dragMode == 3) {
                 // data follows the finger: drag right (dx>0) -> earlier samples.
@@ -360,11 +389,9 @@ public final class TrendApp {
         int[] b = st.secondaryValues(r);
         int s1 = Math.max(r.yMax - r.yMin, 1);
         int y1Lo = r.yMin - s1 / 10, y1Hi = r.yMax + s1 / 10;
-        int bMin = Integer.MAX_VALUE, bMax = Integer.MIN_VALUE;
-        for (int v : b) { if (v < bMin) bMin = v; if (v > bMax) bMax = v; }
-        if (bMin > bMax) { bMin = 0; bMax = 0; }
-        int s2 = Math.max(bMax - bMin, 1);
-        int y2Lo = bMin - s2 / 10, y2Hi = bMax + s2 / 10;
+        int[] yr2 = st.secondaryRange(r);              // independent auto/fix + drag hold
+        int s2 = Math.max(yr2[1] - yr2[0], 1);
+        int y2Lo = yr2[0] - s2 / 10, y2Hi = yr2[1] + s2 / 10;
         int leftW = 56, rightW = 60, bottomH = 26;
         int chartW = W - leftW - rightW, chartH = H - bottomH;
         El chart = chartDual("hist-chart", chartW, chartH, r.size(), r.values, b,
@@ -421,13 +448,14 @@ public final class TrendApp {
         Decimator.Result r = st.viewResult(buckets);
         int cs = st.cursorSample.get();
         boolean live = st.histLive.get();
-        boolean yAuto = st.yAuto.get();
+        boolean y1Auto = st.y1Auto.get(), y2Auto = st.y2Auto.get();
         String readout = cs < 0 ? "tap = read cursor   |   drag = pan window   |   left: C  right: kPa"
                 : "cursor: " + TrendState.timeOf(cs) + "   |   "
                         + String.format("%.1f C", st.cursorValue.get() / 10.0) + "   |   "
                         + String.format("%.1f kPa", st.histB[cs] / 10.0);
         String status = st.histSize + " samples | " + r.size() + " pts | span " + st.winSpan.get()
-                + (live ? " | LIVE" : " | paused") + " | Y " + (yAuto ? "auto" : "fixed");
+                + (live ? " | LIVE" : " | paused")
+                + " | Y1 " + (y1Auto ? "auto" : "fix") + " | Y2 " + (y2Auto ? "auto" : "fix");
         return El.column(6).key("hist-pane").width(vw).height(vh - 72).padAll(8)
                 .bgColor(BG).scrollable(false)
                 .children(
@@ -448,8 +476,10 @@ public final class TrendApp {
                                 button("h-1k", "1k", 0xFF2D6CDF, () -> st.setRange(1000)),
                                 button("h-10k", "10k", 0xFF2D6CDF, () -> st.setRange(10000)),
                                 button("h-all", "All", 0xFF2D6CDF, () -> st.setRange(st.histSize)),
-                                button("h-yaxis", yAuto ? "Y:Auto" : "Y:Fix",
-                                        yAuto ? 0xFF2A3140 : 0xFF8E5A2D, () -> st.toggleYAuto(buckets)),
+                                button("h-y1", y1Auto ? "Y1:Auto" : "Y1:Fix",
+                                        y1Auto ? 0xFF2A3140 : 0xFF8E5A2D, () -> st.toggleY1Auto(buckets)),
+                                button("h-y2", y2Auto ? "Y2:Auto" : "Y2:Fix",
+                                        y2Auto ? 0xFF2A3140 : 0xFF8E5A2D, () -> st.toggleY2Auto(buckets)),
                                 button("h-live", live ? "Live*" : "Live",
                                         live ? 0xFF2E7D32 : 0xFF2A3140, st::goLive)));
     }
@@ -609,19 +639,29 @@ public final class TrendApp {
         st.onChartPoint(10, 200, buckets, plotW);
         st.onChartPoint(-1, 0, buckets, plotW);
         if (st.panRev.get() <= rev0) throw new AssertionError("release must bump panRev (force y re-fit)");
-        // configurable Y axis: Fixed locks the range (stable while panning); Auto re-fits
+        // independent per-axis Y control: each axis locks/auto-fits on its own
         st.setRange(1000); st.goLive();
-        st.toggleYAuto(buckets);                       // Auto -> Fixed (capture current range)
-        if (st.yAuto.get()) throw new AssertionError("toggle must switch to Fixed");
+        st.toggleY1Auto(buckets);                      // Y1 Auto -> Fixed
+        if (st.y1Auto.get()) throw new AssertionError("Y1 toggle must switch to Fixed");
+        if (!st.y2Auto.get()) throw new AssertionError("Y1 toggle must not affect Y2");
         Decimator.Result rf = st.viewResult(buckets);
-        if (rf.yMin != st.yFixLo || rf.yMax != st.yFixHi)
-            throw new AssertionError("Fixed Y must use the locked range");
+        if (rf.yMin != st.y1FixLo || rf.yMax != st.y1FixHi)
+            throw new AssertionError("Fixed Y1 must use the locked range");
+        st.toggleY2Auto(buckets);                      // Y2 Auto -> Fixed (independent)
+        if (st.y2Auto.get()) throw new AssertionError("Y2 toggle must switch to Fixed");
+        if (st.y1Auto.get()) throw new AssertionError("Y2 toggle must not affect Y1");
+        int[] yr2f = st.secondaryRange(st.viewResult(buckets));
+        if (yr2f[0] != st.y2FixLo || yr2f[1] != st.y2FixHi)
+            throw new AssertionError("Fixed Y2 must use the locked range");
         st.pan(-3000); pump.tick();
         Decimator.Result rf2 = st.viewResult(buckets);
         if (rf2.yMin != rf.yMin || rf2.yMax != rf.yMax)
-            throw new AssertionError("Fixed Y must stay locked while panning");
-        st.toggleYAuto(buckets);                       // Fixed -> Auto
-        if (!st.yAuto.get()) throw new AssertionError("toggle must switch back to Auto");
+            throw new AssertionError("Fixed Y1 must stay locked while panning");
+        int[] yr2f2 = st.secondaryRange(rf2);
+        if (yr2f2[0] != yr2f[0] || yr2f2[1] != yr2f[1])
+            throw new AssertionError("Fixed Y2 must stay locked while panning");
+        st.toggleY1Auto(buckets); st.toggleY2Auto(buckets);   // back to Auto
+        if (!st.y1Auto.get() || !st.y2Auto.get()) throw new AssertionError("toggles must switch back to Auto");
         // secondary (pressure) series aligns to the primary decimated points
         Decimator.Result rp = st.viewResult(buckets);
         int[] sec = st.secondaryValues(rp);
