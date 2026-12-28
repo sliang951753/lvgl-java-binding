@@ -200,7 +200,10 @@ endif()
 
 # ---- Shared lib + JNI ---------------------------------------------------------
 add_library(lvjb_native SHARED native/src/lvjb_native.c)
-target_link_libraries(lvjb_native PRIVATE lvjb_port)
+# lvjb_core (lvjb_bridge.c) calls lvjb_port_get() in lvjb_port, while lvjb_port
+# calls into lvjb_core/lvgl. List lvjb_core BEFORE lvjb_port so GNU ld resolves
+# lvjb_port_get in single-pass static archive linking (also works with --as-needed).
+target_link_libraries(lvjb_native PRIVATE lvjb_core lvjb_port)
 # Windows: put the DLL at the build-dir root for every configuration (multi-
 # config generators would add Release/ Debug/), mirroring build/cm/liblvjb_
 # native.so so -Djava.library.path=<build dir> works on every platform.

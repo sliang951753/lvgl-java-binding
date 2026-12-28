@@ -58,7 +58,7 @@ public final class SchneiderConfigApp {
         boolean selftest = System.getenv("DEMO_SELFTEST") != null;
         int maxFrames = Integer.getInteger("lvjb.demo.frames", 0);
         int vw = Integer.getInteger("lvjb.demo.width", 1280);
-        int vh = Integer.getInteger("lvjb.demo.height", 800);
+        int vh = Integer.getInteger("lvjb.demo.height", 720);
 
         NativeBridge.loadLibrary();
         NativeBridge.start(vw, vh, "EcoStruxure HMI Configuration");

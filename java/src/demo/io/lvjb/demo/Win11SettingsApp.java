@@ -67,8 +67,8 @@ public final class Win11SettingsApp {
     public static void main(String[] args) throws Exception {
         boolean selftest = System.getenv("DEMO_SELFTEST") != null;
         int maxFrames = Integer.getInteger("lvjb.demo.frames", 0);
-        int vw = Integer.getInteger("lvjb.demo.width", 1000);
-        int vh = Integer.getInteger("lvjb.demo.height", 640);
+        int vw = Integer.getInteger("lvjb.demo.width", 1280);
+        int vh = Integer.getInteger("lvjb.demo.height", 720);
 
         NativeBridge.loadLibrary();
         NativeBridge.start(vw, vh, "Settings");

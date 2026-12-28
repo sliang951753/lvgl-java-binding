@@ -174,8 +174,8 @@ public final class WidgetsDemo {
         boolean selftest = System.getenv("DEMO_SELFTEST") != null;
         int frames = Integer.getInteger("lvjb.demo.frames", 0);   // 0 = run forever
         NativeBridge.loadLibrary();
-        int vw = Integer.getInteger("lvjb.demo.width", 480);
-        int vh = Integer.getInteger("lvjb.demo.height", 640);
+        int vw = Integer.getInteger("lvjb.demo.width", 1280);
+        int vh = Integer.getInteger("lvjb.demo.height", 720);
         NativeBridge.start(vw, vh, "lvjb widgets demo");
 
         final int fontLarge = vw <= 320 ? 18 : vw < 720 ? 20 : 24;

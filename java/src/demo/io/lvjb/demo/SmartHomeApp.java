@@ -51,8 +51,8 @@ public final class SmartHomeApp {
     public static void main(String[] args) throws Exception {
         boolean selftest = System.getenv("DEMO_SELFTEST") != null;
         int maxFrames = Integer.getInteger("lvjb.demo.frames", 0);
-        int vw = Integer.getInteger("lvjb.demo.width", 800);
-        int vh = Integer.getInteger("lvjb.demo.height", 480);
+        int vw = Integer.getInteger("lvjb.demo.width", 1280);
+        int vh = Integer.getInteger("lvjb.demo.height", 720);
 
         NativeBridge.loadLibrary();
         NativeBridge.start(vw, vh, "SmartHome — lvjb declarative UI");

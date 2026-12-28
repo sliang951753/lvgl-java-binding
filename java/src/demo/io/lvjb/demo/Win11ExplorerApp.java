@@ -54,8 +54,8 @@ public final class Win11ExplorerApp {
     public static void main(String[] args) throws Exception {
         boolean selftest = System.getenv("DEMO_SELFTEST") != null;
         int maxFrames = Integer.getInteger("lvjb.demo.frames", 0);
-        int vw = Integer.getInteger("lvjb.demo.width", 640);
-        int vh = Integer.getInteger("lvjb.demo.height", 480);
+        int vw = Integer.getInteger("lvjb.demo.width", 1280);
+        int vh = Integer.getInteger("lvjb.demo.height", 720);
 
         Path sandboxDir = null;
         Path initialDir;
@@ -206,8 +206,8 @@ public final class Win11ExplorerApp {
 
         // 1b) Compact (small-screen) layout: sidebar collapses, tabs move to a
         // vertical side rail, top tab strip is dropped to reserve content height.
-        boolean compact = Integer.getInteger("lvjb.demo.width", 640) < 600
-                || Integer.getInteger("lvjb.demo.height", 480) < 380;
+        boolean compact = Integer.getInteger("lvjb.demo.width", 1280) < 600
+                || Integer.getInteger("lvjb.demo.height", 720) < 380;
         if (compact) {
             if (pump.host().node("exp-sidebar") != null)
                 throw new AssertionError("Compact layout must collapse the sidebar");
@@ -235,7 +235,7 @@ public final class Win11ExplorerApp {
                 throw new AssertionError("Desktop layout must keep the top tab strip");
             // Narrow desktop panes drop the secondary Details columns so Name
             // stays readable; wide panes keep them. Pin both sides of the break.
-            int vwSelf = Integer.getInteger("lvjb.demo.width", 640);
+            int vwSelf = Integer.getInteger("lvjb.demo.width", 1280);
             boolean expectCols = (vwSelf - 211) >= 560;
             boolean hasDate = pump.host().node("exp-det-date-hdr") != null;
             if (hasDate != expectCols)
