@@ -73,10 +73,11 @@ public final class LazyList {
             int vh = ctl.viewportH.get();
             int[] w = ctl.window.get();
             int first = w[0], last = w[1];
-            if (last < 0 && vh > 0 && n > 0) {
+            if ((last < 0 || first >= n) && vh > 0 && n > 0) {
                 // Viewport height known but window not initialized (e.g. a reused
                 // viewport after bindView reset whose size did not change, so no
-                // fresh SIZE_CHANGED): derive the top window so items mount now.
+                // fresh SIZE_CHANGED) or list shrank past previous window:
+                // derive the current window so items mount now.
                 int[] r = hi.rangeForViewport(ctl.scrollY, vh, over);
                 first = r[0]; last = r[1];
             }

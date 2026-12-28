@@ -36,10 +36,19 @@ public final class LazyListController {
      *  Call once per render before {@link LazyList#column}. */
     public void bindView(Object key) {
         if (!java.util.Objects.equals(viewKey, key)) {
+            int prevX = scrollX;
+            int prevY = scrollY;
             viewKey = key;
             scrollX = 0;
             scrollY = 0;
             window.set(new int[]{0, -1});
+            if (viewport != null && (prevX != 0 || prevY != 0)) {
+                ByteBuffer b = ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN);
+                b.putInt(-prevX);     // x (relative scroll_by back to 0)
+                b.putInt(-prevY);     // y (relative scroll_by back to 0)
+                b.putInt(0);          // flags (instant, no anim)
+                viewport.command(PropId.SCROLL_TO, b.array());
+            }
         }
     }
 
