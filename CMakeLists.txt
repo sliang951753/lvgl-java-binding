@@ -246,7 +246,7 @@ endif()
 
 set(_lvjb_demo_jar_files "")
 if(NOT LVJB_BUILD_DEMO STREQUAL "")
-    set(_lvjb_known_demos Win11ExplorerApp Win11SettingsApp SmartHomeApp WidgetsDemo)
+    set(_lvjb_known_demos SchneiderConfigApp Win11ExplorerApp Win11SettingsApp SmartHomeApp WidgetsDemo)
     if(LVJB_BUILD_DEMO STREQUAL "ALL")
         set(_lvjb_demos_to_build ${_lvjb_known_demos})
     else()
