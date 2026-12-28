@@ -4,6 +4,7 @@ import io.lvjb.demo.paint.PaintModel.DrawingDoc;
 import io.lvjb.demo.paint.PaintModel.FillStyle;
 import io.lvjb.demo.paint.PaintModel.ShapeItem;
 import io.lvjb.demo.paint.PaintModel.Tool;
+import io.lvjb.ui.HostPump;
 import io.lvjb.ui.ReadState;
 import io.lvjb.ui.SnackbarHost;
 import io.lvjb.ui.State;
@@ -87,6 +88,19 @@ public final class PaintStore {
     private final State<int[]> cursorPos = State.of(new int[]{ -1, -1 });
 
     public final SnackbarHost.Controller snackbar = new SnackbarHost.Controller();
+    private HostPump pump;
+
+    public void attachPump(HostPump pump) {
+        this.pump = pump;
+    }
+
+    private void showToast(String message) {
+        if (pump != null) {
+            snackbar.show(pump, message, 2200L);
+        } else {
+            snackbar.show(message);
+        }
+    }
 
     private final Deque<DrawingDoc> undoStack = new ArrayDeque<>();
     private final Deque<DrawingDoc> redoStack = new ArrayDeque<>();
@@ -192,7 +206,7 @@ public final class PaintStore {
             staticKey.set(staticKey.peek() + 1);
         }
         syncCounts(false);
-        snackbar.show("Canvas cleared");
+        showToast("Canvas cleared");
     }
 
     public void loadSampleArtwork(float canvasW, float canvasH) {
@@ -201,7 +215,7 @@ public final class PaintStore {
         List<ShapeItem> art = PaintModel.sampleArtwork(canvasW, canvasH);
         doc.set(cur.withShapes(art));
         syncCounts(false);
-        snackbar.show("Loaded vector sample (" + art.size() + " shapes)");
+        showToast("Loaded vector sample (" + art.size() + " shapes)");
     }
 
     public void undo() {
@@ -243,7 +257,7 @@ public final class PaintStore {
                     doc.set(cur.withCanvasBg(s.primaryColor));
                     staticKey.set(staticKey.peek() + 1);
                     syncCounts(s.confirmClearOpen);
-                    snackbar.show("Canvas background filled");
+                    showToast("Canvas background filled");
                 }
             }
             return;

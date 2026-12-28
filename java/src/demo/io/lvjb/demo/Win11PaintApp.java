@@ -95,7 +95,7 @@ public final class Win11PaintApp {
                                 .topBar(topBar(s, paint, t, artW, artH))
                                 .sideBar(toolRail(s, paint, t))
                                 .body(rightStudio)
-                                .snackbar(SnackbarHost.host(paint.snackbar))
+                                .snackbar(SnackbarHost.host(paint.snackbar, LvAlign.TOP_MID, TOP_H + 14))
                                 .dialog(DialogHost.show(s.confirmClearOpen,
                                         DialogHost.DEFAULT_SCRIM_ARGB, 0,
                                         paint::dismissClear, paint::confirmClear,
@@ -119,6 +119,7 @@ public final class Win11PaintApp {
                                 .build());
             }, HostPump.DEFAULT_EVENT_BUF_RECORDS)) {
                 hostRef[0] = pump.host();
+                paint.attachPump(pump);
                 pump.tick();
 
                 if (selftest) {

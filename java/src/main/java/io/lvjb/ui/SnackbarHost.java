@@ -12,7 +12,7 @@ import java.util.Objects;
  */
 public final class SnackbarHost {
 
-    private static final AnimTimeline ENTER = AnimTimeline.fadeSlideY(12, 160);
+    private static final AnimTimeline ENTER = AnimTimeline.fadeIn(160);
     private static final TransitionSpec EXIT = TransitionSpec.opacity(140);
 
     private SnackbarHost() {}
@@ -75,30 +75,41 @@ public final class SnackbarHost {
         }
     }
 
-    /** Render a reactive snackbar host bound to {@code controller}. */
+    /** Render a reactive snackbar host bound to {@code controller} (bottom-center). */
     public static El host(Controller controller) {
+        return host(controller, LvAlign.BOTTOM_MID, -24);
+    }
+
+    /** Render a reactive snackbar host with custom alignment and vertical offset. */
+    public static El host(Controller controller, int lvAlign, int offsetY) {
         Objects.requireNonNull(controller, "controller");
         return El.scope(() -> {
             Message msg = controller.state().get();
             if (msg == null) return El.box().size(0, 0).floating(true).hidden(true).clickable(false);
-            return banner(msg.text, msg.actionLabel, msg.onAction);
+            return banner(msg.text, msg.actionLabel, msg.onAction, lvAlign, offsetY);
         });
     }
 
     /** Render a standalone floating snackbar banner (returns null when message is blank). */
     public static El banner(String message) {
-        return banner(message, null, null);
+        return banner(message, null, null, LvAlign.BOTTOM_MID, -24);
     }
 
     /** Render a floating snackbar banner with an optional action button. */
     public static El banner(String message, String actionLabel, El.Handler onAction) {
+        return banner(message, actionLabel, onAction, LvAlign.BOTTOM_MID, -24);
+    }
+
+    /** Render a floating snackbar banner with custom alignment and vertical offset. */
+    public static El banner(String message, String actionLabel, El.Handler onAction,
+                            int lvAlign, int offsetY) {
         if (message == null || message.isEmpty()) return null;
         Theme t = ThemeScope.current();
         El actionEl = null;
         if (actionLabel != null && !actionLabel.isEmpty() && onAction != null) {
             actionEl = El.button()
                     .wrapContentSize()
-                    .pad(4, 10)
+                    .padAll(0).pad(4, 10)
                     .radius(4)
                     .bgColor(t.accent)
                     .borderWidth(0)
@@ -107,16 +118,18 @@ public final class SnackbarHost {
         }
         return El.row(12)
                 .wrapContentSize()
-                .pad(10, 18)
-                .radius(8)
+                .padAll(0).pad(10, 18)
+                .radius(10)
                 .floating(true)
-                .align(LvAlign.BOTTOM_MID)
-                .y(-20)
+                .align(lvAlign)
+                .y(offsetY)
+                .mainAlign(LvFlexAlign.ALIGN_CENTER)
                 .crossAlign(LvFlexAlign.ALIGN_CENTER)
-                .bgColor(0xEE202024)
+                .trackAlign(LvFlexAlign.ALIGN_CENTER)
+                .bgColor(0xEE1E293B)
                 .borderWidth(1)
-                .borderColor(0xFF3A3A42)
-                .shadow(20, 0, 6, 0, 0xFF000000, 100)
+                .borderColor(0xFF334155)
+                .shadow(20, 0, 6, 0, 0xFF000000, 90)
                 .scrollable(false)
                 .scrollbarMode(0)
                 .enterAnimation(ENTER)
