@@ -11,9 +11,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 
 /**
  * Pure reactive state for {@code Win11ExplorerApp}:
@@ -35,9 +40,16 @@ public final class ExplorerState {
         public final int totalEntries;
         public final Path selectedPath;
         public final String error;
+        public final boolean loading;
 
         public ExplorerTab(int id, Path currentDir, List<Path> backStack, List<Path> forwardStack,
                            List<FileEntry> entries, int totalEntries, Path selectedPath, String error) {
+            this(id, currentDir, backStack, forwardStack, entries, totalEntries, selectedPath, error, false);
+        }
+
+        public ExplorerTab(int id, Path currentDir, List<Path> backStack, List<Path> forwardStack,
+                           List<FileEntry> entries, int totalEntries, Path selectedPath, String error,
+                           boolean loading) {
             this.id = id;
             this.currentDir = currentDir;
             this.backStack = backStack;
@@ -46,6 +58,7 @@ public final class ExplorerState {
             this.totalEntries = totalEntries;
             this.selectedPath = selectedPath;
             this.error = error;
+            this.loading = loading;
         }
 
         public String title() {
@@ -83,6 +96,12 @@ public final class ExplorerState {
     }
 
     private final AtomicInteger nextTabId = new AtomicInteger(1);
+    private final FileRepository repo = new FileRepository.Nio();
+    private final Map<Integer, Long> tabLoadGen = new HashMap<>();
+    private long loadGenSeq = 0L;
+    private Consumer<Runnable> uiDispatcher;
+    private ExecutorService ioExecutor;
+
     public final Map<String, Path> quickAccess;
     public final List<Path> drives;
 
@@ -122,6 +141,31 @@ public final class ExplorerState {
         this.activeTabId = State.of(first.id);
     }
 
+    /**
+     * Enable non-blocking background directory loading marshaled back onto the
+     * UI thread via {@code uiDispatcher} (typically {@code pump::post}).
+     */
+    public void enableAsync(Consumer<Runnable> uiDispatcher) {
+        this.uiDispatcher = Objects.requireNonNull(uiDispatcher, "uiDispatcher");
+        if (this.ioExecutor == null) {
+            AtomicInteger tid = new AtomicInteger(1);
+            this.ioExecutor = Executors.newFixedThreadPool(2, r -> {
+                Thread t = new Thread(r, "lvjb-explorer-io-" + tid.getAndIncrement());
+                t.setDaemon(true);
+                return t;
+            });
+        }
+    }
+
+    /** Stop the background I/O pool on application exit. */
+    public void shutdownAsync() {
+        if (ioExecutor != null) {
+            ioExecutor.shutdownNow();
+            ioExecutor = null;
+        }
+        uiDispatcher = null;
+    }
+
     public ExplorerTab activeTab() {
         int id = activeTabId.get();
         List<ExplorerTab> list = tabs.get();
@@ -141,13 +185,13 @@ public final class ExplorerState {
     public int openNewTab(Path dir) {
         Path target = (dir != null && Files.isDirectory(dir)) ? dir.toAbsolutePath().normalize()
                 : peekActiveTab().currentDir;
-        ExplorerTab created = buildTab(nextTabId.getAndIncrement(), target,
+        ExplorerTab created = loadTab(nextTabId.getAndIncrement(), target,
                 Collections.emptyList(), Collections.emptyList(), null);
         List<ExplorerTab> next = new ArrayList<>(tabs.peek());
         next.add(created);
         tabs.set(next);
         activeTabId.set(created.id);
-        statusMessage.set("Opened new tab: " + created.title());
+        statusMessage.set(created.loading ? "Loading " + created.title() + "..." : "Opened new tab: " + created.title());
         return created.id;
     }
 
@@ -183,8 +227,11 @@ public final class ExplorerState {
         }
         List<Path> back = new ArrayList<>(cur.backStack);
         back.add(cur.currentDir);
-        replaceTab(buildTab(cur.id, norm, back, Collections.emptyList(), null));
-        statusMessage.set("Opened " + FileOps.segmentLabel(norm));
+        ExplorerTab nextTab = loadTab(cur.id, norm, back, Collections.emptyList(), null);
+        replaceTab(nextTab);
+        statusMessage.set(nextTab.loading
+                ? "Loading " + FileOps.segmentLabel(norm) + "..."
+                : "Opened " + FileOps.segmentLabel(norm));
     }
 
     public void goBack() {
@@ -194,7 +241,7 @@ public final class ExplorerState {
         Path prev = back.remove(back.size() - 1);
         List<Path> fwd = new ArrayList<>(cur.forwardStack);
         fwd.add(cur.currentDir);
-        replaceTab(buildTab(cur.id, prev, back, fwd, null));
+        replaceTab(loadTab(cur.id, prev, back, fwd, null));
     }
 
     public void goForward() {
@@ -204,7 +251,7 @@ public final class ExplorerState {
         Path next = fwd.remove(fwd.size() - 1);
         List<Path> back = new ArrayList<>(cur.backStack);
         back.add(cur.currentDir);
-        replaceTab(buildTab(cur.id, next, back, fwd, null));
+        replaceTab(loadTab(cur.id, next, back, fwd, null));
     }
 
     public void goUp() {
@@ -215,13 +262,19 @@ public final class ExplorerState {
 
     public void refresh() {
         ExplorerTab cur = peekActiveTab();
-        replaceTab(buildTab(cur.id, cur.currentDir, cur.backStack, cur.forwardStack, cur.selectedPath));
+        replaceTab(loadTab(cur.id, cur.currentDir, cur.backStack, cur.forwardStack, cur.selectedPath));
     }
 
     public void refreshAllTabs() {
+        refreshAllTabs(null);
+    }
+
+    private void refreshAllTabs(Path selectInActive) {
+        int activeId = activeTabId.peek();
         List<ExplorerTab> next = new ArrayList<>();
         for (ExplorerTab t : tabs.peek()) {
-            next.add(buildTab(t.id, t.currentDir, t.backStack, t.forwardStack, t.selectedPath));
+            Path sel = (t.id == activeId && selectInActive != null) ? selectInActive : t.selectedPath;
+            next.add(loadTab(t.id, t.currentDir, t.backStack, t.forwardStack, sel));
         }
         tabs.set(next);
     }
@@ -419,11 +472,10 @@ public final class ExplorerState {
 
     public void confirmNewFolder() {
         try {
-            Path created = FileOps.createFolder(peekActiveTab().currentDir, dialogDraftName.peek());
+            Path created = repo.createFolder(peekActiveTab().currentDir, dialogDraftName.peek());
             keyboardOpen.set(false);
             activeDialog.set(null);
-            refreshAllTabs();
-            selectPathInActiveTab(created);
+            refreshAllTabs(created);
             statusMessage.set("Created folder '" + created.getFileName() + "'");
         } catch (IOException ex) {
             statusMessage.set("Create folder failed: " + ex.getMessage());
@@ -444,11 +496,10 @@ public final class ExplorerState {
         ModalDialog dlg = activeDialog.peek();
         if (dlg == null || dlg.target == null) return;
         try {
-            Path renamed = FileOps.rename(dlg.target.path, dialogDraftName.peek());
+            Path renamed = repo.rename(dlg.target.path, dialogDraftName.peek());
             keyboardOpen.set(false);
             activeDialog.set(null);
-            refreshAllTabs();
-            selectPathInActiveTab(renamed);
+            refreshAllTabs(renamed);
             statusMessage.set("Renamed to '" + renamed.getFileName() + "'");
         } catch (IOException ex) {
             statusMessage.set("Rename failed: " + ex.getMessage());
@@ -501,15 +552,55 @@ public final class ExplorerState {
 
     // --- Internal helpers ---
 
+    private ExplorerTab loadTab(int id, Path dir, List<Path> back, List<Path> fwd, Path keepSelection) {
+        if (uiDispatcher == null || ioExecutor == null) {
+            return buildTab(id, dir, back, fwd, keepSelection);
+        }
+        final long gen = ++loadGenSeq;
+        tabLoadGen.put(id, gen);
+        final SortBy sort = sortBy.peek();
+        final boolean asc = sortAsc.peek();
+        final Consumer<Runnable> dispatch = uiDispatcher;
+        ioExecutor.submit(() -> {
+            ListResult res = repo.listDirectory(dir, sort, asc);
+            dispatch.accept(() -> finishTabLoad(id, gen, dir, res, keepSelection));
+        });
+        return new ExplorerTab(id, dir, back, fwd, Collections.emptyList(), 0, null, null, true);
+    }
+
+    private void finishTabLoad(int id, long gen, Path dir, ListResult res, Path keepSelection) {
+        Long expected = tabLoadGen.get(id);
+        if (expected == null || expected != gen) return; // superseded by newer navigation
+        List<ExplorerTab> curList = tabs.peek();
+        ExplorerTab cur = null;
+        for (ExplorerTab t : curList) {
+            if (t.id == id) { cur = t; break; }
+        }
+        if (cur == null || !cur.currentDir.equals(dir)) return;
+        Path wantSel = keepSelection != null ? keepSelection : cur.selectedPath;
+        Path validSel = null;
+        if (wantSel != null) {
+            for (FileEntry e : res.entries) {
+                if (e.path.equals(wantSel)) { validSel = wantSel; break; }
+            }
+        }
+        ExplorerTab loaded = new ExplorerTab(cur.id, cur.currentDir, cur.backStack, cur.forwardStack,
+                res.entries, res.totalCount, validSel, res.error, false);
+        replaceTab(loaded);
+        if (id == activeTabId.peek()) {
+            statusMessage.set("Opened " + loaded.title() + " (" + res.totalCount + " items)");
+        }
+    }
+
     private ExplorerTab buildTab(int id, Path dir, List<Path> back, List<Path> fwd, Path keepSelection) {
-        ListResult res = FileOps.listDirectory(dir, sortBy.peek(), sortAsc.peek());
+        ListResult res = repo.listDirectory(dir, sortBy.peek(), sortAsc.peek());
         Path validSel = null;
         if (keepSelection != null) {
             for (FileEntry e : res.entries) {
                 if (e.path.equals(keepSelection)) { validSel = keepSelection; break; }
             }
         }
-        return new ExplorerTab(id, dir, back, fwd, res.entries, res.totalCount, validSel, res.error);
+        return new ExplorerTab(id, dir, back, fwd, res.entries, res.totalCount, validSel, res.error, false);
     }
 
     private void replaceTab(ExplorerTab updated) {

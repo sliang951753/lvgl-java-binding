@@ -112,6 +112,16 @@ public final class FileViews {
     public static El mainPane(ExplorerState state, ExplorerTab tab, int accent, boolean compact, int contentW) {
         Theme t = ThemeScope.current();
         int pad = compact ? 8 : 28;
+        if (tab.loading) {
+            return El.column(12).key("exp-main-loading")
+                    .style(SURFACE_SLOT).flexGrow(1).fillMaxHeight().padAll(pad)
+                    .mainAlign(LvFlexAlign.ALIGN_CENTER)
+                    .crossAlign(LvFlexAlign.ALIGN_CENTER)
+                    .scrollable(false).scrollbarMode(0)
+                    .children(
+                            El.spinner().size(compact ? 28 : 36),
+                            styledText("Loading " + tab.title() + "...", compact ? 13 : 15, true, secondaryText(t)));
+        }
         if (tab.error != null) {
             El err = El.column(12).key("exp-main-err")
                     .style(SURFACE_SLOT).flexGrow(1).height(Layout.pct(100)).padAll(pad)
@@ -253,63 +263,56 @@ public final class FileViews {
                 .children(cells.toArray(new El[0]));
     }
 
-    /** Touch-friendly Large Tiles grid view (4 tiles per row desktop, 3 compact). */
+    /** Touch-friendly Large Tiles grid view (virtualized via LazyList.grid: 4 cols desktop, 3 compact). */
     private static El tilesPane(ExplorerState state, ExplorerTab tab, int accent, Theme t, boolean compact) {
         Path cutTarget = state.clipboardMode.get() == ClipboardMode.CUT ? state.clipboardPath.get() : null;
-        List<El> gridRows = new ArrayList<>();
         int tileH = compact ? 86 : 118;
         int badge = compact ? 34 : 46;
 
         if (tab.entries.isEmpty()) {
-            gridRows.add(El.column(8).key("exp-tiles-empty").style(PLAIN_SLOT)
-                    .width(Layout.pct(100)).height(Layout.contentSize()).padAll(compact ? 16 : 36)
+            return El.column(8).key("exp-main-tiles")
+                    .style(SURFACE_SLOT)
+                    .flexGrow(1).fillMaxHeight().padAll(compact ? 16 : 36)
                     .crossAlign(LvFlexAlign.ALIGN_CENTER)
                     .scrollable(false).scrollbarMode(0)
                     .children(
                             folderHeroCanvas(compact ? 40 : 54),
-                            styledText("This folder is empty", compact ? 13 : 15, true, secondaryText(t))));
-        } else {
-            final int cols = compact ? 3 : 4;
-            for (int i = 0; i < tab.entries.size(); i += cols) {
-                List<El> rowTiles = new ArrayList<>();
-                for (int c = 0; c < cols; c++) {
-                    int idx = i + c;
-                    if (idx < tab.entries.size()) {
-                        FileEntry e = tab.entries.get(idx);
-                        boolean selected = e.path.equals(tab.selectedPath);
-                        boolean isCut = e.path.equals(cutTarget);
-                        rowTiles.add(El.column(6).key("tile-" + e.path.toString())
-                                .style(selected ? TILE_SELECTED_SLOT : TILE_SLOT)
-                                .flexGrow(1).height(tileH)
-                                .prop(PropId.CLICKABLE, 1)
-                                .mainAlign(LvFlexAlign.ALIGN_CENTER)
-                                .crossAlign(LvFlexAlign.ALIGN_CENTER)
-                                .scrollable(false).scrollbarMode(0)
-                                .onClicked(() -> state.tapEntry(e))
-                                .children(
-                                        fileBadge(e, badge),
-                                        styledText(truncate(e.name, compact ? 12 : 18), 12, selected, isCut ? secondaryText(t) : t.text),
-                                        styledText(e.isDirectory ? "Folder" : FileOps.formatSize(e.size),
-                                                11, false, secondaryText(t))));
-                    } else {
-                        rowTiles.add(El.spacer().key("tile-pad-" + i + "-" + c)
-                                .style(PLAIN_SLOT).flexGrow(1).height(tileH));
-                    }
-                }
-                gridRows.add(El.row(10).key("trow-" + i).style(PLAIN_SLOT)
-                        .width(Layout.pct(100)).height(Layout.contentSize())
-                        .scrollable(false).scrollbarMode(0)
-                        .children(rowTiles.toArray(new El[0])));
-            }
+                            styledText("This folder is empty", compact ? 13 : 15, true, secondaryText(t)));
         }
 
-        El tiles = El.column(10).key("exp-main-tiles")
+        final int cols = compact ? 3 : 4;
+        final List<FileEntry> entries = tab.entries;
+        LazyListController ctl = Remember.rememberValue(
+                "explorer-tiles-grid", LazyListController::new);
+        ctl.bindView(tab.id + "|" + tab.currentDir + "|" + cols);
+        El lazyGrid = LazyList.grid(ctl, entries.size(), cols, tileH, 10, 2,
+                i -> entries.get(i).path.toString(),
+                i -> entries.get(i).path.toString() + "|" + tab.selectedPath + "|" + cutTarget,
+                i -> {
+                    FileEntry e = entries.get(i);
+                    boolean selected = e.path.equals(tab.selectedPath);
+                    boolean isCut = e.path.equals(cutTarget);
+                    return El.column(6).key("tile-" + e.path.toString())
+                            .style(selected ? TILE_SELECTED_SLOT : TILE_SLOT)
+                            .fillMaxWidth().height(tileH)
+                            .clickable(true).pressedOpa(200)
+                            .mainAlign(LvFlexAlign.ALIGN_CENTER)
+                            .crossAlign(LvFlexAlign.ALIGN_CENTER)
+                            .scrollable(false).scrollbarMode(0)
+                            .onClicked(() -> state.tapEntry(e))
+                            .children(
+                                    fileBadge(e, badge),
+                                    styledText(truncate(e.name, compact ? 12 : 18), 12, selected, isCut ? secondaryText(t) : t.text),
+                                    styledText(e.isDirectory ? "Folder" : FileOps.formatSize(e.size),
+                                            11, false, secondaryText(t)));
+                });
+
+        return El.box().key("exp-main-tiles")
                 .style(SURFACE_SLOT)
-                .flexGrow(1).height(Layout.pct(100))
+                .flexGrow(1).fillMaxHeight()
                 .padAll(compact ? 8 : 14)
-                .scrollable(true)
-                .children(gridRows.toArray(new El[0]));
-        return tiles;
+                .scrollable(false).scrollbarMode(0)
+                .children(lazyGrid);
     }
 
     private static El sortHdrBtn(String label, El.Handler onClick, Theme t, boolean compact) {

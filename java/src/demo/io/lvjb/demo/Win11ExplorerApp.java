@@ -171,6 +171,7 @@ public final class Win11ExplorerApp {
                 if (selftest) {
                     runSelfTest(pump, state, sandboxDir);
                 }
+                state.enableAsync(pump::post);
 
                 System.out.println("WIN11 EXPLORER RUNNING (font=" + ExplorerTheme.loadedFontName() + ")");
                 int frame = 0;
@@ -179,6 +180,8 @@ public final class Win11ExplorerApp {
                     pump.tick();
                     Thread.sleep(16);
                 }
+            } finally {
+                state.shutdownAsync();
             }
         } finally {
             NativeBridge.stop();
@@ -356,14 +359,17 @@ public final class Win11ExplorerApp {
         if (Files.exists(sandbox.resolve("Projects").resolve("Docs")))
             throw new AssertionError("Delete modal must remove Docs folder");
 
-        // 9) LazyColumn virtualization: a large directory mounts only the visible
-        // window + overscan, and selection stays reactive through the memo dep.
+        // 9) Async non-blocking load + LazyColumn & LazyGrid virtualization on 1200 files
+        state.enableAsync(pump::post);
         state.viewMode.set(ViewMode.DETAILS);
         Path big = sandbox.resolve("BigDir");
         Files.createDirectories(big);
         for (int i = 0; i < 1200; i++) Files.write(big.resolve("file-" + i + ".txt"), new byte[0]);
         state.navigate(big);
-        for (int i = 0; i < 20; i++) { pump.tick(); try { Thread.sleep(2); } catch (InterruptedException ignored) {} }
+        if (!state.activeTab().loading)
+            throw new AssertionError("Async navigate must enter loading state immediately without blocking");
+        waitLoaded(pump, state);
+        for (int i = 0; i < 10; i++) { pump.tick(); try { Thread.sleep(2); } catch (InterruptedException ignored) {} }
         if (state.activeTab().totalEntries < 1200)
             throw new AssertionError("BigDir must list 1200 entries");
         int mounted = countLazy(pump.host().dumpTree());
@@ -380,13 +386,32 @@ public final class Win11ExplorerApp {
         Object styleAfter = pump.host().node("row-" + first.path).get(PropId.STYLES);
         if (Objects.equals(styleBefore, styleAfter))
             throw new AssertionError("selected row must re-render (memo dep must carry selection)");
+
+        // Also verify Tiles view virtualizes 1200 files via LazyList.grid
+        state.viewMode.set(ViewMode.TILES);
+        for (int i = 0; i < 10; i++) { pump.tick(); try { Thread.sleep(2); } catch (InterruptedException ignored) {} }
+        int tileRowsMounted = countLazy(pump.host().dumpTree());
+        if (tileRowsMounted <= 0 || tileRowsMounted >= 50)
+            throw new AssertionError("LazyGrid must virtualize 1200 tiles, rowsMounted=" + tileRowsMounted);
+
         state.goUp();
-        pump.tick();
+        waitLoaded(pump, state);
 
         state.closeTab(tab2);
         pump.tick();
         if (state.tabs.get().size() != 1)
             throw new AssertionError("Closing tab2 must leave 1 tab");
+    }
+
+    private static void waitLoaded(HostPump pump, ExplorerState state) {
+        long deadline = System.nanoTime() + 5_000_000_000L;
+        while (state.activeTab().loading && System.nanoTime() < deadline) {
+            pump.tick();
+            try { Thread.sleep(4); } catch (InterruptedException ignored) {}
+        }
+        if (state.activeTab().loading)
+            throw new AssertionError("Async directory load timed out");
+        pump.tick();
     }
 
     private static int countLazy(String dump) {
