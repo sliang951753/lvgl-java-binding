@@ -44,8 +44,8 @@ public final class LazyListController {
             window.set(new int[]{0, -1});
             if (viewport != null && (prevX != 0 || prevY != 0)) {
                 ByteBuffer b = ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN);
-                b.putInt(-prevX);     // x (relative scroll_by back to 0)
-                b.putInt(-prevY);     // y (relative scroll_by back to 0)
+                b.putInt(prevX);      // lv_obj_scroll_by: positive shifts content right -> scroll_x back to 0
+                b.putInt(prevY);      // lv_obj_scroll_by: positive shifts content down  -> scroll_y back to 0
                 b.putInt(0);          // flags (instant, no anim)
                 viewport.command(PropId.SCROLL_TO, b.array());
             }
@@ -68,7 +68,7 @@ public final class LazyListController {
         int[] cur = window.get();
         if (cur[0] != r[0] || cur[1] != r[1]) window.set(r);
         if (viewport != null) {
-            int delta = (int) (target - scrollY);
+            int delta = (int) (scrollY - target); // lv_obj_scroll_by: positive = scroll up, negative = scroll down
             if (delta != 0) {
                 ByteBuffer b = ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN);
                 b.putInt(0);          // x
