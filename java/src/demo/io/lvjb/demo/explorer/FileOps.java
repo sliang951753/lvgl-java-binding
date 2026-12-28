@@ -44,9 +44,17 @@ public final class FileOps {
         public final boolean writable;
         public final String extension;
         public final String typeLabel;
+        /** False for instant name-only placeholders before viewport metadata hydration. */
+        public final boolean metadataLoaded;
 
         public FileEntry(Path path, String name, boolean isDirectory, long size,
                          long lastModifiedMs, boolean hidden, boolean readable, boolean writable) {
+            this(path, name, isDirectory, size, lastModifiedMs, hidden, readable, writable, true);
+        }
+
+        public FileEntry(Path path, String name, boolean isDirectory, long size,
+                         long lastModifiedMs, boolean hidden, boolean readable, boolean writable,
+                         boolean metadataLoaded) {
             this.path = path;
             this.name = name;
             this.isDirectory = isDirectory;
@@ -55,9 +63,18 @@ public final class FileOps {
             this.hidden = hidden;
             this.readable = readable;
             this.writable = writable;
+            this.metadataLoaded = metadataLoaded;
             this.extension = isDirectory ? "" : extractExtension(name);
-            this.typeLabel = isDirectory ? "File folder"
-                    : (this.extension.isEmpty() ? "File" : this.extension.toUpperCase(Locale.ROOT) + " File");
+            this.typeLabel = !metadataLoaded ? ""
+                    : (isDirectory ? "File folder"
+                    : (this.extension.isEmpty() ? "File" : this.extension.toUpperCase(Locale.ROOT) + " File"));
+        }
+
+        /** Lightweight name-only placeholder (zero OS stat syscalls). */
+        public static FileEntry placeholder(Path p) {
+            Path abs = p.toAbsolutePath().normalize();
+            String name = abs.getFileName() != null ? abs.getFileName().toString() : abs.toString();
+            return new FileEntry(abs, name, false, 0L, 0L, false, true, true, false);
         }
     }
 
@@ -88,6 +105,54 @@ public final class FileOps {
     }
 
     private FileOps() {}
+
+    /**
+     * Fast single-syscall metadata inspection for directory rows (avoids extra
+     * isHidden/isReadable/isWritable syscalls until Properties is opened).
+     */
+    public static FileEntry inspectFast(Path p) {
+        Path abs = p.toAbsolutePath().normalize();
+        String name = abs.getFileName() != null ? abs.getFileName().toString() : abs.toString();
+        boolean isDir = false;
+        long size = 0;
+        long mtime = 0;
+        try {
+            BasicFileAttributes attrs = Files.readAttributes(abs, BasicFileAttributes.class);
+            isDir = attrs.isDirectory();
+            size = isDir ? 0 : attrs.size();
+            mtime = attrs.lastModifiedTime().toMillis();
+        } catch (IOException ignored) {}
+        return new FileEntry(abs, name, isDir, size, mtime, false, true, true, true);
+    }
+
+    /**
+     * Instant directory enumeration (zero per-file stat syscalls) + viewport-first
+     * hydration of the first {@code initialHydrateCount} entries. Remaining entries
+     * start as lightweight name-only placeholders and hydrate on demand as the user
+     * scrolls.
+     */
+    public static ListResult listLazyByName(Path dir, boolean ascending, int initialHydrateCount) {
+        List<FileEntry> entries = new ArrayList<>();
+        try (Stream<Path> s = Files.list(dir)) {
+            s.forEach(p -> entries.add(FileEntry.placeholder(p)));
+        } catch (IOException ex) {
+            return new ListResult(entries, 0, "Cannot open folder: " + ex.getMessage());
+        }
+        Comparator<FileEntry> cmp = Comparator.comparing(e -> e.name.toLowerCase(Locale.ROOT));
+        if (!ascending) cmp = cmp.reversed();
+        entries.sort(cmp);
+
+        int hydrate = Math.min(entries.size(), Math.max(0, initialHydrateCount));
+        for (int i = 0; i < hydrate; i++) {
+            entries.set(i, inspectFast(entries.get(i).path));
+        }
+        // Keep folders before files within the initial viewport slice for familiar UX
+        if (hydrate > 1) {
+            entries.subList(0, hydrate).sort(
+                    Comparator.comparing((FileEntry e) -> !e.isDirectory).thenComparing(cmp));
+        }
+        return new ListResult(entries, entries.size(), null);
+    }
 
     public static FileEntry inspect(Path p) {
         Path abs = p.toAbsolutePath().normalize();

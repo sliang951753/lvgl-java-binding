@@ -12,9 +12,11 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -95,9 +97,13 @@ public final class ExplorerState {
         public static ModalDialog confirmDelete(FileEntry e)             { return new ModalDialog(Kind.CONFIRM_DELETE, e, null); }
     }
 
+    private static final int INITIAL_VIEWPORT_HYDRATE = 32;
+    private static final int LAZY_PAGE_SIZE = 48;
+
     private final AtomicInteger nextTabId = new AtomicInteger(1);
     private final FileRepository repo = new FileRepository.Nio();
     private final Map<Integer, Long> tabLoadGen = new HashMap<>();
+    private final Set<Long> inFlightPages = new HashSet<>();
     private long loadGenSeq = 0L;
     private Consumer<Runnable> uiDispatcher;
     private ExecutorService ioExecutor;
@@ -286,18 +292,19 @@ public final class ExplorerState {
      * first tap selects the item; tapping an already-selected folder opens it.
      */
     public void tapEntry(FileEntry entry) {
+        FileEntry resolved = entry.metadataLoaded ? entry : FileOps.inspect(entry.path);
         ExplorerTab cur = peekActiveTab();
-        if (entry.path.equals(cur.selectedPath)) {
-            if (entry.isDirectory) {
-                navigate(entry.path);
+        if (resolved.path.equals(cur.selectedPath)) {
+            if (resolved.isDirectory) {
+                navigate(resolved.path);
             } else {
                 openProperties();
             }
             return;
         }
         replaceTab(new ExplorerTab(cur.id, cur.currentDir, cur.backStack, cur.forwardStack,
-                cur.entries, cur.totalEntries, entry.path, cur.error));
-        statusMessage.set("Selected " + entry.name + " (" + (entry.isDirectory ? "Folder" : FileOps.formatSize(entry.size)) + ")");
+                cur.entries, cur.totalEntries, resolved.path, cur.error, cur.loading));
+        statusMessage.set("Selected " + resolved.name + " (" + (resolved.isDirectory ? "Folder" : FileOps.formatSize(resolved.size)) + ")");
     }
 
     public void clearSelection() {
@@ -552,20 +559,110 @@ public final class ExplorerState {
 
     // --- Internal helpers ---
 
-    private ExplorerTab loadTab(int id, Path dir, List<Path> back, List<Path> fwd, Path keepSelection) {
-        if (uiDispatcher == null || ioExecutor == null) {
-            return buildTab(id, dir, back, fwd, keepSelection);
+    /**
+     * Scroll-triggered lazy metadata hydration: when {@code LazyList} renders an
+     * unhydrated placeholder at {@code index}, hydrate its enclosing page of
+     * {@value #LAZY_PAGE_SIZE} entries asynchronously (or synchronously if async
+     * is not enabled) and patch only that slice back into the tab.
+     */
+    public void ensureRangeLoaded(int tabId, int index) {
+        ExplorerTab cur = findTab(tabId);
+        if (cur == null || cur.loading || index < 0 || index >= cur.entries.size()) return;
+        if (cur.entries.get(index).metadataLoaded) return;
+
+        int pageIdx = index / LAZY_PAGE_SIZE;
+        int start = pageIdx * LAZY_PAGE_SIZE;
+        int end = Math.min(cur.entries.size(), start + LAZY_PAGE_SIZE);
+
+        long gen = tabLoadGen.getOrDefault(tabId, 0L);
+        long pageKey = (gen << 20) | (pageIdx & 0xFFFFFL);
+        if (!inFlightPages.add(pageKey)) return;
+
+        List<Path> toInspect = new ArrayList<>(end - start);
+        for (int i = start; i < end; i++) {
+            FileEntry e = cur.entries.get(i);
+            toInspect.add(e.metadataLoaded ? null : e.path);
         }
+        Path dir = cur.currentDir;
+
+        if (uiDispatcher == null || ioExecutor == null) {
+            List<FileEntry> hydrated = new ArrayList<>(toInspect.size());
+            for (Path p : toInspect) hydrated.add(p == null ? null : FileOps.inspectFast(p));
+            applyHydratedPage(tabId, gen, pageKey, dir, start, hydrated);
+            return;
+        }
+
+        final Consumer<Runnable> dispatch = uiDispatcher;
+        ioExecutor.submit(() -> {
+            List<FileEntry> hydrated = new ArrayList<>(toInspect.size());
+            for (Path p : toInspect) hydrated.add(p == null ? null : FileOps.inspectFast(p));
+            dispatch.accept(() -> applyHydratedPage(tabId, gen, pageKey, dir, start, hydrated));
+        });
+    }
+
+    private void applyHydratedPage(int tabId, long gen, long pageKey, Path dir,
+                                   int start, List<FileEntry> hydrated) {
+        inFlightPages.remove(pageKey);
+        if (tabLoadGen.getOrDefault(tabId, 0L) != gen) return;
+        ExplorerTab cur = findTab(tabId);
+        if (cur == null || !cur.currentDir.equals(dir)) return;
+
+        List<FileEntry> updated = new ArrayList<>(cur.entries);
+        boolean changed = false;
+        for (int i = 0; i < hydrated.size(); i++) {
+            int idx = start + i;
+            FileEntry h = hydrated.get(i);
+            if (h != null && idx < updated.size() && !updated.get(idx).metadataLoaded) {
+                updated.set(idx, h);
+                changed = true;
+            }
+        }
+        if (changed) {
+            replaceTab(new ExplorerTab(cur.id, cur.currentDir, cur.backStack, cur.forwardStack,
+                    updated, cur.totalEntries, cur.selectedPath, cur.error, false));
+        }
+    }
+
+    private ExplorerTab findTab(int tabId) {
+        for (ExplorerTab t : tabs.peek()) {
+            if (t.id == tabId) return t;
+        }
+        return null;
+    }
+
+    private ExplorerTab loadTab(int id, Path dir, List<Path> back, List<Path> fwd, Path keepSelection) {
         final long gen = ++loadGenSeq;
         tabLoadGen.put(id, gen);
         final SortBy sort = sortBy.peek();
         final boolean asc = sortAsc.peek();
+
+        // Default NAME sort: instant viewport-first lazy loading (zero spinner!).
+        // Reads filenames in one sweep, hydrates only the first viewport slice,
+        // and hydrates further pages on demand as the user scrolls.
+        if (sort == SortBy.NAME) {
+            ListResult res = FileOps.listLazyByName(dir, asc, INITIAL_VIEWPORT_HYDRATE);
+            Path validSel = resolveSelection(res.entries, keepSelection);
+            return new ExplorerTab(id, dir, back, fwd, res.entries, res.totalCount, validSel, res.error, false);
+        }
+
+        // SIZE / MODIFIED sort require reading metadata globally -> run off UI thread when async is enabled.
+        if (uiDispatcher == null || ioExecutor == null) {
+            return buildTab(id, dir, back, fwd, keepSelection);
+        }
         final Consumer<Runnable> dispatch = uiDispatcher;
         ioExecutor.submit(() -> {
             ListResult res = repo.listDirectory(dir, sort, asc);
             dispatch.accept(() -> finishTabLoad(id, gen, dir, res, keepSelection));
         });
         return new ExplorerTab(id, dir, back, fwd, Collections.emptyList(), 0, null, null, true);
+    }
+
+    private static Path resolveSelection(List<FileEntry> entries, Path keepSelection) {
+        if (keepSelection == null) return null;
+        for (FileEntry e : entries) {
+            if (e.path.equals(keepSelection)) return keepSelection;
+        }
+        return null;
     }
 
     private void finishTabLoad(int id, long gen, Path dir, ListResult res, Path keepSelection) {

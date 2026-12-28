@@ -359,19 +359,33 @@ public final class Win11ExplorerApp {
         if (Files.exists(sandbox.resolve("Projects").resolve("Docs")))
             throw new AssertionError("Delete modal must remove Docs folder");
 
-        // 9) Async non-blocking load + LazyColumn & LazyGrid virtualization on 1200 files
+        // 9) Viewport-first lazy loading + scroll-triggered page hydration on 1200 files
         state.enableAsync(pump::post);
         state.viewMode.set(ViewMode.DETAILS);
         Path big = sandbox.resolve("BigDir");
         Files.createDirectories(big);
         for (int i = 0; i < 1200; i++) Files.write(big.resolve("file-" + i + ".txt"), new byte[0]);
         state.navigate(big);
-        if (!state.activeTab().loading)
-            throw new AssertionError("Async navigate must enter loading state immediately without blocking");
-        waitLoaded(pump, state);
+        if (state.activeTab().loading)
+            throw new AssertionError("NAME sort navigate must open immediately without a loading spinner");
+        if (state.activeTab().totalEntries != 1200 || state.activeTab().entries.size() != 1200)
+            throw new AssertionError("BigDir must expose all 1200 entries immediately");
+        if (!state.activeTab().entries.get(0).metadataLoaded)
+            throw new AssertionError("Initial viewport slice must be hydrated immediately");
+        if (state.activeTab().entries.get(500).metadataLoaded)
+            throw new AssertionError("Far offscreen entry 500 must stay unhydrated until scrolled");
+
+        // Trigger on-demand hydration for page containing index 500 (simulating scroll)
+        state.ensureRangeLoaded(state.activeTab().id, 500);
+        long hydrateDeadline = System.nanoTime() + 3_000_000_000L;
+        while (!state.activeTab().entries.get(500).metadataLoaded && System.nanoTime() < hydrateDeadline) {
+            pump.tick();
+            try { Thread.sleep(4); } catch (InterruptedException ignored) {}
+        }
+        if (!state.activeTab().entries.get(500).metadataLoaded)
+            throw new AssertionError("Scroll-triggered page hydration must load entry 500 asynchronously");
+
         for (int i = 0; i < 10; i++) { pump.tick(); try { Thread.sleep(2); } catch (InterruptedException ignored) {} }
-        if (state.activeTab().totalEntries < 1200)
-            throw new AssertionError("BigDir must list 1200 entries");
         int mounted = countLazy(pump.host().dumpTree());
         if (mounted <= 0 || mounted >= 100)
             throw new AssertionError("LazyColumn must virtualize 1200 files, mounted=" + mounted);

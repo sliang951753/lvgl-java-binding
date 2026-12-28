@@ -203,12 +203,19 @@ public final class FileViews {
             ctl.bindView(tab.id + "|" + tab.currentDir);
             El lazy = LazyList.column(ctl, entries.size(), stride, 2,
                     i -> entries.get(i).path.toString(),
-                    i -> entries.get(i).path.toString() + "|" + tab.selectedPath + "|" + cutTarget,
-                    i -> El.column(0).height(stride).width(Layout.pct(100))
-                            .bgColor(0x00000000).borderWidth(0).padAll(0).radius(0)
-                            .scrollable(false)
-                            .children(detailsRow(state, entries.get(i), tab, t, compact,
-                                    showCols, cutTarget, accent, rowH, badge, nameFont)));
+                    i -> {
+                        FileEntry e = entries.get(i);
+                        return e.path.toString() + "|" + e.metadataLoaded + "|" + tab.selectedPath + "|" + cutTarget;
+                    },
+                    i -> {
+                        FileEntry e = entries.get(i);
+                        if (!e.metadataLoaded) state.ensureRangeLoaded(tab.id, i);
+                        return El.column(0).height(stride).width(Layout.pct(100))
+                                .bgColor(0x00000000).borderWidth(0).padAll(0).radius(0)
+                                .scrollable(false)
+                                .children(detailsRow(state, e, tab, t, compact,
+                                        showCols, cutTarget, accent, rowH, badge, nameFont));
+                    });
             body = El.box().key("exp-det-body").style(SURFACE_SLOT)
                     .flexGrow(1).width(Layout.pct(100))
                     .padAll(compact ? 4 : 8)
@@ -247,9 +254,12 @@ public final class FileViews {
         cells.add(fileBadge(e, badge));
         cells.add(styledText(displayName, nameFont, selected, nameCol).flexGrow(1));
         if (showCols) {
-            cells.add(styledText(FileOps.formatDate(e.lastModifiedMs), 12, false, secondaryText(t)).width(142));
-            cells.add(styledText(e.typeLabel, 12, false, secondaryText(t)).width(106));
-            cells.add(styledText(e.isDirectory ? "" : FileOps.formatSize(e.size), 12, false, secondaryText(t)).width(80));
+            String dateStr = e.metadataLoaded ? FileOps.formatDate(e.lastModifiedMs) : "...";
+            String typeStr = e.metadataLoaded ? e.typeLabel : "";
+            String sizeStr = !e.metadataLoaded ? "..." : (e.isDirectory ? "" : FileOps.formatSize(e.size));
+            cells.add(styledText(dateStr, 12, false, secondaryText(t)).width(142));
+            cells.add(styledText(typeStr, 12, false, secondaryText(t)).width(106));
+            cells.add(styledText(sizeStr, 12, false, secondaryText(t)).width(80));
         }
         cells.add(moreBtn);
 
@@ -287,11 +297,16 @@ public final class FileViews {
         ctl.bindView(tab.id + "|" + tab.currentDir + "|" + cols);
         El lazyGrid = LazyList.grid(ctl, entries.size(), cols, tileH, 10, 2,
                 i -> entries.get(i).path.toString(),
-                i -> entries.get(i).path.toString() + "|" + tab.selectedPath + "|" + cutTarget,
                 i -> {
                     FileEntry e = entries.get(i);
+                    return e.path.toString() + "|" + e.metadataLoaded + "|" + tab.selectedPath + "|" + cutTarget;
+                },
+                i -> {
+                    FileEntry e = entries.get(i);
+                    if (!e.metadataLoaded) state.ensureRangeLoaded(tab.id, i);
                     boolean selected = e.path.equals(tab.selectedPath);
                     boolean isCut = e.path.equals(cutTarget);
+                    String sub = !e.metadataLoaded ? "..." : (e.isDirectory ? "Folder" : FileOps.formatSize(e.size));
                     return El.column(6).key("tile-" + e.path.toString())
                             .style(selected ? TILE_SELECTED_SLOT : TILE_SLOT)
                             .fillMaxWidth().height(tileH)
@@ -303,8 +318,7 @@ public final class FileViews {
                             .children(
                                     fileBadge(e, badge),
                                     styledText(truncate(e.name, compact ? 12 : 18), 12, selected, isCut ? secondaryText(t) : t.text),
-                                    styledText(e.isDirectory ? "Folder" : FileOps.formatSize(e.size),
-                                            11, false, secondaryText(t)));
+                                    styledText(sub, 11, false, secondaryText(t)));
                 });
 
         return El.box().key("exp-main-tiles")
