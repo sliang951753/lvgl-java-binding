@@ -272,6 +272,60 @@ public final class SettingsState {
         searchQuery.set("");
     }
 
+    public void closeKeyboard() {
+        keyboardOpen.set(false);
+    }
+
+    public void toggleKbShift() {
+        kbShift.set(!kbShift.peek());
+    }
+
+    public void toggleKbNumbers() {
+        kbNumbers.set(!kbNumbers.peek());
+    }
+
+    public void navigateFromSearch(Section sec, NetworkSubPage sub) {
+        section.set(sec);
+        networkSubPage.set(sub);
+        keyboardOpen.set(false);
+    }
+
+    public void applyThemePreset(boolean dark, int accentIndex) {
+        darkMode.set(dark);
+        accentIdx.set(accentIndex);
+    }
+
+    public void setAccentIdx(int idx) {
+        accentIdx.set(idx);
+    }
+
+    public void openNetworkSubPage(NetworkSubPage sub) {
+        networkSubPage.set(sub);
+    }
+
+    public void setWifiEnabled(boolean on) {
+        wifiOn.set(on);
+        if (on && airplaneMode.peek()) airplaneMode.set(false);
+    }
+
+    public void setAirplaneMode(boolean on) {
+        airplaneMode.set(on);
+        if (on) wifiOn.set(false);
+    }
+
+    public void copyHardwareProps() {
+        hwPropsCopiedNote.set("Copied to clipboard");
+    }
+
+    public void setVolume(int v) {
+        volume.set(v);
+        if (v > 0 && muted.peek()) muted.set(false);
+    }
+
+    public void syncTimeNow() {
+        lastTimeSync.set("Last synchronized: Just now");
+    }
+
     public void openRenameDialog() {
         pendingRename.set(pcName.peek());
         activeDialog.set(DialogModel.renamePc());

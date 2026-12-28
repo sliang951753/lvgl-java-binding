@@ -68,15 +68,15 @@ public final class EnergyScreen {
                         El.button().height(30).padAll(6)
                                 .transition(ANIM_BG)
                                 .bgColor(range == 0 ? accent : 0xFF4B5563)
-                                .onClicked(() -> state.chartRange.set(0))
+                                .onClicked(() -> state.setChartRange(0))
                                 .children(El.label().text("Today").textColor(0xFFFFFFFF)),
                         El.button().height(30).padAll(6)
                                 .transition(ANIM_BG)
                                 .bgColor(range == 1 ? accent : 0xFF4B5563)
-                                .onClicked(() -> state.chartRange.set(1))
+                                .onClicked(() -> state.setChartRange(1))
                                 .children(El.label().text("Week").textColor(0xFFFFFFFF)),
                         El.button().height(30).padAll(6)
-                                .onClicked(() -> state.syncingMeter.set(!syncing))
+                                .onClicked(state::toggleSyncingMeter)
                                 .children(El.label().text(syncing ? "Stop Sync" : "Sync"))),
 
                 // Multi-series LVGL Chart with native gradient area fill

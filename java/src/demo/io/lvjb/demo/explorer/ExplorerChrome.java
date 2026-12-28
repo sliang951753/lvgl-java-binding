@@ -101,7 +101,7 @@ public final class ExplorerChrome {
                 .prop(PropId.CLICKABLE, 1)
                 .mainAlign(LvFlexAlign.ALIGN_CENTER).crossAlign(LvFlexAlign.ALIGN_CENTER)
                 .scrollable(false).scrollbarMode(0)
-                .onClicked(() -> state.darkMode.set(!dark))
+                .onClicked(state::toggleDarkMode)
                 .children(ExplorerIcons.themeIconCanvas(compact ? 16 : 18, dark, hoverBg(t)),
                         styledText(dark ? "Light mode" : "Dark mode", compact ? 11 : 12, false, t.text)));
 
@@ -127,7 +127,7 @@ public final class ExplorerChrome {
         // expand toggle: slide the named panel out over the content
         items.add(El.button().key("exp-rail-toggle").width(32).height(26).padAll(0).radius(6)
                 .bgColor(toolbarBg(t)).borderWidth(0)
-                .onClicked(() -> state.tabRailExpanded.set(true))
+                .onClicked(() -> state.setTabRailExpanded(true))
                 .children(El.label().text(RIGHT).textColor(t.text).align(LvAlign.CENTER)));
         for (ExplorerTab tab : tabs) {
             boolean active = tab.id == activeId;
@@ -150,7 +150,7 @@ public final class ExplorerChrome {
         boolean dark = state.darkMode.get();
         items.add(El.button().key("exp-rail-theme").width(32).height(28).padAll(0).radius(6)
                 .bgColor(hoverBg(t)).borderWidth(0)
-                .onClicked(() -> state.darkMode.set(!dark))
+                .onClicked(state::toggleDarkMode)
                 .children(ExplorerIcons.themeIconCanvas(20, dark, hoverBg(t)).prop(PropId.ALIGN, LvAlign.CENTER)));
 
         return El.column(4).key("exp-tab-rail")
@@ -177,7 +177,7 @@ public final class ExplorerChrome {
             El header = El.row(8).key("exp-rail-collapse").width(Layout.pct(100)).height(30).padAll(6).radius(6)
                     .bgColor(toolbarBg(t)).borderWidth(0).crossAlign(LvFlexAlign.ALIGN_CENTER)
                     .scrollable(false).scrollbarMode(0)
-                    .onClicked(() -> state.tabRailExpanded.set(false))
+                    .onClicked(() -> state.setTabRailExpanded(false))
                     .children(El.label().text(LEFT).textColor(t.text),
                             styledText("Tabs", 13, true, t.text).flexGrow(1));
 
@@ -191,13 +191,13 @@ public final class ExplorerChrome {
                         .prop(PropId.BORDER_COLOR, Color.of(active ? accent : dividerColor(t)))
                         .prop(PropId.CLICKABLE, 1).crossAlign(LvFlexAlign.ALIGN_CENTER)
                         .transition(ANIM_BG)
-                        .onClicked(() -> { state.switchTab(tab.id); state.tabRailExpanded.set(false); })
+                        .onClicked(() -> state.switchTabAndCollapse(tab.id))
                         .children(El.label().text(DIR).textColor(active ? accent : 0xFFE8B339),
                                 styledText(tab.title(), 13, active, t.text).flexGrow(1)));
             }
             tabRows.add(El.row(8).key("exp-rail-add-name").width(Layout.pct(100)).height(34).padAll(6).radius(6)
                     .bgColor(chromeBg(t)).borderWidth(0).crossAlign(LvFlexAlign.ALIGN_CENTER)
-                    .onClicked(() -> { state.openNewTab(null); state.tabRailExpanded.set(false); })
+                    .onClicked(() -> state.openNewTabAndCollapse(null))
                     .children(El.label().text(PLUS).textColor(t.text),
                             styledText("New tab", 13, false, t.text).flexGrow(1)));
             El list = El.column(4).key("exp-rail-list").style(PLAIN_SLOT)
@@ -210,7 +210,7 @@ public final class ExplorerChrome {
             El footer = El.row(8).key("exp-rail-theme-name").width(Layout.pct(100)).height(34).padAll(6).radius(6)
                     .bgColor(hoverBg(t)).borderWidth(0).crossAlign(LvFlexAlign.ALIGN_CENTER)
                     .scrollable(false).scrollbarMode(0)
-                    .onClicked(() -> state.darkMode.set(!dark))
+                    .onClicked(state::toggleDarkMode)
                     .children(ExplorerIcons.themeIconCanvas(20, dark, hoverBg(t)),
                             styledText(dark ? "Light mode" : "Dark mode", 12, false, t.text).flexGrow(1));
 
@@ -230,7 +230,7 @@ public final class ExplorerChrome {
                     .width(Layout.pct(100)).height(Layout.pct(100)).padAll(0).radius(0).borderWidth(0)
                     .bgColor(0x66000000).prop(PropId.CLICKABLE, 1)
                     .scrollable(false).scrollbarMode(0)
-                    .onClicked(() -> state.tabRailExpanded.set(false));
+                    .onClicked(() -> state.setTabRailExpanded(false));
 
             return El.stack().key("exp-rail-overlay")
                     .width(Layout.pct(100)).height(Layout.pct(100)).padAll(0)
@@ -322,9 +322,9 @@ public final class ExplorerChrome {
                 .scrollable(false).scrollbarMode(0)
                 .children(
                         segBtn("seg-det", LIST, "Details", !isTiles, accent,
-                                () -> state.viewMode.set(ViewMode.DETAILS), t, compact),
+                                () -> state.setViewMode(ViewMode.DETAILS), t, compact),
                         segBtn("seg-tiles", IMAGE, "Tiles", isTiles, accent,
-                                () -> state.viewMode.set(ViewMode.TILES), t, compact));
+                                () -> state.setViewMode(ViewMode.TILES), t, compact));
 
         int divH = compact ? 18 : 22;
         List<El> items = new ArrayList<>();

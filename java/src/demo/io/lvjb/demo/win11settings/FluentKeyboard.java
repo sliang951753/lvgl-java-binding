@@ -88,7 +88,7 @@ public final class FluentKeyboard {
                 .bgColor(0x28000000)
                 .prop(PropId.CLICKABLE, 1)
                 .scrollable(false).scrollbarMode(0)
-                .onClicked(() -> state.keyboardOpen.set(false));
+                .onClicked(state::closeKeyboard);
 
         // --- Suggestion Strip (Windows 11 Touch Keyboard top bar) ---
         List<El> suggKids = new ArrayList<>();
@@ -121,7 +121,7 @@ public final class FluentKeyboard {
         suggKids.add(El.box().width(34).height(28).padAll(0).radius(6)
                 .bgColor(fnKeyBg).borderWidth(0).prop(PropId.CLICKABLE, 1)
                 .scrollable(false).scrollbarMode(0)
-                .onClicked(() -> state.keyboardOpen.set(false))
+                .onClicked(state::closeKeyboard)
                 .children(El.label().text("v").textColor(t.text).align(LvAlign.CENTER)));
 
         El suggestionBar = El.row(8).key("kb-sugg")
@@ -153,7 +153,7 @@ public final class FluentKeyboard {
         row3List.add(fnKey(shift ? "SHIFT" : "Shift", 86,
                 shift ? accent : fnKeyBg, shift ? accent : keyBorder,
                 shift ? onAccent(t) : t.text,
-                () -> state.kbShift.set(!shift)));
+                state::toggleKbShift));
         for (String s : r3) {
             String ch = (!nums && shift) ? s.toUpperCase(Locale.ROOT) : s;
             row3List.add(charKey(ch, keyBg, keyBorder, t.text, () -> state.appendSearchChar(ch)));
@@ -165,7 +165,7 @@ public final class FluentKeyboard {
                 .scrollable(false).scrollbarMode(0)
                 .children(
                         fnKey(nums ? "ABC" : "&123", 94, fnKeyBg, keyBorder, t.text,
-                                () -> state.kbNumbers.set(!nums)),
+                                state::toggleKbNumbers),
                         El.box().flexGrow(1).height(42).padAll(0).radius(6)
                                 .bgColor(keyBg).borderWidth(1).prop(PropId.BORDER_COLOR, Color.of(keyBorder))
                                 .prop(PropId.CLICKABLE, 1)
@@ -175,7 +175,7 @@ public final class FluentKeyboard {
                                         .prop(PropId.TEXT_STYLE, StyleDescriptor.text(12, 0, 0, 0))),
                         fnKey("Go", 110, accent, accent, onAccent(t), () -> {
                             if (!matches.isEmpty()) navigateMatch(state, matches.get(0));
-                            else state.keyboardOpen.set(false);
+                            else state.closeKeyboard();
                         }));
 
         El dock = El.column(7).key("w11-kb-dock")
@@ -239,8 +239,6 @@ public final class FluentKeyboard {
     }
 
     private static void navigateMatch(SettingsState state, SearchEntry e) {
-        state.section.set(e.section);
-        state.networkSubPage.set(e.netSub);
-        state.keyboardOpen.set(false);
+        state.navigateFromSearch(e.section, e.netSub);
     }
 }

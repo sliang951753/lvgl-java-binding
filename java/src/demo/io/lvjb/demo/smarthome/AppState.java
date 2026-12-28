@@ -137,4 +137,20 @@ public final class AppState {
     public void tickTelemetry(long elapsedMs) {
         liveGridLoad.set(35 + (int) (25 * Math.sin(elapsedMs / 1200.0)));
     }
+
+    public void setTaskFilter(TaskFilter filter) {
+        taskFilter.set(filter);
+    }
+
+    public void setChartRange(int range) {
+        chartRange.set(range);
+    }
+
+    public void toggleSyncingMeter() {
+        syncingMeter.set(!syncingMeter.peek());
+    }
+
+    public void setAccentIdx(int idx) {
+        accentIdx.set(idx);
+    }
 }

@@ -155,12 +155,12 @@ public final class ExplorerDialogs {
         for (int i = 0; i < presets.length; i++) {
             String p = presets[i];
             boolean sel = p.equals(draft);
-            chips[i] = chipBtn("nf-" + i, p, sel, accent, () -> state.dialogDraftName.set(p), t);
+            chips[i] = chipBtn("nf-" + i, p, sel, accent, () -> state.setDraftName(p), t);
         }
         boolean kbOpen = state.keyboardOpen.get();
         El body = vstack(10).width(Layout.pct(100)).children(
                 styledText("Create in: " + state.activeTab().currentDir, 12, false, secondaryText(t)),
-                textInputField(draft, kbOpen, accent, () -> state.keyboardOpen.set(true), t),
+                textInputField(draft, kbOpen, accent, state::openKeyboard, t),
                 styledText("Quick touch presets:", 12, false, secondaryText(t)),
                 hstack(8).width(Layout.pct(100)).children(chips[0], chips[1]),
                 hstack(8).width(Layout.pct(100)).children(chips[2], chips[3]));
@@ -187,12 +187,12 @@ public final class ExplorerDialogs {
         for (int i = 0; i < opts.length; i++) {
             String cand = opts[i];
             chips[i] = chipBtn("rn-" + i, cand, cand.equals(draft), accent,
-                    () -> state.dialogDraftName.set(cand), t);
+                    () -> state.setDraftName(cand), t);
         }
         boolean kbOpen = state.keyboardOpen.get();
         El body = vstack(10).width(Layout.pct(100)).children(
                 styledText("Original: " + target.name, 12, false, secondaryText(t)),
-                textInputField(draft, kbOpen, accent, () -> state.keyboardOpen.set(true), t),
+                textInputField(draft, kbOpen, accent, state::openKeyboard, t),
                 styledText("Tap a new name:", 12, false, secondaryText(t)),
                 hstack(8).width(Layout.pct(100)).children(chips[0], chips[1]),
                 hstack(8).width(Layout.pct(100)).children(chips[2], chips[3]));

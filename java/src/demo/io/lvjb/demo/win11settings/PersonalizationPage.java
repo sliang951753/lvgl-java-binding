@@ -37,7 +37,7 @@ public final class PersonalizationPage {
                     .width(42).height(42).radius(6)
                     .bgColor(palette[i])
                     .borderWidth(3).prop(PropId.BORDER_COLOR, Color.of(picked ? t.text : palette[i]))
-                    .onClicked(() -> state.accentIdx.set(idx));
+                    .onClicked(() -> state.setAccentIdx(idx));
         }
 
         return vstack(14).key("pg-personalization").width(Layout.pct(100)).children(

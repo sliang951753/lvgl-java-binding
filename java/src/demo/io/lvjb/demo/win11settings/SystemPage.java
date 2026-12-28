@@ -158,10 +158,7 @@ public final class SystemPage {
                                     El.label().text("Volume").textColor(t.text).width(140),
                                     El.slider().flexGrow(1).minValue(0).maxValue(100)
                                             .value(state.muted.get() ? 0 : state.volume.get())
-                                            .onValueChanged(v -> {
-                                                state.volume.set(v);
-                                                if (v > 0 && state.muted.peek()) state.muted.set(false);
-                                            }),
+                                            .onValueChanged(state::setVolume),
                                     El.label().text(effectivelyMuted ? "Muted" : state.volume.get() + "%")
                                             .textColor(secondaryText(t)).width(48)),
                             hstack(12).width(Layout.pct(100)).crossAlign(LvFlexAlign.ALIGN_CENTER).children(

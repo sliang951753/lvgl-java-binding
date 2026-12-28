@@ -25,7 +25,7 @@ import java.util.function.Supplier;
  *
  * Single-threaded by design (state thread only), like the runtime core.
  */
-public final class State<T> implements Dependent {
+public final class State<T> implements Dependent, ReadState<T> {
 
     /** A scope that reads states (Host render pass, draw pass, derived). */
     interface Reader {

@@ -369,6 +369,48 @@ public final class ExplorerState {
         dialogDraftName.set("");
     }
 
+    public void setDraftName(String name) {
+        dialogDraftName.set(name == null ? "" : name);
+    }
+
+    public void toggleDarkMode() {
+        darkMode.set(!darkMode.peek());
+    }
+
+    public void setTabRailExpanded(boolean expanded) {
+        tabRailExpanded.set(expanded);
+    }
+
+    public void switchTabAndCollapse(int id) {
+        switchTab(id);
+        tabRailExpanded.set(false);
+    }
+
+    public void openNewTabAndCollapse(Path dir) {
+        openNewTab(dir);
+        tabRailExpanded.set(false);
+    }
+
+    public void setViewMode(ViewMode mode) {
+        viewMode.set(mode);
+    }
+
+    public void openKeyboard() {
+        keyboardOpen.set(true);
+    }
+
+    public void closeKeyboard() {
+        keyboardOpen.set(false);
+    }
+
+    public void toggleKbShift() {
+        kbShift.set(!kbShift.peek());
+    }
+
+    public void toggleKbNumbers() {
+        kbNumbers.set(!kbNumbers.peek());
+    }
+
     public void openNewFolderDialog() {
         dialogDraftName.set("New Folder");
         keyboardOpen.set(true);

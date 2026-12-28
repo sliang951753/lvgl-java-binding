@@ -88,11 +88,11 @@ public final class HomePage {
                                         .textColor(secondaryText(t))
                                         .prop(PropId.TEXT_STYLE, StyleDescriptor.text(12, 0, 0, 0)),
                                 quickNavRow("Display & Brightness (" + state.brightness.get() + "%)",
-                                        () -> state.section.set(Section.SYSTEM), t),
+                                        () -> state.selectSection(Section.SYSTEM), t),
                                 quickNavRow("Sound & Volume (" + state.volume.get() + "%)",
-                                        () -> state.section.set(Section.SYSTEM), t),
+                                        () -> state.selectSection(Section.SYSTEM), t),
                                 quickNavRow("Personalization & Colors",
-                                        () -> state.section.set(Section.PERSONALIZATION), t)),
+                                        () -> state.selectSection(Section.PERSONALIZATION), t)),
                         card(10).key("home-cloud").width(260).height(Layout.pct(100)).children(
                                 groupHeader("Cloud storage", t),
                                 El.label().text("OneDrive • 142 GB of 1 TB used")
@@ -103,7 +103,7 @@ public final class HomePage {
                                         .transition(ANIM_VALUE)
                                         .value(14),
                                 El.spacer().style(PLAIN_SLOT).width(1).flexGrow(1),
-                                primaryBtn("Manage storage", accent, () -> state.section.set(Section.SYSTEM), t))),
+                                primaryBtn("Manage storage", accent, () -> state.selectSection(Section.SYSTEM), t))),
 
                 // Row 2 Bento: Personalize your device (Theme quick presets)
                 card(10).key("home-themes").children(
@@ -154,8 +154,7 @@ public final class HomePage {
                 .bgColor(c1)
                 .borderWidth(3).prop(PropId.BORDER_COLOR, Color.of(active ? ring : c1))
                 .onClicked(() -> {
-                    state.darkMode.set(dark);
-                    state.accentIdx.set(accentIdx);
+                    state.applyThemePreset(dark, accentIdx);
                 })
                 .children(El.label().text(name).textColor(dark ? 0xFFFFFFFF : 0xFF1A1A1A)
                         .align(LvAlign.BOTTOM_LEFT)

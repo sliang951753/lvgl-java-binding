@@ -50,7 +50,7 @@ public final class TimeLanguagePage {
                                                 .textColor(secondaryText(t))
                                                 .prop(PropId.TEXT_STYLE, StyleDescriptor.text(12, 0, 0, 0))),
                                 primaryBtn("Sync now", accent,
-                                        () -> state.lastTimeSync.set("Last synchronized: Just now"), t))),
+                                        state::syncTimeNow, t))),
 
                 groupHeader("Date & time", t).key("tl-hdr-dt"),
                 settingCard("tl-auto-time", "Set time automatically",

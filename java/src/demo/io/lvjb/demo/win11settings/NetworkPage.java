@@ -114,7 +114,7 @@ public final class NetworkPage {
                         .prop(PropId.CLICKABLE, 1)
                         .crossAlign(LvFlexAlign.ALIGN_CENTER)
                         .scrollable(false).scrollbarMode(0)
-                        .onClicked(() -> state.networkSubPage.set(NetworkSubPage.WIFI))
+                        .onClicked(() -> state.openNetworkSubPage(NetworkSubPage.WIFI))
                         .children(
                                 El.label().text(SYM_WIFI).textColor(online ? accent : secondaryText(t)).width(22),
                                 vstack(2).flexGrow(1).children(
@@ -125,21 +125,15 @@ public final class NetworkPage {
                                                 .textColor(secondaryText(t))
                                                 .prop(PropId.TEXT_STYLE, StyleDescriptor.text(12, 0, 0, 0))),
                                 El.switchBox().checked(state.wifiOn.get() && !state.airplaneMode.get())
-                                        .onChecked(() -> {
-                                            state.wifiOn.set(true);
-                                            if (state.airplaneMode.peek()) state.airplaneMode.set(false);
-                                        })
-                                        .onUnchecked(() -> state.wifiOn.set(false)),
+                                        .onChecked(() -> state.setWifiEnabled(true))
+                                        .onUnchecked(() -> state.setWifiEnabled(false)),
                                 El.label().text(">").textColor(secondaryText(t))),
 
                 // Airplane mode + Metered connection toggles
                 settingCard("net-air", "Airplane mode", "Stop all wireless communication",
                         El.switchBox().checked(state.airplaneMode.get())
-                                .onChecked(() -> {
-                                    state.airplaneMode.set(true);
-                                    state.wifiOn.set(false);
-                                })
-                                .onUnchecked(() -> state.airplaneMode.set(false))),
+                                .onChecked(() -> state.setAirplaneMode(true))
+                                .onUnchecked(() -> state.setAirplaneMode(false))),
                 settingCard("net-met", "Metered connection", "Set a data limit to control usage",
                         El.switchBox(state.meteredConn)));
     }
@@ -182,11 +176,8 @@ public final class NetworkPage {
                                     ? (connected.isEmpty() ? "On • Not connected" : "Connected to " + connected)
                                     : "Off",
                             El.switchBox().checked(wifiActive)
-                                    .onChecked(() -> {
-                                        state.wifiOn.set(true);
-                                        if (state.airplaneMode.peek()) state.airplaneMode.set(false);
-                                    })
-                                    .onUnchecked(() -> state.wifiOn.set(false))),
+                                    .onChecked(() -> state.setWifiEnabled(true))
+                                    .onUnchecked(() -> state.setWifiEnabled(false))),
 
                     // Expandable "Show available networks" card
                     card(10).key("wifi-avail-card").children(
@@ -215,7 +206,7 @@ public final class NetworkPage {
                     navCard("wifi-hw-nav", SYM_SYSTEM, accent,
                             "Hardware properties",
                             "IPv4 " + state.activeWifi().ipv4 + " • SSID, DNS servers, MAC address",
-                            () -> state.networkSubPage.set(NetworkSubPage.WIFI_PROPERTIES)),
+                            () -> state.openNetworkSubPage(NetworkSubPage.WIFI_PROPERTIES)),
 
                     // Random hardware addresses
                     settingCard("wifi-rand-mac", "Random hardware addresses",
@@ -245,7 +236,7 @@ public final class NetworkPage {
                                 El.when(!copied.isEmpty(), () -> El.label().text(copied).textColor(accent)
                                         .prop(PropId.TEXT_STYLE, StyleDescriptor.text(12, 0, 0, 0))),
                                 secondaryBtn("Copy", t.text,
-                                        () -> state.hwPropsCopiedNote.set("Copied to clipboard"), t)),
+                                        state::copyHardwareProps, t)),
                         divider(t),
                         hwRow("SSID:", online ? net.ssid : "(Disconnected)", t),
                         hwRow("Protocol:", "Wi-Fi 6E (802.11ax)", t),

@@ -51,11 +51,11 @@ public final class AutomationsScreen {
                                 .children(El.label().text("+ Add Rule").textColor(0xFFFFFFFF))),
                 hstack(8).key("tasks-filters").width(Layout.pct(100)).children(
                         filterChip("All", filter == AppState.TaskFilter.ALL, accent,
-                                () -> state.taskFilter.set(AppState.TaskFilter.ALL)),
+                                () -> state.setTaskFilter(AppState.TaskFilter.ALL)),
                         filterChip("Active", filter == AppState.TaskFilter.ACTIVE, accent,
-                                () -> state.taskFilter.set(AppState.TaskFilter.ACTIVE)),
+                                () -> state.setTaskFilter(AppState.TaskFilter.ACTIVE)),
                         filterChip("Done", filter == AppState.TaskFilter.DONE, accent,
-                                () -> state.taskFilter.set(AppState.TaskFilter.DONE))),
+                                () -> state.setTaskFilter(AppState.TaskFilter.DONE))),
                 El.when(rows.isEmpty(), () ->
                         El.label().key("tasks-empty").text("No matching automations.").textColor(mutedOf(t))),
                 El.when(!rows.isEmpty(), () ->

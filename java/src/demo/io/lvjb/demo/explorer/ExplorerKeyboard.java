@@ -65,7 +65,7 @@ public final class ExplorerKeyboard {
                         El.box().width(34).height(28).padAll(0).radius(6)
                                 .bgColor(fnKeyBg).borderWidth(0).prop(PropId.CLICKABLE, 1)
                                 .scrollable(false).scrollbarMode(0)
-                                .onClicked(() -> state.keyboardOpen.set(false))
+                                .onClicked(state::closeKeyboard)
                                 .children(El.label().text("v").textColor(t.text).align(LvAlign.CENTER)));
 
         String[] r1 = nums ? ROW1_NUM : ROW1_ALPHA;
@@ -90,7 +90,7 @@ public final class ExplorerKeyboard {
         row3List.add(fnKey(shift ? "SHIFT" : "Shift", 86,
                 shift ? accent : fnKeyBg, shift ? accent : keyBorder,
                 shift ? onAccent : t.text,
-                () -> state.kbShift.set(!shift)));
+                state::toggleKbShift));
         for (String s : r3) {
             String ch = (!nums && shift) ? s.toUpperCase(Locale.ROOT) : s;
             row3List.add(charKey(ch, keyBg, keyBorder, t.text, () -> state.appendDraftChar(ch)));
@@ -102,7 +102,7 @@ public final class ExplorerKeyboard {
                 .scrollable(false).scrollbarMode(0)
                 .children(
                         fnKey(nums ? "ABC" : "&123", 94, fnKeyBg, keyBorder, t.text,
-                                () -> state.kbNumbers.set(!nums)),
+                                state::toggleKbNumbers),
                         El.box().flexGrow(1).height(42).padAll(0).radius(6)
                                 .bgColor(keyBg).borderWidth(1).prop(PropId.BORDER_COLOR, Color.of(keyBorder))
                                 .prop(PropId.CLICKABLE, 1)
@@ -111,7 +111,7 @@ public final class ExplorerKeyboard {
                                 .children(El.label().text("Space").textColor(secondaryText(t)).align(LvAlign.CENTER)
                                         .prop(PropId.TEXT_STYLE, StyleDescriptor.text(12, 0, 0, 0))),
                         fnKey("Done", 110, accent, accent, onAccent,
-                                () -> state.keyboardOpen.set(false)));
+                                state::closeKeyboard));
 
         return El.column(7).key("exp-kb-dock")
                 .width(Layout.pct(100)).height(Layout.contentSize())

@@ -1,8 +1,7 @@
 package io.lvjb.demo.schneider;
 
+import io.lvjb.demo.schneider.ConfigIntent.*;
 import io.lvjb.demo.schneider.ConfigState.KeyboardMode;
-import io.lvjb.demo.schneider.ConfigState.ModalKind;
-import io.lvjb.demo.schneider.ConfigState.WifiNetwork;
 import io.lvjb.demo.schneider.ConfigTheme.LayoutMetrics;
 import io.lvjb.generated.LvAlign;
 import io.lvjb.generated.LvFlexAlign;
@@ -17,13 +16,13 @@ import io.lvjb.ui.Theme;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.Consumer;
 
 import static io.lvjb.demo.schneider.ConfigTheme.*;
 
 /**
- * Schneider Electric HMI Configuration Menu modal dialogs and dual-mode
- * On-Screen Touch Keyboard (Numeric/IP Keypad + Full QWERTY Keyboard),
- * scaled cleanly across all 6 resolutions (1920x1080 down to 480x272).
+ * Pure MVI Views for modal dialogs and dual-mode On-Screen Touch Keyboard
+ * (Numeric/IP Keypad + Full QWERTY Keyboard).
  */
 public final class ConfigOverlays {
 
@@ -37,36 +36,27 @@ public final class ConfigOverlays {
 
     private ConfigOverlays() {}
 
-    // --- Modal Dialogs ---
-
-    public static El modalOverlay(ConfigState state, ModalKind kind, LayoutMetrics m, Theme t) {
-        switch (kind) {
+    public static El modalOverlay(ConfigState s, Consumer<ConfigIntent> dispatch, LayoutMetrics m, Theme t) {
+        switch (s.modal) {
             case SUCCESS:     return statusDialog("Success", "\uF00C", t.accent,
-                    state.modalMessage.get().isEmpty()
-                            ? "The operation has been completed successfully."
-                            : state.modalMessage.get(),
-                    "OK", () -> state.modal.set(ModalKind.NONE), null, null, m, t);
+                    s.modalMessage.isEmpty() ? "The operation has been completed successfully." : s.modalMessage,
+                    "OK", () -> dispatch.accept(new DismissModal()), null, null, m, t);
             case FAILED:      return statusDialog("Failed", "\uF00D", dangerCol(t),
-                    state.modalMessage.get().isEmpty()
-                            ? "The operation failed. Please verify hardware connections."
-                            : state.modalMessage.get(),
-                    "Close", () -> state.modal.set(ModalKind.NONE), null, null, m, t);
+                    s.modalMessage.isEmpty() ? "The operation failed. Please verify hardware connections." : s.modalMessage,
+                    "Close", () -> dispatch.accept(new DismissModal()), null, null, m, t);
             case PROCESSING:  return statusDialog("Processing", "\uF110", infoBlue(t),
                     "Please wait while we are processing your request...",
-                    "Cancel", () -> state.modal.set(ModalKind.NONE), null, null, m, t);
+                    "Cancel", () -> dispatch.accept(new DismissModal()), null, null, m, t);
             case RUN_MODE:    return statusDialog("Switch to Run Mode", "\uF04B", t.accent,
                     "Save all pending configuration changes and switch HMI to Runtime mode?",
-                    "Restart", () -> {
-                        state.modalMessage.set("Runtime mode activated. IP: " + state.networks[0].ip);
-                        state.modal.set(ModalKind.SUCCESS);
-                    },
-                    "Cancel", () -> state.modal.set(ModalKind.NONE), m, t);
-            case HIDDEN_WIFI: return hiddenWifiDialog(state, m, t);
+                    "Restart", () -> dispatch.accept(new ConfirmRunMode()),
+                    "Cancel", () -> dispatch.accept(new DismissModal()), m, t);
+            case HIDDEN_WIFI: return hiddenWifiDialog(s, dispatch, m, t);
             default:          return null;
         }
     }
 
-    private static El statusDialog(String title, String icon, int badgeColor, String bodyMsg,
+    private static El statusDialog(String title, String glyph, int badgeColor, String bodyMsg,
                                    String primaryText, El.Handler onPrimary,
                                    String secondaryText, El.Handler onSecondary,
                                    LayoutMetrics m, Theme t) {
@@ -96,7 +86,7 @@ public final class ConfigOverlays {
                                 .children(
                                         El.box().width(badgeSz).height(badgeSz).padAll(0).radius(badgeSz / 2)
                                                 .bgColor(badgeColor).borderWidth(0).prop(PropId.CLICKABLE, 0)
-                                                .children(icon(icon, m.titlePx, 0xFFFFFFFF).align(LvAlign.CENTER)),
+                                                .children(icon(glyph, m.titlePx, 0xFFFFFFFF).align(LvAlign.CENTER)),
                                         boldText(title, m.titlePx, t.text).flexGrow(1)),
                         text(bodyMsg, m.bodyPx, mutedText(t)).width(Layout.pct(100)),
                         hDivider(t),
@@ -107,18 +97,14 @@ public final class ConfigOverlays {
         return modalBackdrop("se-modal", () -> {}, card);
     }
 
-    private static El hiddenWifiDialog(ConfigState state, LayoutMetrics m, Theme t) {
-        String ssid = state.hiddenSsid.get();
-        String pass = state.hiddenPassword.get();
-        boolean kbOpen = state.kbOpen.get();
+    private static El hiddenWifiDialog(ConfigState s, Consumer<ConfigIntent> dispatch, LayoutMetrics m, Theme t) {
         int pad = m.compactModal ? 12 : 20;
-
         El card = El.column(m.compactModal ? 8 : 12).key("se-modal-card")
                 .width(m.modalW)
                 .height(m.compactModal ? Math.min(230, m.vh - 16) : Layout.contentSize())
                 .padAll(pad).radius(8)
-                .align(kbOpen ? LvAlign.TOP_MID : LvAlign.CENTER)
-                .y(kbOpen ? (m.compactModal ? 6 : 16) : 0)
+                .align(s.kbOpen ? LvAlign.TOP_MID : LvAlign.CENTER)
+                .y(s.kbOpen ? (m.compactModal ? 6 : 16) : 0)
                 .bgColor(cardBg(t))
                 .borderWidth(1).prop(PropId.BORDER_COLOR, Color.of(borderCol(t)))
                 .prop(PropId.SHADOW, StyleDescriptor.shadow(28, 0, 10, 0, Color.of(0xFF000000), 115))
@@ -127,34 +113,23 @@ public final class ConfigOverlays {
                 .prop(PropId.ANIM_PLAY, Transition.PLAYING)
                 .scrollable(m.compactModal)
                 .children(
-                        text("Hidden Network", m.titlePx, t.text),
-                        inputField("Network Name (SSID)", ssid, false,
-                                () -> state.openKeyboard("Hidden SSID", ssid, KeyboardMode.QWERTY, state.hiddenSsid::set), m, t),
-                        inputField("Security Key (WPA2/WPA3)", pass.isEmpty() ? "" : "********", false,
-                                () -> state.openKeyboard("Wi-Fi Password", pass, KeyboardMode.QWERTY, state.hiddenPassword::set), m, t),
+                        boldText("Hidden Network", m.titlePx, t.text),
+                        inputField("Network Name (SSID)", s.hiddenSsid, false,
+                                () -> dispatch.accept(new OpenKeyboard("Hidden SSID", s.hiddenSsid,
+                                        KeyboardMode.QWERTY, v -> new SetHiddenWifiField(false, v))), m, t),
+                        inputField("Security Key (WPA2/WPA3)", s.hiddenPassword.isEmpty() ? "" : "********", false,
+                                () -> dispatch.accept(new OpenKeyboard("Wi-Fi Password", s.hiddenPassword,
+                                        KeyboardMode.QWERTY, v -> new SetHiddenWifiField(true, v))), m, t),
                         hDivider(t),
                         El.row(8).style(PLAIN_SLOT).width(Layout.pct(100)).height(Layout.contentSize())
                                 .mainAlign(LvFlexAlign.ALIGN_END)
                                 .children(
-                                        button("Cancel", m.compactModal ? 84 : 100, m.btnH, false, () -> {
-                                            state.closeKeyboard();
-                                            state.modal.set(ModalKind.NONE);
-                                        }, m, t),
-                                        button("Connect", m.compactModal ? 96 : 116, m.btnH, true, () -> {
-                                            String name = state.hiddenSsid.peek().trim();
-                                            if (!name.isEmpty()) {
-                                                state.wifiNetworks.add(0, new WifiNetwork(name, "WPA3-Personal (Hidden)", 3));
-                                                state.connectedSsid.set(name);
-                                            }
-                                            state.closeKeyboard();
-                                            state.modalMessage.set("Connected to hidden network " + (name.isEmpty() ? "Hidden_AP" : name) + ".");
-                                            state.modal.set(ModalKind.SUCCESS);
-                                        }, m, t)));
+                                        button("Cancel", m.compactModal ? 84 : 100, m.btnH, false,
+                                                () -> dispatch.accept(new DismissModal()), m, t),
+                                        button("Connect", m.compactModal ? 96 : 116, m.btnH, true,
+                                                () -> dispatch.accept(new JoinHiddenWifi()), m, t)));
 
-        return modalBackdrop("se-modal", () -> {
-            state.closeKeyboard();
-            state.modal.set(ModalKind.NONE);
-        }, card);
+        return modalBackdrop("se-modal", () -> dispatch.accept(new DismissModal()), card);
     }
 
     private static El modalBackdrop(String key, El.Handler onScrim, El card) {
@@ -170,16 +145,8 @@ public final class ConfigOverlays {
                 .children(scrim, card);
     }
 
-    // --- On-Screen Touch Keyboard (5.1 Numeric/IP Keypad & 5.2 Full QWERTY Keyboard) ---
-
-    public static El keyboardOverlay(ConfigState state, LayoutMetrics m, Theme t) {
+    public static El keyboardOverlay(ConfigState s, Consumer<ConfigIntent> dispatch, LayoutMetrics m, Theme t) {
         boolean dark = isDark(t);
-        KeyboardMode mode = state.kbMode.get();
-        boolean shift = state.kbShift.get();
-        boolean sym = state.kbSymbols.get();
-        String label = state.kbFieldLabel.get();
-        String draft = state.kbDraft.get();
-
         int dockBg    = dark ? 0xFF1A1E21 : 0xFFE6E9EC;
         int keyBg     = dark ? 0xFF262D33 : 0xFFFFFFFF;
         int fnKeyBg   = dark ? 0xFF20262B : 0xFFD6DCE2;
@@ -194,39 +161,41 @@ public final class ConfigOverlays {
                 .children(
                         El.box().flexGrow(1).height(hdrH).padAll(0).radius(5)
                                 .bgColor(inputBg(t)).borderWidth(1).prop(PropId.BORDER_COLOR, Color.of(t.accent))
-                                .prop(PropId.CLICKABLE, 0)
-                                .scrollable(false).scrollbarMode(0)
-                                .children(text((m.compactModal ? "" : label + ": ") + draft + "|", m.subPx, t.text)
+                                .prop(PropId.CLICKABLE, 0).scrollable(false).scrollbarMode(0)
+                                .children(text((m.compactModal ? "" : s.kbFieldLabel + ": ") + s.kbDraft + "|", m.subPx, t.text)
                                         .align(LvAlign.LEFT_MID).x(8)),
-                        kbKey(mode == KeyboardMode.NUMERIC ? "ABC" : "123", hdrBtnW, hdrH, fnKeyBg, keyBorder, t.text,
-                                m.subPx, () -> state.kbMode.set(mode == KeyboardMode.NUMERIC ? KeyboardMode.QWERTY : KeyboardMode.NUMERIC)),
-                        kbKey("Clr", hdrBtnW, hdrH, fnKeyBg, keyBorder, mutedText(t), m.subPx, state::clearKb),
-                        kbKey("X", m.compactModal ? 32 : 40, hdrH, fnKeyBg, keyBorder, mutedText(t), m.subPx, state::closeKeyboard));
+                        kbKey(s.kbMode == KeyboardMode.NUMERIC ? "ABC" : "123", hdrBtnW, hdrH, fnKeyBg, keyBorder, t.text,
+                                m.subPx, () -> dispatch.accept(new KbToggleMode())),
+                        kbKey("Clr", hdrBtnW, hdrH, fnKeyBg, keyBorder, mutedText(t),
+                                m.subPx, () -> dispatch.accept(new KbClear())),
+                        kbKey("X", m.compactModal ? 32 : 40, hdrH, fnKeyBg, keyBorder, mutedText(t),
+                                m.subPx, () -> dispatch.accept(new KbClose())));
 
-        if (mode == KeyboardMode.NUMERIC) {
+        if (s.kbMode == KeyboardMode.NUMERIC) {
             El numPad = El.column(m.kbGap).key("se-kb-num").style(PLAIN_SLOT)
                     .width(Layout.pct(100)).height(Layout.contentSize())
                     .children(
                             kbRow("nk-1", m,
-                                    kbFlexKey("7", keyBg, keyBorder, t.text, m, () -> state.appendKbChar("7")),
-                                    kbFlexKey("8", keyBg, keyBorder, t.text, m, () -> state.appendKbChar("8")),
-                                    kbFlexKey("9", keyBg, keyBorder, t.text, m, () -> state.appendKbChar("9")),
-                                    kbFlexKey("\uF55A", fnKeyBg, keyBorder, t.text, m, state::backspaceKb)),
+                                    kbFlexKey("7", keyBg, keyBorder, t.text, m, () -> dispatch.accept(new KbAppend("7"))),
+                                    kbFlexKey("8", keyBg, keyBorder, t.text, m, () -> dispatch.accept(new KbAppend("8"))),
+                                    kbFlexKey("9", keyBg, keyBorder, t.text, m, () -> dispatch.accept(new KbAppend("9"))),
+                                    kbFlexKey("\uF55A", fnKeyBg, keyBorder, t.text, m, () -> dispatch.accept(new KbBackspace()))),
                             kbRow("nk-2", m,
-                                    kbFlexKey("4", keyBg, keyBorder, t.text, m, () -> state.appendKbChar("4")),
-                                    kbFlexKey("5", keyBg, keyBorder, t.text, m, () -> state.appendKbChar("5")),
-                                    kbFlexKey("6", keyBg, keyBorder, t.text, m, () -> state.appendKbChar("6")),
-                                    kbFlexKey(".", fnKeyBg, keyBorder, t.text, m, () -> state.appendKbChar("."))),
+                                    kbFlexKey("4", keyBg, keyBorder, t.text, m, () -> dispatch.accept(new KbAppend("4"))),
+                                    kbFlexKey("5", keyBg, keyBorder, t.text, m, () -> dispatch.accept(new KbAppend("5"))),
+                                    kbFlexKey("6", keyBg, keyBorder, t.text, m, () -> dispatch.accept(new KbAppend("6"))),
+                                    kbFlexKey(".", fnKeyBg, keyBorder, t.text, m, () -> dispatch.accept(new KbAppend(".")))),
                             kbRow("nk-3", m,
-                                    kbFlexKey("1", keyBg, keyBorder, t.text, m, () -> state.appendKbChar("1")),
-                                    kbFlexKey("2", keyBg, keyBorder, t.text, m, () -> state.appendKbChar("2")),
-                                    kbFlexKey("3", keyBg, keyBorder, t.text, m, () -> state.appendKbChar("3")),
-                                    kbFlexKey(":", fnKeyBg, keyBorder, t.text, m, () -> state.appendKbChar(":"))),
+                                    kbFlexKey("1", keyBg, keyBorder, t.text, m, () -> dispatch.accept(new KbAppend("1"))),
+                                    kbFlexKey("2", keyBg, keyBorder, t.text, m, () -> dispatch.accept(new KbAppend("2"))),
+                                    kbFlexKey("3", keyBg, keyBorder, t.text, m, () -> dispatch.accept(new KbAppend("3"))),
+                                    kbFlexKey(":", fnKeyBg, keyBorder, t.text, m, () -> dispatch.accept(new KbAppend(":")))),
                             kbRow("nk-4", m,
-                                    kbFlexKey("0", keyBg, keyBorder, t.text, m, () -> state.appendKbChar("0")),
-                                    kbFlexKey("/", fnKeyBg, keyBorder, t.text, m, () -> state.appendKbChar("/")),
-                                    kbFlexKey(",", fnKeyBg, keyBorder, t.text, m, () -> state.appendKbChar(",")),
-                                    kbFlexKey("Enter", primaryBtnBg(t), primaryBtnBg(t), primaryBtnFg(t), m, state::commitKeyboard)));
+                                    kbFlexKey("0", keyBg, keyBorder, t.text, m, () -> dispatch.accept(new KbAppend("0"))),
+                                    kbFlexKey("/", fnKeyBg, keyBorder, t.text, m, () -> dispatch.accept(new KbAppend("/"))),
+                                    kbFlexKey(",", fnKeyBg, keyBorder, t.text, m, () -> dispatch.accept(new KbAppend(","))),
+                                    kbFlexKey("Enter", primaryBtnBg(t), primaryBtnBg(t), primaryBtnFg(t), m,
+                                            () -> dispatch.accept(new KbCommit()))));
 
             return El.column(m.kbGap).key("se-kb-dock")
                     .width(m.numKbW).height(Layout.contentSize())
@@ -241,44 +210,44 @@ public final class ConfigOverlays {
                     .children(header, hDivider(t).key("se-kb-div"), numPad);
         }
 
-        // Full QWERTY keyboard
-        String[] r1 = sym ? ROW1_SYM : ROW1_ALPHA;
-        String[] r2 = sym ? ROW2_SYM : ROW2_ALPHA;
-        String[] r3 = sym ? ROW3_SYM : ROW3_ALPHA;
+        String[] r1 = s.kbSymbols ? ROW1_SYM : ROW1_ALPHA;
+        String[] r2 = s.kbSymbols ? ROW2_SYM : ROW2_ALPHA;
+        String[] r3 = s.kbSymbols ? ROW3_SYM : ROW3_ALPHA;
 
         El[] r1Keys = new El[r1.length];
         for (int i = 0; i < r1.length; i++) {
-            String ch = (!sym && shift) ? r1[i].toUpperCase(Locale.ROOT) : r1[i];
-            r1Keys[i] = kbFlexKey(ch, keyBg, keyBorder, t.text, m, () -> state.appendKbChar(ch));
+            String ch = (!s.kbSymbols && s.kbShift) ? r1[i].toUpperCase(Locale.ROOT) : r1[i];
+            r1Keys[i] = kbFlexKey(ch, keyBg, keyBorder, t.text, m, () -> dispatch.accept(new KbAppend(ch)));
         }
 
         int sideInset = m.compactModal ? 8 : 18;
         List<El> r2List = new ArrayList<>();
         r2List.add(El.spacer().style(PLAIN_SLOT).width(sideInset).height(1));
-        for (String s : r2) {
-            String ch = (!sym && shift) ? s.toUpperCase(Locale.ROOT) : s;
-            r2List.add(kbFlexKey(ch, keyBg, keyBorder, t.text, m, () -> state.appendKbChar(ch)));
+        for (String key : r2) {
+            String ch = (!s.kbSymbols && s.kbShift) ? key.toUpperCase(Locale.ROOT) : key;
+            r2List.add(kbFlexKey(ch, keyBg, keyBorder, t.text, m, () -> dispatch.accept(new KbAppend(ch))));
         }
         r2List.add(El.spacer().style(PLAIN_SLOT).width(sideInset).height(1));
 
         int fnW = m.compactModal ? 54 : 84;
         List<El> r3List = new ArrayList<>();
-        r3List.add(kbKey(shift ? "SHF" : "Shift", fnW, m.kbKeyH,
-                shift ? primaryBtnBg(t) : fnKeyBg, shift ? primaryBtnBg(t) : keyBorder,
-                shift ? primaryBtnFg(t) : t.text, m.subPx,
-                () -> state.kbShift.set(!shift)));
-        for (String s : r3) {
-            String ch = (!sym && shift) ? s.toUpperCase(Locale.ROOT) : s;
-            r3List.add(kbFlexKey(ch, keyBg, keyBorder, t.text, m, () -> state.appendKbChar(ch)));
+        r3List.add(kbKey(s.kbShift ? "SHF" : "Shift", fnW, m.kbKeyH,
+                s.kbShift ? primaryBtnBg(t) : fnKeyBg, s.kbShift ? primaryBtnBg(t) : keyBorder,
+                s.kbShift ? primaryBtnFg(t) : t.text, m.subPx,
+                () -> dispatch.accept(new KbToggleShift())));
+        for (String key : r3) {
+            String ch = (!s.kbSymbols && s.kbShift) ? key.toUpperCase(Locale.ROOT) : key;
+            r3List.add(kbFlexKey(ch, keyBg, keyBorder, t.text, m, () -> dispatch.accept(new KbAppend(ch))));
         }
-        r3List.add(kbKey("\uF55A", fnW, m.kbKeyH, fnKeyBg, keyBorder, t.text, m.subPx, state::backspaceKb));
+        r3List.add(kbKey("\uF55A", fnW, m.kbKeyH, fnKeyBg, keyBorder, t.text,
+                m.subPx, () -> dispatch.accept(new KbBackspace())));
 
         El r4 = kbRow("qk-4", m,
-                kbKey(sym ? "ABC" : "&123", m.compactModal ? 58 : 92, m.kbKeyH, fnKeyBg, keyBorder, t.text,
-                        m.subPx, () -> state.kbSymbols.set(!sym)),
-                kbFlexKey("Space", keyBg, keyBorder, mutedText(t), m, () -> state.appendKbChar(" ")),
+                kbKey(s.kbSymbols ? "ABC" : "&123", m.compactModal ? 58 : 92, m.kbKeyH, fnKeyBg, keyBorder, t.text,
+                        m.subPx, () -> dispatch.accept(new KbToggleSymbols())),
+                kbFlexKey("Space", keyBg, keyBorder, mutedText(t), m, () -> dispatch.accept(new KbAppend(" "))),
                 kbKey("Enter", m.compactModal ? 68 : 110, m.kbKeyH, primaryBtnBg(t), primaryBtnBg(t), primaryBtnFg(t),
-                        m.subPx, state::commitKeyboard));
+                        m.subPx, () -> dispatch.accept(new KbCommit())));
 
         return El.column(m.kbGap).key("se-kb-dock")
                 .width(Layout.pct(100)).height(Layout.contentSize())
@@ -310,8 +279,7 @@ public final class ConfigOverlays {
                                 LayoutMetrics m, El.Handler onClick) {
         return El.box().flexGrow(1).height(m.kbKeyH).padAll(0).radius(5)
                 .bgColor(bg).borderWidth(1).prop(PropId.BORDER_COLOR, Color.of(border))
-                .prop(PropId.CLICKABLE, 1)
-                .scrollable(false).scrollbarMode(0)
+                .prop(PropId.CLICKABLE, 1).scrollable(false).scrollbarMode(0)
                 .onClicked(onClick)
                 .children(text(label, m.kbFontPx, fg).align(LvAlign.CENTER));
     }
@@ -320,8 +288,7 @@ public final class ConfigOverlays {
                             int fontPx, El.Handler onClick) {
         return El.box().width(width).height(height).padAll(0).radius(5)
                 .bgColor(bg).borderWidth(1).prop(PropId.BORDER_COLOR, Color.of(border))
-                .prop(PropId.CLICKABLE, 1)
-                .scrollable(false).scrollbarMode(0)
+                .prop(PropId.CLICKABLE, 1).scrollable(false).scrollbarMode(0)
                 .onClicked(onClick)
                 .children(text(label, fontPx, fg).align(LvAlign.CENTER));
     }

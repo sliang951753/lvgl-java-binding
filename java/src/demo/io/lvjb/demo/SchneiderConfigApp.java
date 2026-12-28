@@ -1,11 +1,14 @@
 package io.lvjb.demo;
 
+import io.lvjb.demo.schneider.ConfigIntent;
+import io.lvjb.demo.schneider.ConfigIntent.*;
 import io.lvjb.demo.schneider.ConfigOverlays;
 import io.lvjb.demo.schneider.ConfigState;
 import io.lvjb.demo.schneider.ConfigState.KeyboardMode;
 import io.lvjb.demo.schneider.ConfigState.ModalKind;
 import io.lvjb.demo.schneider.ConfigState.Section;
 import io.lvjb.demo.schneider.ConfigState.SubPage;
+import io.lvjb.demo.schneider.ConfigStore;
 import io.lvjb.demo.schneider.ConfigTheme;
 import io.lvjb.demo.schneider.ConfigTheme.LayoutMetrics;
 import io.lvjb.demo.schneider.OfflinePages;
@@ -26,20 +29,14 @@ import io.lvjb.ui.ThemeScope;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Consumer;
 
 import static io.lvjb.demo.schneider.ConfigTheme.*;
 
 /**
- * Modernized Fluent Design 2 + Vijeo Designer HMI Configuration Menu.
- *
- * <p>Landscape-optimized split-pane architecture: eliminates stacked double title bars
- * by embedding the EcoStruxure brand header inside the left navigation rail and merging
- * breadcrumbs, live status pills, clock, Save, and Run Mode into a single compact
- * command header (34px on 480x272 up to 52px on 1920x1080).
- *
- * <p>Uses JAR-embedded TTF fonts ({@code Lato-Regular.ttf}, {@code Ubuntu-Medium.ttf})
- * with automatic FreeType fallback to {@code fa-solid-900.ttf} (Font Awesome 6) for
- * all special icons and {@code NotoSansSC-subset.ttf} for CJK glyphs.
+ * Modernized Fluent Design 2 + Vijeo Designer HMI Configuration Menu — flagship
+ * reference implementation of strict MVI ({@link ConfigStore} + {@link ConfigState}
+ * + {@link ConfigIntent}) per {@code docs/ui-architecture-guideline.md}.
  */
 public final class SchneiderConfigApp {
 
@@ -66,14 +63,14 @@ public final class SchneiderConfigApp {
         try {
             ConfigTheme.initFonts();
 
-            ConfigState state = new ConfigState();
-            StateStore store = new StateStore();
+            ConfigStore configStore = new ConfigStore();
+            StateStore renderStore = new StateStore();
             EventDispatcher dispatcher = new EventDispatcher();
             final Host[] hostRef = new Host[1];
 
-            try (HostPump pump = new HostPump(store, dispatcher, () -> {
-                boolean dark = state.darkMode.get();
-                Theme t = dark ? DARK : LIGHT;
+            try (HostPump pump = new HostPump(renderStore, dispatcher, () -> {
+                ConfigState s = configStore.state().get();
+                Theme t = s.darkMode ? DARK : LIGHT;
 
                 int liveW = hostRef[0] != null ? hostRef[0].viewportWidth().get() : 0;
                 int liveH = hostRef[0] != null ? hostRef[0].viewportHeight().get() : 0;
@@ -81,19 +78,14 @@ public final class SchneiderConfigApp {
                 int curH = liveH > 0 ? liveH : vh;
 
                 LayoutMetrics m = LayoutMetrics.of(curW, curH);
-                ConfigTheme.apply(store, dark, m);
-
-                Section sec = state.section.get();
-                SubPage page = state.subPage.get();
-                ModalKind modal = state.modal.get();
-                boolean kbOpen = state.kbOpen.get();
+                ConfigTheme.apply(renderStore, s.darkMode, m);
 
                 return ThemeScope.provide(t, () -> {
-                    El sidebar = leftSidebar(state, sec, page, dark, m, t);
-                    El commandBar = unifiedCommandBar(state, sec, page, m, t);
-                    El content = renderContent(state, sec, page, m, t);
+                    El sidebar = leftSidebar(s, configStore, m, t);
+                    El commandBar = unifiedCommandBar(s, configStore, m, t);
+                    El content = renderContent(s, configStore, m, t);
 
-                    El scrollArea = El.column(0).key("se-scroll-" + state.navRevision.get())
+                    El scrollArea = El.column(0).key("se-scroll-" + s.navRevision)
                             .style(PLAIN_SLOT)
                             .width(Layout.pct(100)).flexGrow(1)
                             .padAll(m.contentPad)
@@ -109,7 +101,6 @@ public final class SchneiderConfigApp {
                             .scrollable(false).scrollbarMode(0)
                             .children(commandBar, hDivider(t).key("se-rdiv"), scrollArea);
 
-                    // Split-pane root: no separate full-width top bar eating landscape height!
                     El shell = El.row(0).key("se-shell")
                             .width(Layout.pct(100)).height(Layout.pct(100)).padAll(0).radius(0).borderWidth(0)
                             .bgColor(canvasBg(t))
@@ -122,17 +113,17 @@ public final class SchneiderConfigApp {
                             .scrollable(false).scrollbarMode(0)
                             .children(
                                     shell,
-                                    El.when(modal != ModalKind.NONE,
-                                            () -> ConfigOverlays.modalOverlay(state, modal, m, t)),
-                                    El.when(kbOpen,
-                                            () -> ConfigOverlays.keyboardOverlay(state, m, t)));
+                                    El.when(s.modal != ModalKind.NONE,
+                                            () -> ConfigOverlays.modalOverlay(s, configStore, m, t)),
+                                    El.when(s.kbOpen,
+                                            () -> ConfigOverlays.keyboardOverlay(s, configStore, m, t)));
                 });
             }, HostPump.DEFAULT_EVENT_BUF_RECORDS)) {
                 hostRef[0] = pump.host();
                 pump.tick();
 
                 if (selftest) {
-                    runSelfTest(pump, state);
+                    runSelfTest(pump, configStore);
                 }
 
                 System.out.println("SCHNEIDER CONFIG RUNNING (" + vw + "x" + vh + ", font=" + ConfigTheme.loadedFontSummary() + ")");
@@ -146,27 +137,23 @@ public final class SchneiderConfigApp {
         } finally {
             NativeBridge.stop();
         }
-        System.out.println("EXAMPLE OK: SchneiderConfigApp (" + vw + "x" + vh + ", Unified Command Bar + Embedded TTF/FA Fallback)");
+        System.out.println("EXAMPLE OK: SchneiderConfigApp (" + vw + "x" + vh + ", Strict MVI + Unified Command Bar + Embedded TTF/FA)");
     }
 
-    /**
-     * Left navigation rail with integrated EcoStruxure brand header at the top,
-     * 1-tap section/sub-page tree in the middle, and compact theme switcher at the bottom.
-     */
-    private static El leftSidebar(ConfigState state, Section activeSec, SubPage activePage,
-                                  boolean dark, LayoutMetrics m, Theme t) {
+    private static El leftSidebar(ConfigState s, Consumer<ConfigIntent> dispatch,
+                                  LayoutMetrics m, Theme t) {
         El runModeHeader = m.iconOnlyRail
                 ? El.box().key("se-runmode-btn")
                         .width(Layout.pct(100)).height(m.headerH).padAll(0).radius(0).borderWidth(0)
                         .bgColor(brandBarBg(t)).prop(PropId.CLICKABLE, 1)
                         .scrollable(false).scrollbarMode(0)
-                        .onClicked(() -> state.modal.set(ModalKind.RUN_MODE))
+                        .onClicked(() -> dispatch.accept(new OpenModal(ModalKind.RUN_MODE)))
                         .children(icon("\uF060", 15, 0xFFFFFFFF).align(LvAlign.CENTER))
                 : El.box().key("se-runmode-btn")
                         .width(Layout.pct(100)).height(m.headerH).padAll(0).radius(0).borderWidth(0)
                         .bgColor(brandBarBg(t)).prop(PropId.CLICKABLE, 1)
                         .scrollable(false).scrollbarMode(0)
-                        .onClicked(() -> state.modal.set(ModalKind.RUN_MODE))
+                        .onClicked(() -> dispatch.accept(new OpenModal(ModalKind.RUN_MODE)))
                         .children(
                                 icon("\uF060", m.bodyPx, 0xFFFFFFFF).align(LvAlign.LEFT_MID).x(14),
                                 boldText(m.sidebarW <= 160 ? "Run Mode" : "To Run Mode", m.brandPx, 0xFFFFFFFF)
@@ -174,15 +161,15 @@ public final class SchneiderConfigApp {
 
         List<El> navItems = new ArrayList<>();
         for (Section sec : Section.values()) {
-            boolean secSelected = (sec == activeSec);
+            boolean secSelected = (sec == s.section);
             navItems.add(primaryNavItem("se-nav-" + sec.name(), sec.icon, sec.label,
-                    secSelected, () -> state.selectSection(sec), m, t));
+                    secSelected, () -> dispatch.accept(new SelectSection(sec)), m, t));
             if (m.showSubNavTree && secSelected) {
                 navItems.add(subNavItem("se-sub-ov-" + sec.name(), "Overview",
-                        activePage == SubPage.NONE, () -> state.selectSection(sec), m, t));
+                        s.subPage == SubPage.NONE, () -> dispatch.accept(new SelectSection(sec)), m, t));
                 for (SubPage sp : subPagesFor(sec)) {
                     navItems.add(subNavItem("se-sub-" + sp.name(), sp.label,
-                            activePage == sp, () -> state.openSubPage(sp), m, t));
+                            s.subPage == sp, () -> dispatch.accept(new OpenSubPage(sp)), m, t));
                 }
             }
         }
@@ -199,8 +186,8 @@ public final class SchneiderConfigApp {
                         .width(Layout.pct(100)).height(38).padAll(0).radius(0).borderWidth(0)
                         .bgColor(sidebarBg(t)).prop(PropId.CLICKABLE, 1)
                         .scrollable(false).scrollbarMode(0)
-                        .onClicked(() -> state.darkMode.set(!dark))
-                        .children(icon(dark ? "\uF186" : "\uF185", 14, t.accent).align(LvAlign.CENTER))
+                        .onClicked(() -> dispatch.accept(new ToggleDarkMode()))
+                        .children(icon(s.darkMode ? "\uF186" : "\uF185", 14, t.accent).align(LvAlign.CENTER))
                 : El.row(m.sidebarW <= 160 ? 6 : 10).key("se-theme-bar")
                         .width(Layout.pct(100)).height(m.headerH - 2).padAll(0).radius(0).borderWidth(0)
                         .bgColor(sidebarBg(t))
@@ -208,9 +195,9 @@ public final class SchneiderConfigApp {
                         .crossAlign(LvFlexAlign.ALIGN_CENTER)
                         .scrollable(false).scrollbarMode(0)
                         .children(
-                                icon("\uF185", 13, dark ? mutedText(t) : t.accent),
-                                toggleSwitch(dark, () -> state.darkMode.set(!dark), m, t),
-                                icon("\uF186", 13, dark ? t.accent : mutedText(t)));
+                                icon("\uF185", 13, s.darkMode ? mutedText(t) : t.accent),
+                                toggleSwitch(s.darkMode, () -> dispatch.accept(new ToggleDarkMode()), m, t),
+                                icon("\uF186", 13, s.darkMode ? t.accent : mutedText(t)));
 
         return El.column(0).key("se-sidebar")
                 .width(m.sidebarW).height(Layout.pct(100)).padAll(0).radius(0).borderWidth(0)
@@ -219,29 +206,24 @@ public final class SchneiderConfigApp {
                 .children(runModeHeader, hDivider(t).key("se-nd0"), navScroll, hDivider(t).key("se-nd4"), themeToggle);
     }
 
-    /**
-     * Single compact unified landscape command bar with Windows 11 Settings-style
-     * clickable chevron breadcrumbs (e.g. "Offline > Wireless > Wifi") on the left
-     * and live HMI telemetry + clock + Save on the right.
-     */
-    private static El unifiedCommandBar(ConfigState state, Section sec, SubPage page,
+    private static El unifiedCommandBar(ConfigState s, Consumer<ConfigIntent> dispatch,
                                         LayoutMetrics m, Theme t) {
-        state.netVersion.get();
-        int dirty = state.dirtyCount.get();
         int crumbPx = m.iconOnlyRail ? 13 : (m.titlePx + 2);
         int chevPx = m.iconOnlyRail ? 10 : 12;
 
         List<El> crumbs = new ArrayList<>();
-        if (page == SubPage.NONE) {
-            crumbs.add(boldText(sec.label, crumbPx, t.text));
+        if (s.subPage == SubPage.NONE) {
+            crumbs.add(boldText(s.section.label, crumbPx, t.text));
         } else {
-            String level3 = m.iconOnlyRail ? null : level3Label(state, page);
-            crumbs.add(crumbLink(sec.label, crumbPx, mutedText(t), () -> state.selectSection(sec), m));
+            String level3 = m.iconOnlyRail ? null : level3Label(s);
+            crumbs.add(crumbLink(s.section.label, crumbPx, mutedText(t),
+                    () -> dispatch.accept(new SelectSection(s.section))));
             crumbs.add(icon("\uF054", chevPx, mutedText(t)));
             if (level3 == null) {
-                crumbs.add(boldText(page.label, crumbPx, t.text));
+                crumbs.add(boldText(s.subPage.label, crumbPx, t.text));
             } else {
-                crumbs.add(crumbLink(page.label, crumbPx, mutedText(t), () -> state.openSubPage(page), m));
+                crumbs.add(crumbLink(s.subPage.label, crumbPx, mutedText(t),
+                        () -> dispatch.accept(new OpenSubPage(s.subPage))));
                 crumbs.add(icon("\uF054", chevPx, mutedText(t)));
                 crumbs.add(boldText(level3, crumbPx, t.text));
             }
@@ -249,22 +231,22 @@ public final class SchneiderConfigApp {
 
         List<El> rightGroup = new ArrayList<>();
         if (m.showTopPills) {
-            rightGroup.add(statusPill("\uF1EB " + state.networks[0].ip,
-                    state.networks[0].enabled ? greenTint(t) : subtleBg(t),
-                    state.networks[0].enabled ? t.accent : mutedText(t), m));
-            rightGroup.add(statusPill(state.vpnEnabled.get() ? "\uF132 VPN" : "VPN Off",
-                    state.vpnEnabled.get() ? infoTint(t) : subtleBg(t),
-                    state.vpnEnabled.get() ? infoBlue(t) : mutedText(t), m));
+            rightGroup.add(statusPill("\uF1EB " + s.networks.get(0).ip,
+                    s.networks.get(0).enabled ? greenTint(t) : subtleBg(t),
+                    s.networks.get(0).enabled ? t.accent : mutedText(t), m));
+            rightGroup.add(statusPill(s.vpnEnabled ? "\uF132 VPN" : "VPN Off",
+                    s.vpnEnabled ? infoTint(t) : subtleBg(t),
+                    s.vpnEnabled ? infoBlue(t) : mutedText(t), m));
         }
-        if (dirty > 0) {
-            rightGroup.add(statusPill(m.iconOnlyRail ? "*" : dirty + " Unsaved", warnTint(t), warnCol(t), m));
+        if (s.dirtyCount > 0) {
+            rightGroup.add(statusPill(m.iconOnlyRail ? "*" : s.dirtyCount + " Unsaved", warnTint(t), warnCol(t), m));
         }
         if (!m.iconOnlyRail) {
-            rightGroup.add(text(state.formattedTime(), m.subPx, mutedText(t)));
+            rightGroup.add(text(s.formattedTime(), m.subPx, mutedText(t)));
         }
-        if (page != SubPage.NONE || dirty > 0) {
+        if (s.subPage != SubPage.NONE || s.dirtyCount > 0) {
             rightGroup.add(button(m.iconOnlyRail ? "\uF0C7" : "\uF0C7 Save",
-                    m.iconOnlyRail ? 32 : 82, m.btnH, true, state::triggerSave, m, t));
+                    m.iconOnlyRail ? 32 : 82, m.btnH, true, () -> dispatch.accept(new Save()), m, t));
         }
 
         El leftCrumbs = El.row(m.iconOnlyRail ? 6 : 10).style(PLAIN_SLOT)
@@ -290,7 +272,7 @@ public final class SchneiderConfigApp {
                 .children(leftCrumbs, rightActions);
     }
 
-    private static El crumbLink(String label, int px, int color, El.Handler onClick, LayoutMetrics m) {
+    private static El crumbLink(String label, int px, int color, El.Handler onClick) {
         return El.row(0).style(PLAIN_SLOT)
                 .width(Layout.contentSize()).height(Layout.contentSize())
                 .prop(PropId.CLICKABLE, 1)
@@ -300,12 +282,12 @@ public final class SchneiderConfigApp {
                 .children(text(label, px, color));
     }
 
-    private static String level3Label(ConfigState state, SubPage page) {
-        switch (page) {
-            case NETWORK:   return state.activeNetwork().name;
-            case SELF_TEST: return state.selfTestTarget.get();
-            case IO:        return state.ioTab.get() == 0 ? "Driver config" : "Equipment config";
-            case WIRELESS:  return state.wirelessTab.get() == 0 ? "Wifi" : "4G";
+    private static String level3Label(ConfigState s) {
+        switch (s.subPage) {
+            case NETWORK:   return s.activeNetwork().name;
+            case SELF_TEST: return s.selfTestTarget;
+            case IO:        return s.ioTab == 0 ? "Driver config" : "Equipment config";
+            case WIRELESS:  return s.wirelessTab == 0 ? "Wifi" : "4G";
             default:        return null;
         }
     }
@@ -364,58 +346,56 @@ public final class SchneiderConfigApp {
                                 .align(LvAlign.LEFT_MID).x(32));
     }
 
-    private static El renderContent(ConfigState state, Section sec, SubPage page,
+    private static El renderContent(ConfigState s, Consumer<ConfigIntent> dispatch,
                                     LayoutMetrics m, Theme t) {
-        switch (sec) {
-            case SYSTEM:      return SystemDiagPages.renderSystem(state, page, m, t);
-            case DIAGNOSTICS: return SystemDiagPages.renderDiagnostics(state, page, m, t);
-            default:          return OfflinePages.render(state, page, m, t);
+        switch (s.section) {
+            case SYSTEM:      return SystemDiagPages.renderSystem(s, dispatch, m, t);
+            case DIAGNOSTICS: return SystemDiagPages.renderDiagnostics(s, dispatch, m, t);
+            default:          return OfflinePages.render(s, dispatch, m, t);
         }
     }
 
-    private static void runSelfTest(HostPump pump, ConfigState state) {
+    private static void runSelfTest(HostPump pump, ConfigStore store) {
         if (pump.host().node("se-cmdbar") == null || pump.host().node("se-sidebar") == null)
             throw new AssertionError("Unified command bar and sidebar must mount");
 
-        state.openSubPage(SubPage.NETWORK);
-        state.netTab.set(1);
+        store.dispatch(new OpenSubPage(SubPage.NETWORK));
+        store.dispatch(new SelectNetTab(1));
         pump.tick();
-        state.openKeyboard("IP Address", state.activeNetwork().ip, KeyboardMode.NUMERIC, v -> {
-            state.activeNetwork().ip = v;
-            state.bumpNet();
-        });
-        state.clearKb();
-        for (char c : "10.0.0.5".toCharArray()) state.appendKbChar(String.valueOf(c));
+        store.dispatch(new OpenKeyboard("IP Address", store.state().peek().activeNetwork().ip,
+                KeyboardMode.NUMERIC, v -> new SetNetField(SetNetField.Field.IP, v)));
+        store.dispatch(new KbClear());
+        for (char c : "10.0.0.5".toCharArray()) store.dispatch(new KbAppend(String.valueOf(c)));
         pump.tick();
         if (pump.host().node("se-kb-dock") == null)
             throw new AssertionError("Numeric keypad must mount");
-        state.commitKeyboard();
+        store.dispatch(new KbCommit());
         pump.tick();
-        if (!"10.0.0.5".equals(state.networks[1].ip) || state.dirtyCount.get() <= 0)
+        if (!"10.0.0.5".equals(store.state().peek().networks.get(1).ip) || store.state().peek().dirtyCount <= 0)
             throw new AssertionError("Committed IP must update Network 2 and mark dirty");
 
-        state.openSubPage(SubPage.WIRELESS);
-        state.darkMode.set(false);
-        state.modal.set(ModalKind.HIDDEN_WIFI);
+        store.dispatch(new OpenSubPage(SubPage.WIRELESS));
+        store.dispatch(new ToggleDarkMode());
+        store.dispatch(new OpenModal(ModalKind.HIDDEN_WIFI));
         pump.tick();
         if (pump.host().node("se-modal") == null)
             throw new AssertionError("Hidden WiFi modal must mount");
-        state.modal.set(ModalKind.NONE);
+        store.dispatch(new DismissModal());
 
-        state.selectSection(Section.SYSTEM);
+        store.dispatch(new SelectSection(Section.SYSTEM));
         pump.tick();
-        state.openSubPage(SubPage.MEMORY);
+        store.dispatch(new OpenSubPage(SubPage.MEMORY));
         pump.tick();
-        state.selectSection(Section.DIAGNOSTICS);
+        store.dispatch(new SelectSection(Section.DIAGNOSTICS));
         pump.tick();
-        state.openSubPage(SubPage.STATISTICS);
+        store.dispatch(new OpenSubPage(SubPage.STATISTICS));
         pump.tick();
 
-        state.triggerSave();
+        store.dispatch(new Save());
         pump.tick();
-        if (state.dirtyCount.get() != 0 || pump.host().node("se-modal") == null)
+        if (store.state().peek().dirtyCount != 0 || pump.host().node("se-modal") == null)
             throw new AssertionError("Save must clear dirty counter and show Success modal");
-        state.modal.set(ModalKind.NONE);
+        store.dispatch(new DismissModal());
         pump.tick();
     }
 }

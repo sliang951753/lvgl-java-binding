@@ -30,7 +30,7 @@ public final class SettingsScreen {
                     .width(36).height(36).radius(18)
                     .bgColor(ACCENTS[i])
                     .applyIf(picked, e -> e.borderWidth(3).prop(PropId.BORDER_COLOR, Color.of(t.text)))
-                    .onClicked(() -> state.accentIdx.set(idx));
+                    .onClicked(() -> state.setAccentIdx(idx));
         }
 
         return vstack(14).key("scr-settings").width(Layout.pct(100)).children(
