@@ -1,5 +1,8 @@
 package io.lvjb.ui;
 
+import java.util.Objects;
+import java.util.function.Function;
+
 /**
  * Read-only view of an observable {@link State} cell.
  *
@@ -14,4 +17,16 @@ public interface ReadState<T> {
 
     /** Untracked read (for reducers, diagnostics, and unit tests). */
     T peek();
+
+    /**
+     * Derive a fine-grained slice of this state for O(1) MVI recomposition.
+     *
+     * <p>Backed by {@link State#derived}: when this state updates, scopes
+     * reading the returned slice only re-render if the selected value actually
+     * changed according to {@link Objects#equals(Object, Object)}.
+     */
+    default <R> ReadState<R> select(Function<? super T, ? extends R> selector) {
+        Objects.requireNonNull(selector, "selector");
+        return State.derived(() -> selector.apply(this.get()));
+    }
 }

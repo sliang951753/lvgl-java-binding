@@ -180,6 +180,63 @@ public final class El {
         return cond ? fn.get() : null;
     }
 
+    private static final AnimTimeline DEFAULT_AV_ENTER = AnimTimeline.fadeIn(180);
+    private static final TransitionSpec DEFAULT_AV_EXIT = TransitionSpec.opacity(160);
+
+    /**
+     * Compose {@code AnimatedVisibility} analog: mounts {@code content} with
+     * an entrance timeline when {@code visible} is true, and attaches an exit
+     * {@link TransitionSpec} so {@link ExitController} fades/shrinks the node
+     * smoothly on removal instead of snapping it away.
+     */
+    public static El animatedVisibility(boolean visible,
+                                        AnimTimeline enter,
+                                        TransitionSpec exit,
+                                        java.util.function.Supplier<El> content) {
+        Objects.requireNonNull(content, "content");
+        if (!visible) return null;
+        El child = content.get();
+        if (child == null) return null;
+        if (enter != null) child = child.enterAnimation(enter);
+        if (exit != null) child = child.transition(exit);
+        return child;
+    }
+
+    /** {@link #animatedVisibility} with default 180ms fade-in and 160ms fade-out. */
+    public static El animatedVisibility(boolean visible, java.util.function.Supplier<El> content) {
+        return animatedVisibility(visible, DEFAULT_AV_ENTER, DEFAULT_AV_EXIT, content);
+    }
+
+    /**
+     * Compose {@code Crossfade} analog: switches between keyed subtrees inside
+     * an overlay {@link #stack()} so the outgoing view fades out via
+     * {@link ExitController} while the incoming view fades in.
+     */
+    public static <T> El crossfade(T targetState,
+                                   int durationMs,
+                                   java.util.function.Function<T, El> content) {
+        Objects.requireNonNull(content, "content");
+        int ms = Math.max(1, durationMs);
+        El child = content.apply(targetState);
+        El wrapped = child == null ? null : child
+                .key("cf:" + String.valueOf(targetState))
+                .enterAnimation(AnimTimeline.fadeIn(ms))
+                .transition(TransitionSpec.opacity(ms));
+        return stack()
+                .fillMaxSize()
+                .padAll(0)
+                .borderWidth(0)
+                .bgColor(0x00000000)
+                .scrollable(false)
+                .scrollbarMode(0)
+                .children(wrapped);
+    }
+
+    /** {@link #crossfade} with a default 180ms fade duration. */
+    public static <T> El crossfade(T targetState, java.util.function.Function<T, El> content) {
+        return crossfade(targetState, 180, content);
+    }
+
     // --- first-class layout containers (review r4 DSL thickening) ----------
     // These are the high-frequency Compose/SwiftUI-style containers; El.of /
     // El.prop remain the escape hatch for anything without sugar yet.
@@ -543,6 +600,16 @@ public final class El {
     public El y(int v)          { return withProp(io.lvjb.runtime.PropId.Y, v); }
     public El width(int v)      { return withProp(io.lvjb.runtime.PropId.WIDTH, v); }
     public El height(int v)     { return withProp(io.lvjb.runtime.PropId.HEIGHT, v); }
+    public El size(int w, int h){ return width(w).height(h); }
+    public El size(int square)  { return width(square).height(square); }
+    public El widthPct(int pct) { return width(io.lvjb.runtime.Layout.pct(pct)); }
+    public El heightPct(int pct){ return height(io.lvjb.runtime.Layout.pct(pct)); }
+    public El fillMaxWidth()    { return width(io.lvjb.runtime.Layout.pct(100)); }
+    public El fillMaxHeight()   { return height(io.lvjb.runtime.Layout.pct(100)); }
+    public El fillMaxSize()     { return fillMaxWidth().fillMaxHeight(); }
+    public El wrapContentWidth()  { return width(io.lvjb.runtime.Layout.contentSize()); }
+    public El wrapContentHeight() { return height(io.lvjb.runtime.Layout.contentSize()); }
+    public El wrapContentSize()   { return wrapContentWidth().wrapContentHeight(); }
     public El text(String s)    { return withProp(io.lvjb.runtime.PropId.TEXT, s); }
     public El value(int v)      { return withProp(io.lvjb.runtime.PropId.VALUE, v); }
     public El minValue(int v)   { return withProp(io.lvjb.runtime.PropId.MIN_VALUE, v); }
@@ -553,6 +620,70 @@ public final class El {
     public El borderWidth(int v){ return withProp(io.lvjb.runtime.PropId.BORDER_WIDTH, v); }
     public El borderColor(int argb) { return withProp(io.lvjb.runtime.PropId.BORDER_COLOR, io.lvjb.runtime.Color.of(argb)); }
     public El padAll(int v)     { return withProp(io.lvjb.runtime.PropId.PAD_ALL, v); }
+    public El padTop(int v)     { return withStyleExt(0, io.lvjb.runtime.StyleDescriptor.STYLE_PAD_TOP, 1, v); }
+    public El padBottom(int v)  { return withStyleExt(0, io.lvjb.runtime.StyleDescriptor.STYLE_PAD_BOTTOM, 1, v); }
+    public El padLeft(int v)    { return withStyleExt(0, io.lvjb.runtime.StyleDescriptor.STYLE_PAD_LEFT, 1, v); }
+    public El padRight(int v)   { return withStyleExt(0, io.lvjb.runtime.StyleDescriptor.STYLE_PAD_RIGHT, 1, v); }
+    public El padHorizontal(int v) { return padLeft(v).padRight(v); }
+    public El padVertical(int v)   { return padTop(v).padBottom(v); }
+    public El pad(int vertical, int horizontal) { return padVertical(vertical).padHorizontal(horizontal); }
+    public El pad(int top, int right, int bottom, int left) {
+        return padTop(top).padRight(right).padBottom(bottom).padLeft(left);
+    }
+    /** Apply a composable {@link Modifier} chain to this element. */
+    public El modifier(Modifier m) { return m == null ? this : m.apply(this); }
+
+    /** Merge a single entry into PropId.STYLE_EXT without clobbering existing entries. */
+    private El withStyleExt(int selector, int styleProp, int valueType, int value) {
+        Object cur = props.get(io.lvjb.runtime.PropId.STYLE_EXT);
+        byte[] existing = cur instanceof byte[] ? (byte[]) cur : null;
+        byte[] next = mergeStyleExt(existing, selector, styleProp, valueType, value);
+        return withProp(io.lvjb.runtime.PropId.STYLE_EXT, next);
+    }
+
+    private static byte[] mergeStyleExt(byte[] existing, int selector, int styleProp,
+                                        int valueType, int value) {
+        if (existing != null && existing.length >= 3 && existing[0] == 1) {
+            java.nio.ByteBuffer in = java.nio.ByteBuffer.wrap(existing)
+                    .order(java.nio.ByteOrder.LITTLE_ENDIAN);
+            int count = in.getShort(1) & 0xFFFF;
+            if (existing.length == 3 + count * 10) {
+                for (int i = 0; i < count; i++) {
+                    int off = 3 + i * 10;
+                    if (in.getInt(off) == selector && (existing[off + 4] & 0xFF) == styleProp) {
+                        byte[] copy = existing.clone();
+                        java.nio.ByteBuffer out = java.nio.ByteBuffer.wrap(copy)
+                                .order(java.nio.ByteOrder.LITTLE_ENDIAN);
+                        copy[off + 5] = (byte) valueType;
+                        out.putInt(off + 6, value);
+                        return copy;
+                    }
+                }
+                if (count >= 0xFFFF) throw new IllegalStateException("too many STYLE_EXT entries");
+                byte[] grown = new byte[existing.length + 10];
+                System.arraycopy(existing, 0, grown, 0, existing.length);
+                java.nio.ByteBuffer out = java.nio.ByteBuffer.wrap(grown)
+                        .order(java.nio.ByteOrder.LITTLE_ENDIAN);
+                out.putShort(1, (short) (count + 1));
+                int off = existing.length;
+                out.putInt(off, selector);
+                grown[off + 4] = (byte) styleProp;
+                grown[off + 5] = (byte) valueType;
+                out.putInt(off + 6, value);
+                return grown;
+            }
+        }
+        byte[] fresh = new byte[13];
+        java.nio.ByteBuffer out = java.nio.ByteBuffer.wrap(fresh)
+                .order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        fresh[0] = 1;
+        out.putShort(1, (short) 1);
+        out.putInt(3, selector);
+        fresh[7] = (byte) styleProp;
+        fresh[8] = (byte) valueType;
+        out.putInt(9, value);
+        return fresh;
+    }
     public El opa(int v)        { return withProp(io.lvjb.runtime.PropId.OPA, v); }
     public El clickable(boolean b) { return withProp(io.lvjb.runtime.PropId.CLICKABLE, b ? 1 : 0); }
     public El floating(boolean b)  { return withProp(io.lvjb.runtime.PropId.FLOATING, b ? 1 : 0); }
