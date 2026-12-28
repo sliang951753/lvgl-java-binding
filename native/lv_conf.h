@@ -12,6 +12,9 @@
  * LV_CONF_H-defined-ness only via #ifndef at include time. */
 #if defined(LVJB_PORT_SDL) && LVJB_PORT_SDL
 #define LV_USE_SDL 1
+#if defined(LVJB_SDL_HEADER_FLAT) && LVJB_SDL_HEADER_FLAT
+#define LV_SDL_INCLUDE_PATH <SDL.h>
+#endif
 #define LV_SDL_RENDER_MODE LV_DISPLAY_RENDER_MODE_DIRECT
 #define LV_SDL_DIRECT_EXIT 0    /* binding owns process lifetime */
 #define LV_SDL_MOUSEWHEEL_MODE LV_SDL_MOUSEWHEEL_MODE_ENCODER

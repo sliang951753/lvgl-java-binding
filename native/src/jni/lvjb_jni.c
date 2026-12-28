@@ -6,7 +6,7 @@
  * only copy bytes across the boundary. No upcalls, no AttachCurrentThread.
  */
 #include "lvjb/lvjb_bridge.h"
-#include <jni.h>
+#include "io_lvjb_runtime_NativeBridge.h"
 #include <stdlib.h>
 #include <string.h>
 

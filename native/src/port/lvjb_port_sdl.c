@@ -10,7 +10,11 @@
  */
 #include "lvjb/lvjb_port.h"
 #include <lvgl.h>
-#include <SDL2/SDL.h>
+#if defined(__has_include) && __has_include(<SDL2/SDL.h>)
+#  include <SDL2/SDL.h>
+#else
+#  include <SDL.h>
+#endif
 
 #define SDL_DEFAULT_W 320
 #define SDL_DEFAULT_H 240

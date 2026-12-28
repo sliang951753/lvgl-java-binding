@@ -1,8 +1,11 @@
 # Build
 bin/
+dist/
 build/
 build-*/
 cmake-build-*/
+.gradle/
+gradle/*/build/
 *.o
 *.obj
 *.so

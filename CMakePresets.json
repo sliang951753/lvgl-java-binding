@@ -10,9 +10,8 @@
       "name": "base",
       "hidden": true,
       "cacheVariables": {
-        "CMAKE_INSTALL_PREFIX": "${sourceDir}/bin",
         "LVJB_BUILD_JNI": "ON",
-        "LVJB_BUILD_JAR": "ON"
+        "LVJB_BUILD_JAR": "OFF"
       }
     },
     {
@@ -29,6 +28,7 @@
         "strategy": "set"
       },
       "cacheVariables": {
+        "CMAKE_INSTALL_PREFIX": "${sourceDir}/dist/native/windows-x86_64",
         "LVJB_FETCH_FREETYPE": "ON"
       }
     },
@@ -42,6 +42,7 @@
         "rhs": "Windows"
       },
       "cacheVariables": {
+        "CMAKE_INSTALL_PREFIX": "${sourceDir}/dist/native/linux-x86_64",
         "LVJB_FETCH_FREETYPE": "OFF"
       }
     },
@@ -150,6 +151,67 @@
         "LVJB_BUILD_JAR": "OFF",
         "LVJB_BUILD_TESTS": "ON"
       }
+    },
+    {
+      "name": "base-wsl-aarch64-hanguang",
+      "hidden": true,
+      "inherits": "base",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      },
+      "toolchainFile": "${sourceDir}/cmake/toolchains/aarch64-hanguang.cmake",
+      "cacheVariables": {
+        "CMAKE_INSTALL_PREFIX": "${sourceDir}/dist/native/linux-aarch64",
+        "LVJB_FETCH_FREETYPE": "ON",
+        "LVJB_FETCH_SDL2": "ON",
+        "LVJB_BUILD_TESTS": "OFF"
+      }
+    },
+    {
+      "name": "wsl-aarch64-hanguang-sdl-release",
+      "displayName": "WSL1 aarch64 Hanguang SDL2 Release (FetchContent LVGL+FreeType+SDL2)",
+      "description": "Cross-compile for aarch64 Linux (/opt/hanguang/toolchain) in WSL1 with SDL2, FreeType, and LVGL via FetchContent",
+      "inherits": "base-wsl-aarch64-hanguang",
+      "binaryDir": "${sourceDir}/build/wsl-aarch64-hanguang-sdl-release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "LVJB_PORT": "sdl"
+      }
+    },
+    {
+      "name": "wsl-aarch64-hanguang-sdl-debug",
+      "displayName": "WSL1 aarch64 Hanguang SDL2 Debug (FetchContent LVGL+FreeType+SDL2)",
+      "description": "Cross-compile for aarch64 Linux (/opt/hanguang/toolchain) in WSL1 (Debug) with SDL2, FreeType, and LVGL via FetchContent",
+      "inherits": "base-wsl-aarch64-hanguang",
+      "binaryDir": "${sourceDir}/build/wsl-aarch64-hanguang-sdl-debug",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "LVJB_PORT": "sdl"
+      }
+    },
+    {
+      "name": "wsl-aarch64-hanguang-demos-release",
+      "displayName": "WSL1 aarch64 Hanguang SDL2 + All Demo JARs (Release)",
+      "description": "Cross-compile for aarch64 Linux (/opt/hanguang/toolchain) in WSL1 + all standalone demo fat-JARs",
+      "inherits": "wsl-aarch64-hanguang-sdl-release",
+      "binaryDir": "${sourceDir}/build/wsl-aarch64-hanguang-demos",
+      "cacheVariables": {
+        "LVJB_BUILD_DEMO": "ALL"
+      }
+    },
+    {
+      "name": "wsl-aarch64-hanguang-headless-release",
+      "displayName": "WSL1 aarch64 Hanguang Headless Release (FetchContent LVGL+FreeType)",
+      "description": "Cross-compile headless backend for aarch64 Linux (/opt/hanguang/toolchain) in WSL1",
+      "inherits": "base-wsl-aarch64-hanguang",
+      "binaryDir": "${sourceDir}/build/wsl-aarch64-hanguang-headless-release",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "LVJB_PORT": "headless",
+        "LVJB_FETCH_SDL2": "OFF"
+      }
     }
   ],
   "buildPresets": [
@@ -249,6 +311,30 @@
       "displayName": "Build POSIX C-Only (Release)",
       "inherits": "base-build-unix",
       "configurePreset": "unix-native-only"
+    },
+    {
+      "name": "wsl-aarch64-hanguang-sdl-release",
+      "displayName": "Build WSL1 aarch64 Hanguang SDL2 (Release)",
+      "inherits": "base-build-unix",
+      "configurePreset": "wsl-aarch64-hanguang-sdl-release"
+    },
+    {
+      "name": "wsl-aarch64-hanguang-sdl-debug",
+      "displayName": "Build WSL1 aarch64 Hanguang SDL2 (Debug)",
+      "inherits": "base-build-unix",
+      "configurePreset": "wsl-aarch64-hanguang-sdl-debug"
+    },
+    {
+      "name": "wsl-aarch64-hanguang-demos-release",
+      "displayName": "Build WSL1 aarch64 Hanguang SDL2 + All Demos (Release)",
+      "inherits": "base-build-unix",
+      "configurePreset": "wsl-aarch64-hanguang-demos-release"
+    },
+    {
+      "name": "wsl-aarch64-hanguang-headless-release",
+      "displayName": "Build WSL1 aarch64 Hanguang Headless (Release)",
+      "inherits": "base-build-unix",
+      "configurePreset": "wsl-aarch64-hanguang-headless-release"
     }
   ],
   "testPresets": [
@@ -345,6 +431,14 @@
       "steps": [
         { "type": "configure", "name": "unix-sdl-release" },
         { "type": "build", "name": "unix-sdl-release" }
+      ]
+    },
+    {
+      "name": "wsl-aarch64-hanguang-sdl",
+      "displayName": "WSL1 aarch64 Hanguang SDL2 Configure + Build",
+      "steps": [
+        { "type": "configure", "name": "wsl-aarch64-hanguang-sdl-release" },
+        { "type": "build", "name": "wsl-aarch64-hanguang-sdl-release" }
       ]
     }
   ]

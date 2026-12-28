@@ -13,14 +13,37 @@ set(_lvjb_valid_ports headless sdl win32)
 if(NOT LVJB_PORT IN_LIST _lvjb_valid_ports)
     message(FATAL_ERROR "Unknown LVJB_PORT='${LVJB_PORT}'. Expected one of: ${_lvjb_valid_ports}")
 endif()
+option(LVJB_FETCH_SDL2 "Build SDL2 from source via FetchContent instead of pkg-config" OFF)
+include(FetchContent)
 if(LVJB_PORT STREQUAL "sdl")
-    # LVGL's built-in SDL2 driver + pkg-config resolution (Termux ships sdl2)
     add_compile_definitions(LVJB_PORT_SDL=1)
-    set(LV_USE_PKG_CONFIG_SDL2 ON CACHE BOOL "" FORCE)
-    # LVGL links SDL2 PRIVATE into its static lib; the final shared link
-    # must carry -lSDL2 itself.
-    find_package(PkgConfig REQUIRED)
-    pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
+    if(LVJB_FETCH_SDL2)
+        add_compile_definitions(LVJB_SDL_HEADER_FLAT=1)
+        set(LV_USE_PKG_CONFIG_SDL2 OFF CACHE BOOL "" FORCE)
+        set(CONFIG_LV_USE_SDL OFF CACHE BOOL "" FORCE)
+        FetchContent_Declare(
+            sdl2
+            GIT_REPOSITORY https://github.schneider-electric.com/HMI-VijeoDesigner/sdl.git
+            GIT_TAG        main
+            GIT_SHALLOW    TRUE
+        )
+        set(SDL_SHARED           OFF CACHE BOOL "" FORCE)
+        set(SDL_STATIC           ON  CACHE BOOL "" FORCE)
+        set(SDL_STATIC_PIC       ON  CACHE BOOL "" FORCE)
+        set(SDL_TEST             OFF CACHE BOOL "" FORCE)
+        set(SDL2_DISABLE_INSTALL ON  CACHE BOOL "" FORCE)
+        set(SDL_LIBC             ON  CACHE BOOL "" FORCE)
+        FetchContent_MakeAvailable(sdl2)
+        set(LVJB_SDL2_LIB SDL2::SDL2-static)
+    else()
+        # LVGL's built-in SDL2 driver + pkg-config resolution (Termux/desktop ships sdl2)
+        set(LV_USE_PKG_CONFIG_SDL2 ON CACHE BOOL "" FORCE)
+        # LVGL links SDL2 PRIVATE into its static lib; the final shared link
+        # must carry -lSDL2 itself.
+        find_package(PkgConfig REQUIRED)
+        pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET sdl2)
+        set(LVJB_SDL2_LIB PkgConfig::SDL2)
+    endif()
 elseif(LVJB_PORT STREQUAL "win32")
     # LVGL's built-in Windows driver (native window, GDI, Win32 input).
     # lv_conf.h keys LV_USE_WINDOWS + LV_USE_OS=LV_OS_WINDOWS off this.
@@ -29,13 +52,13 @@ elseif(LVJB_PORT STREQUAL "win32")
     endif()
     add_compile_definitions(LVJB_PORT_WIN32=1)
 endif()
-option(LVJB_BUILD_JNI "Build JNI bridge into lvjb_native" OFF)
-option(LVJB_BUILD_JAR "Build lvjb.jar Java library" ${LVJB_BUILD_JNI})
+option(LVJB_BUILD_JNI "Build JNI bridge into lvjb_native (uses vendored JNI headers, no JDK required)" ON)
+option(LVJB_BUILD_JAR "Legacy: build lvjb.jar via CMake/Python (prefer Gradle: ./gradlew :lvjb-core:jar)" OFF)
 option(LVJB_BUILD_TESTS "Build native unit tests" ON)
 set(LVJB_BUILD_DEMO "" CACHE STRING
-    "Optional standalone demo fat-JAR to build: '' | Win11ExplorerApp | Win11SettingsApp | SmartHomeApp | WidgetsDemo | ALL")
+    "Legacy: standalone demo fat-JAR (prefer Gradle: ./gradlew :lvjb-demos:build)")
 set_property(CACHE LVJB_BUILD_DEMO PROPERTY STRINGS
-    "" Win11ExplorerApp Win11SettingsApp SmartHomeApp WidgetsDemo ALL)
+    "" SchneiderConfigApp Win11ExplorerApp Win11SettingsApp SmartHomeApp WidgetsDemo ALL)
 set(LVJB_DEMO_FONTS "" CACHE STRING
     "Optional semicolon-separated TTF/TTC font paths to embed into demo JAR(s) under assets/fonts/")
 
@@ -61,7 +84,6 @@ else()
 endif()
 option(LVJB_FETCH_FREETYPE "Build FreeType from source instead of pkg-config"
        ${_lvjb_fetch_ft_default})
-include(FetchContent)
 if(LVJB_FETCH_FREETYPE)
     # Release tarball (no git history, no submodules): far more robust
     # than a clone on slow links. Offline: -DFETCHCONTENT_SOURCE_DIR_FREETYPE=<dir>
@@ -122,6 +144,10 @@ if(LVJB_FETCH_FREETYPE)
     # to every consumer as $<LINK_ONLY:freetype>.
     target_link_libraries(lvgl PRIVATE freetype)
 endif()
+if(LVJB_PORT STREQUAL "sdl" AND LVJB_FETCH_SDL2)
+    # lv_sdl_window.c needs <SDL.h> from FetchContent SDL2
+    target_link_libraries(lvgl PRIVATE ${LVJB_SDL2_LIB})
+endif()
 
 # ---- OS services (threads/locks/time/atomics; lvjb_os.h) --------------------
 # The core and JNI layers are platform independent; this is the only place
@@ -169,7 +195,7 @@ target_link_libraries(lvjb_core PUBLIC lvgl lvjb_os ${LVJB_FREETYPE_LIB})
 add_library(lvjb_port STATIC native/src/port/lvjb_port_${LVJB_PORT}.c)
 target_link_libraries(lvjb_port PUBLIC lvjb_core)
 if(LVJB_PORT STREQUAL "sdl")
-    target_link_libraries(lvjb_port PUBLIC PkgConfig::SDL2)
+    target_link_libraries(lvjb_port PUBLIC ${LVJB_SDL2_LIB})
 endif()
 
 # ---- Shared lib + JNI ---------------------------------------------------------
@@ -181,24 +207,16 @@ target_link_libraries(lvjb_native PRIVATE lvjb_port)
 set_target_properties(lvjb_native PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}$<0:>")
 if(LVJB_BUILD_JNI)
-    # FindJNI fails on Termux/Android (no AWT native helper); we only need
-    # the headers. Locate jni.h under JAVA_HOME or the system include dir.
-    find_path(LVJB_JNI_INCLUDE_DIR jni.h
-        HINTS $ENV{JAVA_HOME}/include /usr/include
-              $ENV{PREFIX}/include)
-    if(NOT LVJB_JNI_INCLUDE_DIR)
-        message(FATAL_ERROR "jni.h not found; set JAVA_HOME")
+    # Use vendored JNI headers (GPLv2+Classpath exception from OpenJDK) so
+    # native/cross builds never require a target or host JDK installation.
+    set(_lvjb_jni_inc "${CMAKE_CURRENT_SOURCE_DIR}/native/include/jni")
+    if(WIN32)
+        set(_lvjb_jni_md "${_lvjb_jni_inc}/win32")
+    else()
+        set(_lvjb_jni_md "${_lvjb_jni_inc}/linux")
     endif()
-    # platform subdir (linux/darwin/win32); Android/Termux uses linux md
-    file(GLOB _jni_md_dirs "${LVJB_JNI_INCLUDE_DIR}/*")
-    set(_jni_md "")
-    foreach(d ${_jni_md_dirs})
-        if(IS_DIRECTORY ${d} AND EXISTS ${d}/jni_md.h)
-            list(APPEND _jni_md ${d})
-        endif()
-    endforeach()
     target_sources(lvjb_native PRIVATE native/src/jni/lvjb_jni.c)
-    target_include_directories(lvjb_native PRIVATE ${LVJB_JNI_INCLUDE_DIR} ${_jni_md})
+    target_include_directories(lvjb_native PRIVATE "${_lvjb_jni_inc}" "${_lvjb_jni_md}")
     target_compile_definitions(lvjb_native PRIVATE LVJB_WITH_JNI=1)
 endif()
 

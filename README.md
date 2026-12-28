@@ -25,27 +25,73 @@ Java ↔ LVGL binding with a **state-managed architecture** (NOT a 1:1 API mirro
 native/            C implementation (renderer + port layer + JNI bridge)
   include/lvjb/    Public C API of the binding (the ONLY headers codegen reads
                  alongside LVGL headers)
+  include/jni/     Vendored OpenJDK JNI headers (jni.h + win32/linux jni_md.h)
+                 so native/cross CMake builds never require a JDK
   src/core/        Platform-independent state-diff applier, registry, render loop
-  src/jni/         Platform-independent 4-method JNI bridge
+  src/jni/         Platform-independent 4-method JNI bridge + javac -h ABI header
   src/port/        Platform adapters (headless, SDL2, Win32; OS primitives in src/port/os/)
-java/              Java side: state model, widget tree, generated types
+cmake/toolchains/  Cross-compilation toolchains (e.g. aarch64-hanguang.cmake)
+java/              Java side: state model, widget tree, generated types, demos
+gradle/            Gradle multi-module build (:lvjb-core, :lvjb-natives, :lvjb-demos)
+assets/            Embedded demo resources (Lato, Ubuntu, FontAwesome 6, NotoSansSC TTFs)
 tools/codegen/     LVGL header parser -> Java source generator
-CMakeLists.txt     Root build (FetchContent for LVGL, JNI wiring)
+CMakeLists.txt     Native-only CMake build (FetchContent LVGL, FreeType, SDL2)
+CMakePresets.json  Preset matrix (Windows Win32/Headless, Linux SDL2, WSL1 aarch64)
+settings.gradle.kts / build.gradle.kts  Multi-module Java, native-JAR & demo fat-JAR build
 docs/              Design documents (design.md = architecture + lessons;
                  usage-manual.md = submit timing / frame contract rules)
 java/src/examples/ Sample applications (io.lvjb.examples) — OUTSIDE the
-                 library tree; compiled to build/example-classes so
-                 build/classes (the packaging unit) stays library-only
-java/src/demo/     Full-app demos (io.lvjb.demo) — same packaging boundary
+                 library tree
+java/src/demo/     Full-app demos (io.lvjb.demo) — packaged as runnable fat-JARs
 ```
 
-## Build (planned)
+## Build & Packaging (CMake Native + Gradle Java)
 
-- CMake >= 3.20, LVGL **v9.6.1** fetched via FetchContent (no system packages).
-- **Java: JDK >= 11, `java.base` module ONLY** (no AWT/Desktop, no third-party
-  runtime deps). Enforced by `tools/check-base-only.sh` (jdeps gate).
-- First milestone: SDL port on Linux/Termux-X11 for smoke tests; real
-  validation on aarch64 EGL/GLES targets.
+The build is cleanly decoupled between **CMake** (native shared libraries per target, zero JDK needed) and **Gradle 8.12+** (Java 11 bytecode via `--release 11`, JUnit 5 tests, platform classifier native JARs, and zero-config self-extracting demo JARs):
+
+### 1. Build Native Library (`liblvjb_native.so` / `lvjb_native.dll`)
+
+Native presets install into `dist/native/<os>-<arch>/`:
+
+```bash
+# Windows x64 (Win32 backend; LVGL + FreeType via FetchContent)
+cmake --workflow --preset win-win32
+cmake --install build/win-win32 --config Release
+
+# Linux x64 (SDL2 backend)
+cmake --workflow --preset unix-sdl
+cmake --install build/cm-sdl
+
+# WSL 1 -> aarch64 Linux (/opt/hanguang/toolchain; LVGL + FreeType + SDL2 Wayland shared via FetchContent)
+cmake --workflow --preset wsl-aarch64-hanguang-sdl
+cmake --install build/wsl-aarch64-hanguang-sdl-release
+```
+
+### 2. Build Java Core, Native Classifier JARs & Runnable Demo JARs
+
+```bash
+# Compiles Java 11 bytecode (--release 11; works with JDK 11, 17, or 21)
+gradle assembleDist
+
+# Optional: regenerate native/src/jni/io_lvjb_runtime_NativeBridge.h via javac -h
+gradle :lvjb-core:generateJniHeaders
+```
+
+Outputs under `dist/`:
+- `dist/java/lvjb.jar` — pure `java.base`-only Java 11 library
+- `dist/java/lvjb-natives-0.2.0-<os>-<arch>.jar` — platform native classifier JARs (`META-INF/native/<os>-<arch>/`)
+- `dist/demos/<Demo>.jar` — universal self-extracting demo JARs (bundle `lvjb-core`, demo classes, `assets/`, and all built platform natives)
+
+### 3. Run Any Demo (Zero `-Djava.library.path` Needed)
+
+`NativeBridge.loadLibrary()` automatically resolves `-Dlvjb.native.path` → `System.loadLibrary("lvjb_native")` → classpath extraction from `/META-INF/native/<os>-<arch>/`:
+
+```bash
+java -jar dist/demos/SchneiderConfigApp.jar
+java -Dlvjb.demo.width=480 -Dlvjb.demo.height=272 -jar dist/demos/SchneiderConfigApp.jar
+java -jar dist/demos/Win11SettingsApp.jar
+java -jar dist/demos/Win11ExplorerApp.jar
+```
 
 ## Java-side verification (one command)
 
@@ -120,7 +166,8 @@ Every feature ships a runnable example in `io.lvjb.examples`:
 | Declarative v2 (P0–P2): `HostPump` (`AutoCloseable` + LIFO effect disposal), wire `LVJB_VT_UNSET` conditional styling revert, `El.memo` downward skipping, `State.derived` equality short-circuit & unmount detach, `Remember.rememberValue` + slot pruning, `El.when` conditional children, `El.freeze`, typed factories & two-way `State` bindings | `DeclarativeV2Example` | yes |
 | **Complete UI application (`SmartHomeApp`)**: 5-screen modular Compose/SwiftUI-style app in `java/src/demo` (`io.lvjb.demo.smarthome`) — always-dark `ThemeScope` sidebar + Light/Dark workspace, cross-fade + slide page transitions, `StyleSlot` + `setTheme`, derived KPIs, per-card `Remember`, isolated `El.scope` + `El.canvas` gauge + `El.led`, `El.chart` + `El.table` + `El.spinner`, keyed list with exit transitions, `HostPump` | `SmartHomeApp` (`java/src/demo`) | yes |
 | **Windows 11 Settings (`Win11SettingsApp`)**: 6-page Fluent Design 2 clone in `java/src/demo` (`io.lvjb.demo.win11settings`) — left nav rail with profile avatar, search box & 3px Win11 accent indicator pill, sticky non-scrolling page headers + scrollable content bodies, cross-fade + slide page transitions, state-driven modal dialogs (`FluentDialog`), Home Bento grid + Canvas wallpaper preview, expandable System Display/Sound/Storage cards + Table, keyed Bluetooth list with exit fade, Network live Chart + isolated throughput scope, Personalization live Win11 desktop preview + Light/Dark & Accent swatches, Windows Update Spinner + history Table | `Win11SettingsApp` (`java/src/demo`) | yes |
-| **Windows 11 File Explorer (`Win11ExplorerApp`)**: multi-platform touch-friendly File Explorer in `java/src/demo` (`io.lvjb.demo.explorer`) — multi-tab browsing (`+` / close), cross-platform TTF fonts via `FontRegistry` (Segoe UI / Lato / DejaVu + NotoSansSC fallback), vector `El.canvas` hero icons & Fluent symbol badges, clickable breadcrumb bar, touch-first Command Bar replacing right-click menus, real `java.nio.file` Copy/Cut/Paste/Move-to/New Folder/Rename/Delete, Details (sticky sortable header) & Large Tiles views, and Fluent Properties / Move-to / Rename / Delete modal dialogs | `Win11ExplorerApp` (`java/src/demo`) | yes |
+| **Windows 11 File Explorer (`Win11ExplorerApp`)**: multi-platform touch-friendly File Explorer in `java/src/demo` (`io.lvjb.demo.explorer`) — multi-tab browsing (`+` / close), cross-platform TTF fonts via `FontRegistry` (Segoe UI / Lato / DejaVu + NotoSansSC fallback), vector `El.canvas` hero icons & Fluent symbol badges, clickable breadcrumb bar, touch-first Command Bar replacing right-click menus, real `java.nio.file` Copy/Cut/Paste/Move-to/New Folder/Rename/Delete, Details (sticky sortable header) & Large Tiles views, Fluent Touch Keyboard for New Folder / Rename, and Fluent Properties / Move-to / Rename / Delete modal dialogs | `Win11ExplorerApp` (`java/src/demo`) | yes |
+| **Schneider EcoStruxure HMI Configuration (`SchneiderConfigApp`)**: modernized Fluent Design 2 + Vijeo Designer HMI Configuration Menu in `java/src/demo` (`io.lvjb.demo.schneider`) — 6-resolution responsive layout (`1920x1080`, `1366x768`, `1280x800`, `1024x600`, `800x480`, `480x272`), single unified landscape command bar with Windows 11-style chevron breadcrumbs & top-left `← To Run Mode` button, JAR-embedded `Lato-Regular` + `Ubuntu-Medium` + `fa-solid-900` + `NotoSansSC` TTF fallback chain, Light/Dark themes, full Offline (1.0–1.8) / System (2.0–2.5) / Diagnostics (3.0–3.2) feature parity, modals, and dual-mode Numeric/IP + Full QWERTY on-screen keyboards | `SchneiderConfigApp` (`java/src/demo`) | yes |
 | SDL port smoke + real input (M4) | `SdlSmokeExample` | yes (`build/cm-sdl`) |
 
 Run all: `tools/run-examples.sh` (requires `tools/run-java-tests.sh` first;
