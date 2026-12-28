@@ -10,15 +10,13 @@ import io.lvjb.demo.smarthome.OverviewScreen;
 import io.lvjb.demo.smarthome.SettingsScreen;
 import io.lvjb.generated.LvAlign;
 import io.lvjb.runtime.EventDispatcher;
-import io.lvjb.runtime.Layout;
 import io.lvjb.runtime.NativeBridge;
-import io.lvjb.runtime.PropId;
 import io.lvjb.runtime.StateStore;
-import io.lvjb.runtime.StyleDescriptor;
 import io.lvjb.runtime.Transition;
 import io.lvjb.ui.Effects;
 import io.lvjb.ui.El;
 import io.lvjb.ui.HostPump;
+import io.lvjb.ui.Scaffold;
 import io.lvjb.ui.Theme;
 import io.lvjb.ui.ThemeScope;
 
@@ -73,13 +71,11 @@ public final class SmartHomeApp {
                 return () -> state.lifecycleLog.add("app-exit");
             });
 
-            return El.row(0).width(Layout.pct(100)).height(Layout.pct(100))
-                    .style(PLAIN_SLOT).scrollable(false).scrollbarMode(0)
-                    .children(
-                            ThemeScope.provide(Theme.DARK, () ->
-                                    sidebar(state, accent)),
-                            ThemeScope.provide(mainTheme, () ->
-                                    workspace(state, accent)));
+            return Scaffold.builder()
+                    .background(mainTheme.bg)
+                    .sideBar(ThemeScope.provide(Theme.DARK, () -> sidebar(state, accent)))
+                    .body(ThemeScope.provide(mainTheme, () -> workspace(state, accent)))
+                    .build();
         }, HostPump.DEFAULT_EVENT_BUF_RECORDS)) {
             pump.tick(); // mount
 
@@ -111,33 +107,33 @@ public final class SmartHomeApp {
         Theme t = ThemeScope.current();
         Page cur = state.page.get();
         return El.column(8).key("sidebar")
-                .width(SIDEBAR_W).height(Layout.pct(100)).padAll(16)
+                .width(SIDEBAR_W).fillMaxHeight().padAll(16)
                 .bgColor(t.bg).borderWidth(0).radius(0)
                 .scrollable(false).scrollbarMode(0)
                 .children(
-                        El.label().key("brand").text("SmartHome").textColor(t.text)
-                                .prop(PropId.TEXT_STYLE, StyleDescriptor.text(20, 0, 0, 0)),
+                        El.label().key("brand").text("SmartHome").textColor(t.text).fontSize(20),
                         El.label().key("active-pill")
                                 .text(state.activeDevices.get() + " devices active")
                                 .textColor(mutedOf(t)),
-                        El.box().key("sep").width(SIDEBAR_W - 32).height(1)
+                        El.box().key("sep").size(SIDEBAR_W - 32, 1)
                                 .bgColor(0xFF2E3440).borderWidth(0).radius(0),
                         navItem("nav-overview", "Overview", cur == Page.OVERVIEW, accent, () -> state.page.set(Page.OVERVIEW)),
                         navItem("nav-energy", "Energy", cur == Page.ENERGY, accent, () -> state.page.set(Page.ENERGY)),
                         navItem("nav-climate", "Climate", cur == Page.CLIMATE, accent, () -> state.page.set(Page.CLIMATE)),
                         navItem("nav-tasks", "Automations", cur == Page.AUTOMATIONS, accent, () -> state.page.set(Page.AUTOMATIONS)),
                         navItem("nav-settings", "Settings", cur == Page.SETTINGS, accent, () -> state.page.set(Page.SETTINGS)),
-                        El.spacer().key("nav-sp").style(PLAIN_SLOT).width(1).height(1),
+                        El.spacer().key("nav-sp").style(PLAIN_SLOT).size(1),
                         El.label().key("ver").text("lvjb v2 • java.base").textColor(mutedOf(t)));
     }
 
     private static El navItem(String key, String title, boolean selected, int accent, El.Handler onClick) {
         Theme t = ThemeScope.current();
         return El.button().key(key)
-                .width(Layout.pct(100)).height(36)
+                .fillMaxWidth().height(36)
                 .style(NAV_BTN_SLOT)
                 .transition(ANIM_BG)
                 .bgColor(selected ? accent : 0xFF252A34)
+                .pressedOpa(200)
                 .onClicked(onClick)
                 .children(El.label().text(title).textColor(t.text).align(LvAlign.LEFT_MID));
     }
@@ -161,15 +157,14 @@ public final class SmartHomeApp {
         // - Outgoing page defers DELETE via ANIM_PAGE_EXIT (fade -> 0) so both
         //   cross-fade smoothly without shifting layout.
         El pageSlot = El.column(12).key("page-" + cur.name())
-                .width(Layout.pct(100)).height(Layout.pct(100)).padAll(20)
+                .fillMaxSize().padAll(20)
                 .style(PLAIN_SLOT)
-                .prop(PropId.ANIM_TIMELINE, ANIM_PAGE_ENTER)
-                .prop(PropId.ANIM_PLAY, Transition.PLAYING)
+                .animTimeline(ANIM_PAGE_ENTER, Transition.PLAYING)
                 .transition(ANIM_PAGE_EXIT)
                 .children(screen);
 
         return El.stack().key("workspace")
-                .flexGrow(1).height(Layout.pct(100)).padAll(0)
+                .fillMaxSize().padAll(0)
                 .bgColor(t.bg).borderWidth(0).radius(0)
                 .scrollable(false).scrollbarMode(0)
                 .children(pageSlot);

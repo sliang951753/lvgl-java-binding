@@ -16,12 +16,12 @@ import io.lvjb.demo.schneider.SystemDiagPages;
 import io.lvjb.generated.LvAlign;
 import io.lvjb.generated.LvFlexAlign;
 import io.lvjb.runtime.EventDispatcher;
-import io.lvjb.runtime.Layout;
 import io.lvjb.runtime.NativeBridge;
 import io.lvjb.runtime.StateStore;
 import io.lvjb.ui.El;
 import io.lvjb.ui.Host;
 import io.lvjb.ui.HostPump;
+import io.lvjb.ui.Scaffold;
 import io.lvjb.ui.Theme;
 import io.lvjb.ui.ThemeScope;
 
@@ -85,7 +85,7 @@ public final class SchneiderConfigApp {
 
                     El scrollArea = El.column(0).key("se-scroll-" + s.navRevision)
                             .style(PLAIN_SLOT)
-                            .width(Layout.pct(100)).flexGrow(1)
+                            .fillMaxWidth().flexGrow(1)
                             .padAll(m.contentPad)
                             .scrollable(true)
                             .enterAnimation(ANIM_PAGE_ENTER)
@@ -93,27 +93,25 @@ public final class SchneiderConfigApp {
 
                     El rightPane = El.column(0).key("se-right")
                             .style(PLAIN_SLOT)
-                            .flexGrow(1).height(Layout.pct(100))
+                            .fillMaxSize()
                             .bgColor(canvasBg(t))
                             .scrollable(false).scrollbarMode(0)
                             .children(commandBar, hDivider(t).key("se-rdiv"), scrollArea);
 
-                    El shell = El.row(0).key("se-shell")
-                            .width(Layout.pct(100)).height(Layout.pct(100)).padAll(0).radius(0).borderWidth(0)
-                            .bgColor(canvasBg(t))
-                            .scrollable(false).scrollbarMode(0)
-                            .children(sidebar, vDivider(t).key("se-vdiv"), rightPane);
+                    El sideWithDivider = El.row(0).key("se-side-wrap")
+                            .width(m.sidebarW + 1).fillMaxHeight().padAll(0).radius(0).borderWidth(0)
+                            .bgColor(canvasBg(t)).scrollable(false).scrollbarMode(0)
+                            .children(sidebar, vDivider(t).key("se-vdiv"));
 
-                    return El.stack()
-                            .width(Layout.pct(100)).height(Layout.pct(100)).padAll(0)
-                            .bgColor(canvasBg(t)).borderWidth(0).radius(0)
-                            .scrollable(false).scrollbarMode(0)
-                            .children(
-                                    shell,
-                                    El.when(s.modal != ModalKind.NONE,
-                                            () -> ConfigOverlays.modalOverlay(s, configStore, m, t)),
-                                    El.when(s.kbOpen,
-                                            () -> ConfigOverlays.keyboardOverlay(s, configStore, m, t)));
+                    return Scaffold.builder()
+                            .background(canvasBg(t))
+                            .sideBar(sideWithDivider)
+                            .body(rightPane)
+                            .snackbar(El.when(s.kbOpen,
+                                    () -> ConfigOverlays.keyboardOverlay(s, configStore, m, t)))
+                            .dialog(El.when(s.modal != ModalKind.NONE,
+                                    () -> ConfigOverlays.modalOverlay(s, configStore, m, t)))
+                            .build();
                 });
             }, HostPump.DEFAULT_EVENT_BUF_RECORDS)) {
                 hostRef[0] = pump.host();
@@ -141,14 +139,14 @@ public final class SchneiderConfigApp {
                                   LayoutMetrics m, Theme t) {
         El runModeHeader = m.iconOnlyRail
                 ? El.box().key("se-runmode-btn")
-                        .width(Layout.pct(100)).height(m.headerH).padAll(0).radius(0).borderWidth(0)
-                        .bgColor(brandBarBg(t)).clickable(true)
+                        .fillMaxWidth().height(m.headerH).padAll(0).radius(0).borderWidth(0)
+                        .bgColor(brandBarBg(t)).pressedOpa(210).clickable(true)
                         .scrollable(false).scrollbarMode(0)
                         .onClicked(() -> dispatch.accept(new OpenModal(ModalKind.RUN_MODE)))
                         .children(icon("\uF060", 15, 0xFFFFFFFF).align(LvAlign.CENTER))
                 : El.box().key("se-runmode-btn")
-                        .width(Layout.pct(100)).height(m.headerH).padAll(0).radius(0).borderWidth(0)
-                        .bgColor(brandBarBg(t)).clickable(true)
+                        .fillMaxWidth().height(m.headerH).padAll(0).radius(0).borderWidth(0)
+                        .bgColor(brandBarBg(t)).pressedOpa(210).clickable(true)
                         .scrollable(false).scrollbarMode(0)
                         .onClicked(() -> dispatch.accept(new OpenModal(ModalKind.RUN_MODE)))
                         .children(
@@ -173,20 +171,20 @@ public final class SchneiderConfigApp {
 
         El navScroll = El.column(3).key("se-nav-scroll")
                 .style(PLAIN_SLOT)
-                .width(Layout.pct(100)).flexGrow(1)
+                .fillMaxWidth().flexGrow(1)
                 .padAll(m.iconOnlyRail ? 0 : 8)
                 .scrollable(true)
                 .children(navItems.toArray(new El[0]));
 
         El themeToggle = m.iconOnlyRail
                 ? El.box().key("se-theme-bar")
-                        .width(Layout.pct(100)).height(38).padAll(0).radius(0).borderWidth(0)
-                        .bgColor(sidebarBg(t)).clickable(true)
+                        .fillMaxWidth().height(38).padAll(0).radius(0).borderWidth(0)
+                        .bgColor(sidebarBg(t)).pressedOpa(210).clickable(true)
                         .scrollable(false).scrollbarMode(0)
                         .onClicked(() -> dispatch.accept(new ToggleDarkMode()))
                         .children(icon(s.darkMode ? "\uF186" : "\uF185", 14, t.accent).align(LvAlign.CENTER))
                 : El.row(m.sidebarW <= 160 ? 6 : 10).key("se-theme-bar")
-                        .width(Layout.pct(100)).height(m.headerH - 2).padAll(0).radius(0).borderWidth(0)
+                        .fillMaxWidth().height(m.headerH - 2).padAll(0).radius(0).borderWidth(0)
                         .bgColor(sidebarBg(t))
                         .mainAlign(LvFlexAlign.ALIGN_CENTER)
                         .crossAlign(LvFlexAlign.ALIGN_CENTER)
@@ -197,7 +195,7 @@ public final class SchneiderConfigApp {
                                 icon("\uF186", 13, s.darkMode ? t.accent : mutedText(t)));
 
         return El.column(0).key("se-sidebar")
-                .width(m.sidebarW).height(Layout.pct(100)).padAll(0).radius(0).borderWidth(0)
+                .width(m.sidebarW).fillMaxHeight().padAll(0).radius(0).borderWidth(0)
                 .bgColor(sidebarBg(t))
                 .scrollable(false).scrollbarMode(0)
                 .children(runModeHeader, hDivider(t).key("se-nd0"), navScroll, hDivider(t).key("se-nd4"), themeToggle);
@@ -247,21 +245,21 @@ public final class SchneiderConfigApp {
         }
 
         El leftCrumbs = El.row(m.iconOnlyRail ? 6 : 10).style(PLAIN_SLOT)
-                .width(Layout.contentSize()).height(Layout.contentSize())
+                .wrapContentSize()
                 .align(LvAlign.LEFT_MID).x(m.contentPad)
                 .crossAlign(LvFlexAlign.ALIGN_CENTER)
                 .scrollable(false).scrollbarMode(0)
                 .children(crumbs.toArray(new El[0]));
 
         El rightActions = El.row(8).style(PLAIN_SLOT)
-                .width(Layout.contentSize()).height(Layout.contentSize())
+                .wrapContentSize()
                 .align(LvAlign.RIGHT_MID).x(-m.contentPad)
                 .crossAlign(LvFlexAlign.ALIGN_CENTER)
                 .scrollable(false).scrollbarMode(0)
                 .children(rightGroup.toArray(new El[0]));
 
         return El.box().key("se-cmdbar")
-                .width(Layout.pct(100)).height(m.headerH)
+                .fillMaxWidth().height(m.headerH)
                 .padAll(0).radius(0).borderWidth(0)
                 .bgColor(topBarBg(t))
                 .clickable(false)
@@ -271,7 +269,8 @@ public final class SchneiderConfigApp {
 
     private static El crumbLink(String label, int px, int color, El.Handler onClick) {
         return El.row(0).style(PLAIN_SLOT)
-                .width(Layout.contentSize()).height(Layout.contentSize())
+                .wrapContentSize()
+                .pressedOpa(190)
                 .clickable(true)
                 .crossAlign(LvFlexAlign.ALIGN_CENTER)
                 .scrollable(false).scrollbarMode(0)
@@ -304,23 +303,23 @@ public final class SchneiderConfigApp {
 
         if (m.iconOnlyRail) {
             return El.box().key(key)
-                    .width(Layout.pct(100)).height(m.navItemH).padAll(0).radius(0).borderWidth(0)
-                    .bgColor(bg).clickable(true)
+                    .fillMaxWidth().height(m.navItemH).padAll(0).radius(0).borderWidth(0)
+                    .bgColor(bg).pressedOpa(210).clickable(true)
                     .scrollable(false).scrollbarMode(0)
                     .onClicked(onClick)
                     .children(
                             icon(glyph, 15, selected ? t.accent : mutedText(t)).align(LvAlign.CENTER),
-                            El.box().width(selected ? 3 : 0).height(22).padAll(0).radius(2).borderWidth(0)
+                            El.box().size(selected ? 3 : 0, 22).padAll(0).radius(2).borderWidth(0)
                                     .bgColor(t.accent).align(LvAlign.LEFT_MID).clickable(false));
         }
 
         return El.box().key(key)
-                .width(Layout.pct(100)).height(m.navItemH).padAll(0).radius(6).borderWidth(0)
-                .bgColor(bg).clickable(true)
+                .fillMaxWidth().height(m.navItemH).padAll(0).radius(6).borderWidth(0)
+                .bgColor(bg).pressedOpa(210).clickable(true)
                 .scrollable(false).scrollbarMode(0)
                 .onClicked(onClick)
                 .children(
-                        El.box().width(selected ? 3 : 0).height(18).padAll(0).radius(2).borderWidth(0)
+                        El.box().size(selected ? 3 : 0, 18).padAll(0).radius(2).borderWidth(0)
                                 .bgColor(t.accent).align(LvAlign.LEFT_MID).x(4).clickable(false),
                         icon(glyph, m.bodyPx, selected ? t.accent : mutedText(t)).align(LvAlign.LEFT_MID).x(14),
                         (selected ? boldText(label, m.bodyPx, fg) : text(label, m.bodyPx, fg))
@@ -332,12 +331,12 @@ public final class SchneiderConfigApp {
         int bg = selected ? subtleBg(t) : sidebarBg(t);
         int fg = selected ? t.accent : mutedText(t);
         return El.box().key(key)
-                .width(Layout.pct(100)).height(m.subNavH).padAll(0).radius(6).borderWidth(0)
-                .bgColor(bg).clickable(true)
+                .fillMaxWidth().height(m.subNavH).padAll(0).radius(6).borderWidth(0)
+                .bgColor(bg).pressedOpa(210).clickable(true)
                 .scrollable(false).scrollbarMode(0)
                 .onClicked(onClick)
                 .children(
-                        El.box().width(selected ? 3 : 0).height(14).padAll(0).radius(2).borderWidth(0)
+                        El.box().size(selected ? 3 : 0, 14).padAll(0).radius(2).borderWidth(0)
                                 .bgColor(t.accent).align(LvAlign.LEFT_MID).x(18).clickable(false),
                         (selected ? boldText(label, m.subPx, fg) : text(label, m.subPx, fg))
                                 .align(LvAlign.LEFT_MID).x(32));

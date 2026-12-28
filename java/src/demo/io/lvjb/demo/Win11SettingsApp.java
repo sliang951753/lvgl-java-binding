@@ -32,6 +32,7 @@ import io.lvjb.ui.Effects;
 import io.lvjb.ui.El;
 import io.lvjb.ui.FocusGroupScope;
 import io.lvjb.ui.HostPump;
+import io.lvjb.ui.Scaffold;
 import io.lvjb.ui.Theme;
 import io.lvjb.ui.ThemeScope;
 import io.lvjb.ui.draw.Brush;
@@ -99,26 +100,16 @@ public final class Win11SettingsApp {
             boolean kbOpen = state.keyboardOpen.get() && dialog == null;
 
             return ThemeScope.provide(theme, () ->
-                    El.stack().width(Layout.pct(100)).height(Layout.pct(100)).padAll(0)
-                            .bgColor(theme.bg).borderWidth(0).radius(0)
-                            .scrollable(false).scrollbarMode(0)
-                            .children(
-                                    FocusGroupScope.provide(1, () ->
-                                            El.column(0).key("w11-shell").width(Layout.pct(100)).height(Layout.pct(100))
-                                                    .bgColor(theme.bg).borderWidth(0).radius(0).padAll(0)
-                                                    .scrollable(false).scrollbarMode(0)
-                                                    .children(
-                                                            topBar(state, accent),
-                                                            El.row(0).key("w11-body-split").style(PLAIN_SLOT)
-                                                                    .width(Layout.pct(100)).flexGrow(1)
-                                                                    .scrollable(false).scrollbarMode(0)
-                                                                    .children(
-                                                                            navRail(state, accent),
-                                                                            contentPane(state, accent, curW - NAV_W)))),
-                                    El.when(kbOpen, () -> FluentKeyboard.overlay(state, accent)),
-                                    El.when(dialog != null, () ->
-                                            FocusGroupScope.provide(2, () ->
-                                                    modalOverlay(state, dialog, accent, curW, curH)))));
+                    Scaffold.builder()
+                            .background(theme.bg)
+                            .topBar(topBar(state, accent))
+                            .sideBar(navRail(state, accent))
+                            .body(FocusGroupScope.provide(1, () -> contentPane(state, accent, curW - NAV_W)))
+                            .snackbar(El.when(kbOpen, () -> FluentKeyboard.overlay(state, accent)))
+                            .dialog(El.when(dialog != null, () ->
+                                    FocusGroupScope.provide(2, () ->
+                                            modalOverlay(state, dialog, accent, curW, curH))))
+                            .build());
         }, HostPump.DEFAULT_EVENT_BUF_RECORDS)) {
             hostRef[0] = pump.host();
             pump.tick(); // mount
@@ -151,32 +142,32 @@ public final class Win11SettingsApp {
         Theme t = ThemeScope.current();
         boolean backEnabled = state.canGoBack();
         return El.row(12).key("w11-topbar")
-                .width(Layout.pct(100)).height(48).padAll(8)
+                .fillMaxWidth().height(48).padAll(8)
                 .bgColor(t.bg).borderWidth(0).radius(0)
                 .crossAlign(LvFlexAlign.ALIGN_CENTER)
                 .scrollable(false).scrollbarMode(0)
                 .children(
                         // Back arrow button (active on sub-pages and non-Home sections)
-                        El.button().key("w11-back").width(34).height(32).padAll(0).radius(6)
-                                .bgColor(t.bg).borderWidth(0)
+                        El.button().key("w11-back").size(34, 32).padAll(0).radius(6)
+                                .bgColor(t.bg).borderWidth(0).pressedOpa(190)
                                 .onClicked(backEnabled ? state::goBack : () -> {})
                                 .children(El.label().text(SYM_BACK)
                                         .textColor(backEnabled ? t.text : secondaryText(t))
                                         .align(LvAlign.CENTER)),
-                        El.label().key("w11-app-title").text("Settings").textColor(t.text)
-                                .prop(PropId.TEXT_STYLE, StyleDescriptor.text(14, 0, 0, 0)),
+                        El.label().key("w11-app-title").text("Settings").textColor(t.text).fontSize(14),
                         El.spacer().key("tb-sp1").style(PLAIN_SLOT).height(1).flexGrow(1),
                         // Centered Win11 24H2 pill-shaped "Find a setting" search bar
                         // Focusing or tapping pops up the Fluent Design 2 on-screen touch keyboard.
                         El.textArea().key("nav-search")
-                                .width(380).height(34)
+                                .size(380, 34)
                                 .bgColor(inputBg(t))
                                 .textColor(t.text)
-                                .borderWidth(1).prop(PropId.BORDER_COLOR, Color.of(
-                                        state.keyboardOpen.get() ? accent : dividerColor(t)))
+                                .borderWidth(1)
+                                .borderColor(state.keyboardOpen.get() ? accent : dividerColor(t))
+                                .focusedBorderColor(accent)
                                 .prop(PropId.ONE_LINE, 1)
                                 .prop(PropId.PLACEHOLDER, "Find a setting")
-                                .prop(PropId.TEXT, state.searchQuery.get())
+                                .text(state.searchQuery.get())
                                 .radius(17)
                                 .onFocused(() -> state.keyboardOpen.set(true))
                                 .onClicked(() -> state.keyboardOpen.set(true)),
@@ -249,9 +240,10 @@ public final class Win11SettingsApp {
                               boolean selected, int accent, El.Handler onClick) {
         Theme t = ThemeScope.current();
         return El.row(10).key(key)
-                .width(Layout.pct(100)).height(38).padAll(8).radius(6)
+                .fillMaxWidth().height(38).padAll(8).radius(6)
                 .borderWidth(0)
-                .prop(PropId.CLICKABLE, 1)
+                .clickable(true)
+                .pressedOpa(200)
                 .crossAlign(LvFlexAlign.ALIGN_CENTER)
                 .scrollable(false).scrollbarMode(0)
                 .focusable()

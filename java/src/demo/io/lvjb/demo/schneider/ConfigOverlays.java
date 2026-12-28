@@ -6,6 +6,7 @@ import io.lvjb.demo.schneider.ConfigTheme.LayoutMetrics;
 import io.lvjb.generated.LvAlign;
 import io.lvjb.generated.LvFlexAlign;
 import io.lvjb.runtime.Layout;
+import io.lvjb.ui.DialogHost;
 import io.lvjb.ui.El;
 import io.lvjb.ui.Theme;
 
@@ -89,7 +90,10 @@ public final class ConfigOverlays {
                                 .mainAlign(LvFlexAlign.ALIGN_END)
                                 .children(actions.toArray(new El[0])));
 
-        return modalBackdrop("se-modal", () -> {}, card);
+        return DialogHost.show(true, DialogHost.DEFAULT_SCRIM_ARGB, 0,
+                secondaryText != null && onSecondary != null ? onSecondary : onPrimary,
+                onPrimary,
+                () -> card).key("se-modal");
     }
 
     private static El hiddenWifiDialog(ConfigState s, Consumer<ConfigIntent> dispatch, LayoutMetrics m, Theme t) {
@@ -123,20 +127,10 @@ public final class ConfigOverlays {
                                         button("Connect", m.compactModal ? 96 : 116, m.btnH, true,
                                                 () -> dispatch.accept(new JoinHiddenWifi()), m, t)));
 
-        return modalBackdrop("se-modal", () -> dispatch.accept(new DismissModal()), card);
-    }
-
-    private static El modalBackdrop(String key, El.Handler onScrim, El card) {
-        El scrim = El.box().key(key + "-scrim")
-                .width(Layout.pct(100)).height(Layout.pct(100)).padAll(0).radius(0).borderWidth(0)
-                .bgColor(0x88000000).clickable(true)
-                .scrollable(false).scrollbarMode(0)
-                .onClicked(onScrim);
-        return El.stack().key(key)
-                .width(Layout.pct(100)).height(Layout.pct(100)).padAll(0)
-                .style(PLAIN_SLOT)
-                .scrollable(false).scrollbarMode(0)
-                .children(scrim, card);
+        return DialogHost.show(true, DialogHost.DEFAULT_SCRIM_ARGB, 0,
+                () -> dispatch.accept(new DismissModal()),
+                () -> dispatch.accept(new JoinHiddenWifi()),
+                () -> card).key("se-modal");
     }
 
     public static El keyboardOverlay(ConfigState s, Consumer<ConfigIntent> dispatch, LayoutMetrics m, Theme t) {
@@ -270,7 +264,7 @@ public final class ConfigOverlays {
     private static El kbFlexKey(String label, int bg, int border, int fg,
                                 LayoutMetrics m, El.Handler onClick) {
         return El.box().flexGrow(1).height(m.kbKeyH).padAll(0).radius(5)
-                .bgColor(bg).borderWidth(1).borderColor(border)
+                .bgColor(bg).borderWidth(1).borderColor(border).pressedOpa(190)
                 .clickable(true).scrollable(false).scrollbarMode(0)
                 .onClicked(onClick)
                 .children(text(label, m.kbFontPx, fg).align(LvAlign.CENTER));
@@ -278,8 +272,8 @@ public final class ConfigOverlays {
 
     private static El kbKey(String label, int width, int height, int bg, int border, int fg,
                             int fontPx, El.Handler onClick) {
-        return El.box().width(width).height(height).padAll(0).radius(5)
-                .bgColor(bg).borderWidth(1).borderColor(border)
+        return El.box().size(width, height).padAll(0).radius(5)
+                .bgColor(bg).borderWidth(1).borderColor(border).pressedOpa(190)
                 .clickable(true).scrollable(false).scrollbarMode(0)
                 .onClicked(onClick)
                 .children(text(label, fontPx, fg).align(LvAlign.CENTER));

@@ -11,6 +11,7 @@ import io.lvjb.runtime.Layout;
 import io.lvjb.runtime.PropId;
 import io.lvjb.runtime.StyleDescriptor;
 import io.lvjb.runtime.Transition;
+import io.lvjb.ui.DialogHost;
 import io.lvjb.ui.El;
 import io.lvjb.ui.Theme;
 import io.lvjb.ui.ThemeScope;
@@ -318,28 +319,21 @@ public final class ExplorerDialogs {
         int cardBg   = isDark(t) ? 0xFF2B2B2B : 0xFFFFFFFF;
         int footerBg = isDark(t) ? 0xFF202020 : 0xFFF3F3F3;
 
-        El scrim = El.box().key(key + "-scrim")
-                .width(Layout.pct(100)).height(Layout.pct(100)).padAll(0).radius(0).borderWidth(0)
-                .bgColor(0x88000000)
-                .prop(PropId.CLICKABLE, 1)
-                .scrollable(false).scrollbarMode(0)
-                .onClicked(onDismiss);
-
         // Pinned title + scrollable body: the title is a fixed first child of
         // the (non-scrolling) content column; only the inner body scrolls, so
         // the heading never scrolls away / clips on small screens. The column
         // gap keeps the original title->body spacing; desktop stays content-sized.
         El innerBody = El.column(0)
                 .style(PLAIN_SLOT)
-                .width(Layout.pct(100))
-                .height(Layout.contentSize())
+                .fillMaxWidth()
+                .wrapContentHeight()
                 .flexGrow(compact ? 1 : 0)
                 .scrollable(compact)
                 .children(body);
 
         El content = El.column(compact ? 8 : 12).key(key + "-body")
                 .style(PLAIN_SLOT)
-                .width(Layout.pct(100))
+                .fillMaxWidth()
                 .height(compact ? Layout.pct(100) : Layout.contentSize())
                 .flexGrow(compact ? 1 : 0)
                 .padAll(contentPad)
@@ -348,9 +342,9 @@ public final class ExplorerDialogs {
 
         List<El> footerBtns = new ArrayList<>();
         if (primaryLabel != null && onPrimary != null) {
-            footerBtns.add(El.row(0).key(key + "-ok").width(Layout.contentSize()).height(btnH).padAll(compact ? 8 : 12).radius(6)
-                    .bgColor(primaryColor).borderWidth(0)
-                    .prop(PropId.CLICKABLE, 1)
+            footerBtns.add(El.row(0).key(key + "-ok").wrapContentWidth().height(btnH).padAll(compact ? 8 : 12).radius(6)
+                    .bgColor(primaryColor).borderWidth(0).pressedOpa(200)
+                    .clickable(true)
                     .mainAlign(LvFlexAlign.ALIGN_CENTER)
                     .crossAlign(LvFlexAlign.ALIGN_CENTER)
                     .scrollable(false).scrollbarMode(0)
@@ -358,10 +352,9 @@ public final class ExplorerDialogs {
                     .children(styledText(primaryLabel, compact ? 12 : 13, true, 0xFFFFFFFF)));
         }
         if (secondaryLabel != null) {
-            footerBtns.add(El.row(0).key(key + "-cancel").width(Layout.contentSize()).height(btnH).padAll(compact ? 8 : 12).radius(6)
-                    .bgColor(cardBg).borderWidth(1)
-                    .prop(PropId.BORDER_COLOR, Color.of(dividerColor(t)))
-                    .prop(PropId.CLICKABLE, 1)
+            footerBtns.add(El.row(0).key(key + "-cancel").wrapContentWidth().height(btnH).padAll(compact ? 8 : 12).radius(6)
+                    .bgColor(cardBg).borderWidth(1).borderColor(dividerColor(t)).pressedOpa(200)
+                    .clickable(true)
                     .mainAlign(LvFlexAlign.ALIGN_CENTER)
                     .crossAlign(LvFlexAlign.ALIGN_CENTER)
                     .scrollable(false).scrollbarMode(0)
@@ -370,7 +363,7 @@ public final class ExplorerDialogs {
         }
 
         El footer = El.row(10).key(key + "-footer")
-                .width(Layout.pct(100)).height(Layout.contentSize())
+                .fillMaxWidth().wrapContentHeight()
                 .padAll(footerPad).radius(0).borderWidth(0)
                 .bgColor(footerBg)
                 .mainAlign(LvFlexAlign.ALIGN_END)
@@ -379,23 +372,19 @@ public final class ExplorerDialogs {
                 .children(footerBtns.toArray(new El[0]));
 
         El surface = El.column(0).key(key + "-surface")
-                .width(cardW).height(cardH).padAll(0)
+                .size(cardW, cardH).padAll(0)
                 .align(shiftUpForKeyboard ? LvAlign.TOP_MID : LvAlign.CENTER)
                 .y(shiftUpForKeyboard ? 16 : 0)
                 .bgColor(cardBg).radius(8)
-                .borderWidth(1).prop(PropId.BORDER_COLOR, Color.of(dividerColor(t)))
-                .prop(PropId.SHADOW, StyleDescriptor.shadow(28, 0, 10, 0, Color.of(0xFF000000), 115))
-                .prop(PropId.CLICKABLE, 1)
-                .prop(PropId.ANIM_TIMELINE, ANIM_MODAL_ENTER)
-                .prop(PropId.ANIM_PLAY, Transition.PLAYING)
+                .borderWidth(1).borderColor(dividerColor(t))
+                .shadow(28, 0, 10, 0, 0xFF000000, 115)
+                .clickable(true)
+                .animTimeline(ANIM_MODAL_ENTER, Transition.PLAYING)
                 .scrollable(false).scrollbarMode(0)
                 .children(content, hDivider(dividerColor(t)).key(key + "-div"), footer);
 
-        return El.stack().key(key)
-                .width(Layout.pct(100)).height(Layout.pct(100)).padAll(0)
-                .style(PLAIN_SLOT)
-                .scrollable(false).scrollbarMode(0)
-                .children(scrim, surface);
+        return DialogHost.show(true, DialogHost.DEFAULT_SCRIM_ARGB, 0,
+                onDismiss, onPrimary, () -> surface).key(key);
     }
 
     private static El propRow(String label, String value, Theme t) {

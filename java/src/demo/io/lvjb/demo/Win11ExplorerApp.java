@@ -21,6 +21,7 @@ import io.lvjb.runtime.NativeBridge;
 import io.lvjb.runtime.StateStore;
 import io.lvjb.ui.El;
 import io.lvjb.ui.HostPump;
+import io.lvjb.ui.Scaffold;
 import io.lvjb.ui.Theme;
 import io.lvjb.ui.ThemeScope;
 
@@ -102,12 +103,12 @@ public final class Win11ExplorerApp {
                     El workspace = compact
                             ? El.stack().key("exp-workspace")
                                     .style(PLAIN_SLOT)
-                                    .width(Layout.pct(100)).flexGrow(1)
+                                    .fillMaxWidth().flexGrow(1)
                                     .scrollable(false).scrollbarMode(0)
                                     .children(
                                             // base layer: icon rail + content (full width)
                                             El.row(0).key("exp-base").style(PLAIN_SLOT)
-                                                    .width(Layout.pct(100)).height(Layout.pct(100))
+                                                    .fillMaxSize()
                                                     .scrollable(false).scrollbarMode(0)
                                                     .children(
                                                             ExplorerChrome.tabRail(state, accent),
@@ -116,11 +117,11 @@ public final class Win11ExplorerApp {
                                             ExplorerChrome.tabRailOverlay(state, accent))
                             : El.row(0).key("exp-workspace")
                                     .style(PLAIN_SLOT)
-                                    .width(Layout.pct(100)).flexGrow(1)
+                                    .fillMaxWidth().flexGrow(1)
                                     .scrollable(false).scrollbarMode(0)
                                     .children(
                                             FileViews.sidebar(state, tab, accent),
-                                            El.box().key("exp-vdiv").width(1).height(Layout.pct(100))
+                                            El.box().key("exp-vdiv").width(1).fillMaxHeight()
                                                     .padAll(0).radius(0).borderWidth(0).bgColor(dividerColor(theme)),
                                             FileViews.mainPane(state, tab, accent, false, curW - 211));
 
@@ -149,20 +150,19 @@ public final class Win11ExplorerApp {
                     shellKids.add(ExplorerChrome.statusBar(state, tab, accent, compact));
 
                     El shell = El.column(0).key("exp-shell")
-                            .width(Layout.pct(100)).height(Layout.pct(100)).padAll(0).radius(0).borderWidth(0)
+                            .fillMaxSize().padAll(0).radius(0).borderWidth(0)
                             .bgColor(theme.bg)
                             .scrollable(false).scrollbarMode(0)
                             .children(shellKids.toArray(new El[0]));
 
-                    return El.stack().width(Layout.pct(100)).height(Layout.pct(100)).padAll(0)
-                            .bgColor(theme.bg).borderWidth(0).radius(0)
-                            .scrollable(false).scrollbarMode(0)
-                            .children(
-                                    shell,
-                                    El.when(dlg != null, () ->
-                                            ExplorerDialogs.render(state, dlg, accent, curW, curH)),
-                                    El.when(state.keyboardOpen.get(), () ->
-                                            ExplorerKeyboard.overlay(state, accent)));
+                    return Scaffold.builder()
+                            .background(theme.bg)
+                            .body(shell)
+                            .snackbar(El.when(state.keyboardOpen.get(), () ->
+                                    ExplorerKeyboard.overlay(state, accent)))
+                            .dialog(El.when(dlg != null, () ->
+                                    ExplorerDialogs.render(state, dlg, accent, curW, curH)))
+                            .build();
                 });
             }, HostPump.DEFAULT_EVENT_BUF_RECORDS)) {
                 hostRef[0] = pump.host();

@@ -80,7 +80,7 @@ public final class Scaffold {
         public El build() {
             int bg = backgroundArgb != null ? backgroundArgb : ThemeScope.current().bg;
 
-            El bodySlot = El.box()
+            El bodySlot = El.box().key("__scaf_body")
                     .fillMaxHeight()
                     .flexGrow(1)
                     .padAll(0)
@@ -93,10 +93,8 @@ public final class Scaffold {
 
             El middle;
             if (sideBar != null) {
-                El sb = sideBar;
-                El bs = bodySlot;
-                if (sb.key != null) bs = bs.key("__scaf_body");
-                middle = El.row(0)
+                El sb = sideBar.key != null ? sideBar : sideBar.key("__scaf_side");
+                middle = El.row(0).key("__scaf_mid")
                         .fillMaxWidth()
                         .flexGrow(1)
                         .padAll(0)
@@ -105,9 +103,9 @@ public final class Scaffold {
                         .bgColor(0x00000000)
                         .scrollable(false)
                         .scrollbarMode(0)
-                        .children(sb, bs);
+                        .children(sb, bodySlot);
             } else {
-                middle = El.box()
+                middle = El.box().key("__scaf_mid")
                         .fillMaxWidth()
                         .flexGrow(1)
                         .padAll(0)
@@ -119,15 +117,10 @@ public final class Scaffold {
                         .children(body);
             }
 
-            El tb = topBar;
-            El bb = bottomBar;
-            if ((tb != null && tb.key != null) || (bb != null && bb.key != null)) {
-                if (tb != null && tb.key == null) tb = tb.key("__scaf_top");
-                middle = middle.key("__scaf_mid");
-                if (bb != null && bb.key == null) bb = bb.key("__scaf_bot");
-            }
+            El tb = topBar == null ? null : (topBar.key != null ? topBar : topBar.key("__scaf_top"));
+            El bb = bottomBar == null ? null : (bottomBar.key != null ? bottomBar : bottomBar.key("__scaf_bot"));
 
-            El chrome = El.column(0)
+            El chrome = El.column(0).key("__scaf_chrome")
                     .fillMaxSize()
                     .padAll(0)
                     .radius(0)
@@ -137,13 +130,8 @@ public final class Scaffold {
                     .scrollbarMode(0)
                     .children(tb, middle, bb);
 
-            El sn = snackbar;
-            El dl = dialog;
-            if ((sn != null && sn.key != null) || (dl != null && dl.key != null)) {
-                chrome = chrome.key("__scaf_chrome");
-                if (sn != null && sn.key == null) sn = sn.key("__scaf_snack");
-                if (dl != null && dl.key == null) dl = dl.key("__scaf_dlg");
-            }
+            El sn = snackbar == null ? null : (snackbar.key != null ? snackbar : snackbar.key("__scaf_snack"));
+            El dl = dialog == null ? null : (dialog.key != null ? dialog : dialog.key("__scaf_dlg"));
 
             El root = El.stack()
                     .fillMaxSize()

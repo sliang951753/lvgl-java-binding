@@ -17,7 +17,6 @@ public final class DialogHost {
 
     public static final int DEFAULT_SCRIM_ARGB = 0x88000000;
     private static final AnimTimeline SCRIM_ENTER = AnimTimeline.fadeIn(140);
-    private static final TransitionSpec SCRIM_EXIT = TransitionSpec.opacity(120);
     private static final AnimTimeline CARD_ENTER = AnimTimeline.fadeSlideY(12, 160);
 
     private DialogHost() {}
@@ -65,7 +64,6 @@ public final class DialogHost {
                     .scrollable(false)
                     .scrollbarMode(0)
                     .enterAnimation(SCRIM_ENTER)
-                    .transition(SCRIM_EXIT)
                     .children(inner);
             if (onDismiss != null) {
                 scrim = scrim.onClicked(onDismiss).onCancel(onDismiss);
