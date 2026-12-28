@@ -100,16 +100,17 @@ public final class Win11SettingsApp {
             boolean kbOpen = state.keyboardOpen.get() && dialog == null;
 
             return ThemeScope.provide(theme, () ->
-                    Scaffold.builder()
-                            .background(theme.bg)
-                            .topBar(topBar(state, accent))
-                            .sideBar(navRail(state, accent))
-                            .body(FocusGroupScope.provide(1, () -> contentPane(state, accent, curW - NAV_W)))
-                            .snackbar(El.when(kbOpen, () -> FluentKeyboard.overlay(state, accent)))
-                            .dialog(El.when(dialog != null, () ->
-                                    FocusGroupScope.provide(2, () ->
-                                            modalOverlay(state, dialog, accent, curW, curH))))
-                            .build());
+                    FocusGroupScope.provide(1, () ->
+                            Scaffold.builder()
+                                    .background(theme.bg)
+                                    .topBar(topBar(state, accent))
+                                    .sideBar(navRail(state, accent))
+                                    .body(contentPane(state, accent, curW - NAV_W))
+                                    .snackbar(El.when(kbOpen, () -> FluentKeyboard.overlay(state, accent)))
+                                    .dialog(El.when(dialog != null, () ->
+                                            FocusGroupScope.provide(2, () ->
+                                                    modalOverlay(state, dialog, accent, curW, curH))))
+                                    .build()));
         }, HostPump.DEFAULT_EVENT_BUF_RECORDS)) {
             hostRef[0] = pump.host();
             pump.tick(); // mount
@@ -337,7 +338,7 @@ public final class Win11SettingsApp {
                 .children(stickyHeader, scrollBody);
 
         return El.stack().key("w11-content")
-                .flexGrow(1).height(Layout.pct(100)).padAll(0)
+                .fillMaxSize().padAll(0)
                 .bgColor(t.bg).borderWidth(0).radius(0)
                 .scrollable(false).scrollbarMode(0)
                 .children(pageSlot);

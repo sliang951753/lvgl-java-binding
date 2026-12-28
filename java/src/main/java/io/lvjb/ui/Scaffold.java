@@ -80,7 +80,7 @@ public final class Scaffold {
         public El build() {
             int bg = backgroundArgb != null ? backgroundArgb : ThemeScope.current().bg;
 
-            El bodySlot = El.box().key("__scaf_body")
+            El bodySlot = El.row(0).key("__scaf_body")
                     .fillMaxHeight()
                     .flexGrow(1)
                     .padAll(0)
