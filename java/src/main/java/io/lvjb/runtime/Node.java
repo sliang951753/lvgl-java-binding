@@ -121,6 +121,27 @@ public final class Node {
         return this;
     }
 
+    /** Raw property lookup without unchecked generic cast. */
+    public Object getObject(int propId) { return props.get(propId); }
+
+    /** Type-checked property lookup; throws {@link ClassCastException} at the lookup site on mismatch. */
+    public <T> T get(int propId, Class<T> type) {
+        return type.cast(props.get(propId));
+    }
+
+    public String getString(int propId, String def) {
+        Object v = props.get(propId);
+        return v instanceof String ? (String) v : def;
+    }
+
+    public byte[] getBytes(int propId) {
+        Object v = props.get(propId);
+        return v instanceof byte[] ? (byte[]) v : null;
+    }
+
+    /** @deprecated Use {@link #getObject(int)}, {@link #get(int, Class)}, {@link #getInt(int, int)},
+     *              {@link #getString(int, String)}, or {@link #getBytes(int)} for type safety. */
+    @Deprecated
     @SuppressWarnings("unchecked")
     public <T> T get(int propId) { return (T) props.get(propId); }
 

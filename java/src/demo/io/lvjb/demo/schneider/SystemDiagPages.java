@@ -7,9 +7,7 @@ import io.lvjb.demo.schneider.ConfigState.SubPage;
 import io.lvjb.demo.schneider.ConfigTheme.LayoutMetrics;
 import io.lvjb.generated.LvAlign;
 import io.lvjb.generated.LvFlexAlign;
-import io.lvjb.runtime.Color;
 import io.lvjb.runtime.Layout;
-import io.lvjb.runtime.PropId;
 import io.lvjb.ui.El;
 import io.lvjb.ui.Theme;
 
@@ -149,8 +147,8 @@ public final class SystemDiagPages {
             boolean sel = lang.equals(s.language);
             rows[i] = El.box().width(Layout.pct(100)).height(rowH).padAll(0).radius(6)
                     .bgColor(sel ? greenTint(t) : subtleBg(t))
-                    .borderWidth(1).prop(PropId.BORDER_COLOR, Color.of(sel ? t.accent : borderCol(t)))
-                    .prop(PropId.CLICKABLE, 1).scrollable(false).scrollbarMode(0)
+                    .borderWidth(1).borderColor(sel ? t.accent : borderCol(t))
+                    .clickable(true).scrollable(false).scrollbarMode(0)
                     .onClicked(() -> dispatch.accept(new SelectLanguage(lang)))
                     .children(
                             text(lang, m.bodyPx, sel ? t.accent : t.text).align(LvAlign.LEFT_MID).x(12),

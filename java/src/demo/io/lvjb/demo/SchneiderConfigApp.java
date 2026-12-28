@@ -18,9 +18,7 @@ import io.lvjb.generated.LvFlexAlign;
 import io.lvjb.runtime.EventDispatcher;
 import io.lvjb.runtime.Layout;
 import io.lvjb.runtime.NativeBridge;
-import io.lvjb.runtime.PropId;
 import io.lvjb.runtime.StateStore;
-import io.lvjb.runtime.Transition;
 import io.lvjb.ui.El;
 import io.lvjb.ui.Host;
 import io.lvjb.ui.HostPump;
@@ -90,8 +88,7 @@ public final class SchneiderConfigApp {
                             .width(Layout.pct(100)).flexGrow(1)
                             .padAll(m.contentPad)
                             .scrollable(true)
-                            .prop(PropId.ANIM_TIMELINE, ANIM_PAGE_ENTER)
-                            .prop(PropId.ANIM_PLAY, Transition.PLAYING)
+                            .enterAnimation(ANIM_PAGE_ENTER)
                             .children(content);
 
                     El rightPane = El.column(0).key("se-right")
@@ -145,13 +142,13 @@ public final class SchneiderConfigApp {
         El runModeHeader = m.iconOnlyRail
                 ? El.box().key("se-runmode-btn")
                         .width(Layout.pct(100)).height(m.headerH).padAll(0).radius(0).borderWidth(0)
-                        .bgColor(brandBarBg(t)).prop(PropId.CLICKABLE, 1)
+                        .bgColor(brandBarBg(t)).clickable(true)
                         .scrollable(false).scrollbarMode(0)
                         .onClicked(() -> dispatch.accept(new OpenModal(ModalKind.RUN_MODE)))
                         .children(icon("\uF060", 15, 0xFFFFFFFF).align(LvAlign.CENTER))
                 : El.box().key("se-runmode-btn")
                         .width(Layout.pct(100)).height(m.headerH).padAll(0).radius(0).borderWidth(0)
-                        .bgColor(brandBarBg(t)).prop(PropId.CLICKABLE, 1)
+                        .bgColor(brandBarBg(t)).clickable(true)
                         .scrollable(false).scrollbarMode(0)
                         .onClicked(() -> dispatch.accept(new OpenModal(ModalKind.RUN_MODE)))
                         .children(
@@ -184,7 +181,7 @@ public final class SchneiderConfigApp {
         El themeToggle = m.iconOnlyRail
                 ? El.box().key("se-theme-bar")
                         .width(Layout.pct(100)).height(38).padAll(0).radius(0).borderWidth(0)
-                        .bgColor(sidebarBg(t)).prop(PropId.CLICKABLE, 1)
+                        .bgColor(sidebarBg(t)).clickable(true)
                         .scrollable(false).scrollbarMode(0)
                         .onClicked(() -> dispatch.accept(new ToggleDarkMode()))
                         .children(icon(s.darkMode ? "\uF186" : "\uF185", 14, t.accent).align(LvAlign.CENTER))
@@ -267,7 +264,7 @@ public final class SchneiderConfigApp {
                 .width(Layout.pct(100)).height(m.headerH)
                 .padAll(0).radius(0).borderWidth(0)
                 .bgColor(topBarBg(t))
-                .prop(PropId.CLICKABLE, 0)
+                .clickable(false)
                 .scrollable(false).scrollbarMode(0)
                 .children(leftCrumbs, rightActions);
     }
@@ -275,7 +272,7 @@ public final class SchneiderConfigApp {
     private static El crumbLink(String label, int px, int color, El.Handler onClick) {
         return El.row(0).style(PLAIN_SLOT)
                 .width(Layout.contentSize()).height(Layout.contentSize())
-                .prop(PropId.CLICKABLE, 1)
+                .clickable(true)
                 .crossAlign(LvFlexAlign.ALIGN_CENTER)
                 .scrollable(false).scrollbarMode(0)
                 .onClicked(onClick)
@@ -308,23 +305,23 @@ public final class SchneiderConfigApp {
         if (m.iconOnlyRail) {
             return El.box().key(key)
                     .width(Layout.pct(100)).height(m.navItemH).padAll(0).radius(0).borderWidth(0)
-                    .bgColor(bg).prop(PropId.CLICKABLE, 1)
+                    .bgColor(bg).clickable(true)
                     .scrollable(false).scrollbarMode(0)
                     .onClicked(onClick)
                     .children(
                             icon(glyph, 15, selected ? t.accent : mutedText(t)).align(LvAlign.CENTER),
                             El.box().width(selected ? 3 : 0).height(22).padAll(0).radius(2).borderWidth(0)
-                                    .bgColor(t.accent).align(LvAlign.LEFT_MID).prop(PropId.CLICKABLE, 0));
+                                    .bgColor(t.accent).align(LvAlign.LEFT_MID).clickable(false));
         }
 
         return El.box().key(key)
                 .width(Layout.pct(100)).height(m.navItemH).padAll(0).radius(6).borderWidth(0)
-                .bgColor(bg).prop(PropId.CLICKABLE, 1)
+                .bgColor(bg).clickable(true)
                 .scrollable(false).scrollbarMode(0)
                 .onClicked(onClick)
                 .children(
                         El.box().width(selected ? 3 : 0).height(18).padAll(0).radius(2).borderWidth(0)
-                                .bgColor(t.accent).align(LvAlign.LEFT_MID).x(4).prop(PropId.CLICKABLE, 0),
+                                .bgColor(t.accent).align(LvAlign.LEFT_MID).x(4).clickable(false),
                         icon(glyph, m.bodyPx, selected ? t.accent : mutedText(t)).align(LvAlign.LEFT_MID).x(14),
                         (selected ? boldText(label, m.bodyPx, fg) : text(label, m.bodyPx, fg))
                                 .align(LvAlign.LEFT_MID).x(38));
@@ -336,12 +333,12 @@ public final class SchneiderConfigApp {
         int fg = selected ? t.accent : mutedText(t);
         return El.box().key(key)
                 .width(Layout.pct(100)).height(m.subNavH).padAll(0).radius(6).borderWidth(0)
-                .bgColor(bg).prop(PropId.CLICKABLE, 1)
+                .bgColor(bg).clickable(true)
                 .scrollable(false).scrollbarMode(0)
                 .onClicked(onClick)
                 .children(
                         El.box().width(selected ? 3 : 0).height(14).padAll(0).radius(2).borderWidth(0)
-                                .bgColor(t.accent).align(LvAlign.LEFT_MID).x(18).prop(PropId.CLICKABLE, 0),
+                                .bgColor(t.accent).align(LvAlign.LEFT_MID).x(18).clickable(false),
                         (selected ? boldText(label, m.subPx, fg) : text(label, m.subPx, fg))
                                 .align(LvAlign.LEFT_MID).x(32));
     }

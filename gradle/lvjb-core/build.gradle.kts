@@ -23,6 +23,7 @@ dependencies {
 tasks.withType<JavaCompile>().configureEach {
     options.encoding = "UTF-8"
     options.release.set(11)
+    options.compilerArgs.addAll(listOf("-Xlint:unchecked", "-Xlint:rawtypes"))
 }
 
 tasks.named<Test>("test") {

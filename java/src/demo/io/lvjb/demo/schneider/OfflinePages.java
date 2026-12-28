@@ -9,9 +9,7 @@ import io.lvjb.demo.schneider.ConfigState.WifiNetwork;
 import io.lvjb.demo.schneider.ConfigTheme.LayoutMetrics;
 import io.lvjb.generated.LvAlign;
 import io.lvjb.generated.LvFlexAlign;
-import io.lvjb.runtime.Color;
 import io.lvjb.runtime.Layout;
-import io.lvjb.runtime.PropId;
 import io.lvjb.ui.El;
 import io.lvjb.ui.Theme;
 
@@ -314,8 +312,8 @@ public final class OfflinePages {
                 boolean sel = (idx == s.webGateSelectedIdx);
                 ipRows.add(El.box().width(Layout.pct(100)).height(m.iconOnlyRail ? 32 : 38).padAll(0).radius(6)
                         .bgColor(sel ? greenTint(t) : subtleBg(t))
-                        .borderWidth(1).prop(PropId.BORDER_COLOR, Color.of(sel ? t.accent : borderCol(t)))
-                        .prop(PropId.CLICKABLE, 1).scrollable(false).scrollbarMode(0)
+                        .borderWidth(1).borderColor(sel ? t.accent : borderCol(t))
+                        .clickable(true).scrollable(false).scrollbarMode(0)
                         .onClicked(() -> dispatch.accept(new SelectWebGateIpIdx(idx)))
                         .children(
                                 text(ip, m.bodyPx, sel ? t.accent : t.text).align(LvAlign.LEFT_MID).x(12),
@@ -473,15 +471,15 @@ public final class OfflinePages {
             boolean isConn = wifiOn && wn.ssid.equals(s.connectedSsid);
             netRows.add(El.row(10).width(Layout.pct(100)).height(rowH).padAll(m.iconOnlyRail ? 8 : 10).radius(6)
                     .bgColor(isConn ? greenTint(t) : subtleBg(t))
-                    .borderWidth(1).prop(PropId.BORDER_COLOR, Color.of(isConn ? t.accent : borderCol(t)))
+                    .borderWidth(1).borderColor(isConn ? t.accent : borderCol(t))
                     .crossAlign(LvFlexAlign.ALIGN_CENTER)
-                    .prop(PropId.CLICKABLE, wifiOn ? 1 : 0)
+                    .clickable(wifiOn)
                     .scrollable(false).scrollbarMode(0)
                     .onClicked(() -> dispatch.accept(new ConnectWifi(wn.ssid)))
                     .children(
                             icon("\uF1EB", m.bodyPx, isConn ? t.accent : mutedText(t)),
                             El.column(1).style(PLAIN_SLOT).flexGrow(1).height(Layout.contentSize())
-                                    .prop(PropId.CLICKABLE, 0)
+                                    .clickable(false)
                                     .children(
                                             boldText(wn.ssid, m.bodyPx, t.text),
                                             text(wn.security, m.subPx, mutedText(t))),
@@ -513,14 +511,14 @@ public final class OfflinePages {
     private static El signalBars(int level, int activeCol) {
         int dim = 0xFF475569;
         return El.row(2).style(PLAIN_SLOT).width(22).height(16)
-                .crossAlign(LvFlexAlign.ALIGN_END).prop(PropId.CLICKABLE, 0)
+                .crossAlign(LvFlexAlign.ALIGN_END).clickable(false)
                 .children(
                         El.box().width(4).height(6).padAll(0).radius(1).borderWidth(0)
-                                .bgColor(level >= 1 ? activeCol : dim).prop(PropId.CLICKABLE, 0),
+                                .bgColor(level >= 1 ? activeCol : dim).clickable(false),
                         El.box().width(4).height(11).padAll(0).radius(1).borderWidth(0)
-                                .bgColor(level >= 2 ? activeCol : dim).prop(PropId.CLICKABLE, 0),
+                                .bgColor(level >= 2 ? activeCol : dim).clickable(false),
                         El.box().width(4).height(16).padAll(0).radius(1).borderWidth(0)
-                                .bgColor(level >= 3 ? activeCol : dim).prop(PropId.CLICKABLE, 0));
+                                .bgColor(level >= 3 ? activeCol : dim).clickable(false));
     }
 
     private static El cellular4gSection(ConfigState s, Consumer<ConfigIntent> dispatch, LayoutMetrics m, Theme t) {
@@ -578,16 +576,16 @@ public final class OfflinePages {
                                LayoutMetrics m, Theme t) {
         return El.row(10).style(PLAIN_SLOT).width(Layout.pct(100)).height(m.iconOnlyRail ? 28 : 34)
                 .crossAlign(LvFlexAlign.ALIGN_CENTER)
-                .prop(PropId.CLICKABLE, 1)
+                .clickable(true)
                 .onClicked(onClick)
                 .children(
                         El.box().width(18).height(18).padAll(0).radius(9)
                                 .bgColor(selected ? t.accent : inputBg(t))
-                                .borderWidth(2).prop(PropId.BORDER_COLOR, Color.of(selected ? t.accent : inputBorder(t)))
-                                .prop(PropId.CLICKABLE, 0).scrollable(false).scrollbarMode(0)
+                                .borderWidth(2).borderColor(selected ? t.accent : inputBorder(t))
+                                .clickable(false).scrollable(false).scrollbarMode(0)
                                 .children(El.box().width(selected ? 7 : 0).height(selected ? 7 : 0)
                                         .padAll(0).radius(4).bgColor(0xFFFFFFFF).borderWidth(0)
-                                        .align(LvAlign.CENTER).prop(PropId.CLICKABLE, 0)),
+                                        .align(LvAlign.CENTER).clickable(false)),
                         text(label, m.bodyPx, t.text).flexGrow(1));
     }
 }

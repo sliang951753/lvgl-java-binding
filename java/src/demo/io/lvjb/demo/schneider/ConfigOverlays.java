@@ -5,11 +5,7 @@ import io.lvjb.demo.schneider.ConfigState.KeyboardMode;
 import io.lvjb.demo.schneider.ConfigTheme.LayoutMetrics;
 import io.lvjb.generated.LvAlign;
 import io.lvjb.generated.LvFlexAlign;
-import io.lvjb.runtime.Color;
 import io.lvjb.runtime.Layout;
-import io.lvjb.runtime.PropId;
-import io.lvjb.runtime.StyleDescriptor;
-import io.lvjb.runtime.Transition;
 import io.lvjb.ui.El;
 import io.lvjb.ui.Theme;
 
@@ -74,18 +70,17 @@ public final class ConfigOverlays {
                 .width(m.modalW).height(Layout.contentSize()).padAll(pad).radius(8)
                 .align(LvAlign.CENTER)
                 .bgColor(cardBg(t))
-                .borderWidth(1).prop(PropId.BORDER_COLOR, Color.of(borderCol(t)))
-                .prop(PropId.SHADOW, StyleDescriptor.shadow(28, 0, 10, 0, Color.of(0xFF000000), 115))
-                .prop(PropId.CLICKABLE, 1)
-                .prop(PropId.ANIM_TIMELINE, ANIM_MODAL_ENTER)
-                .prop(PropId.ANIM_PLAY, Transition.PLAYING)
+                .borderWidth(1).borderColor(borderCol(t))
+                .shadow(28, 0, 10, 0, 0xFF000000, 115)
+                .clickable(true)
+                .enterAnimation(ANIM_MODAL_ENTER)
                 .scrollable(false).scrollbarMode(0)
                 .children(
                         El.row(10).style(PLAIN_SLOT).width(Layout.pct(100)).height(Layout.contentSize())
                                 .crossAlign(LvFlexAlign.ALIGN_CENTER)
                                 .children(
                                         El.box().width(badgeSz).height(badgeSz).padAll(0).radius(badgeSz / 2)
-                                                .bgColor(badgeColor).borderWidth(0).prop(PropId.CLICKABLE, 0)
+                                                .bgColor(badgeColor).borderWidth(0).clickable(false)
                                                 .children(icon(glyph, m.titlePx, 0xFFFFFFFF).align(LvAlign.CENTER)),
                                         boldText(title, m.titlePx, t.text).flexGrow(1)),
                         text(bodyMsg, m.bodyPx, mutedText(t)).width(Layout.pct(100)),
@@ -106,11 +101,10 @@ public final class ConfigOverlays {
                 .align(s.kbOpen ? LvAlign.TOP_MID : LvAlign.CENTER)
                 .y(s.kbOpen ? (m.compactModal ? 6 : 16) : 0)
                 .bgColor(cardBg(t))
-                .borderWidth(1).prop(PropId.BORDER_COLOR, Color.of(borderCol(t)))
-                .prop(PropId.SHADOW, StyleDescriptor.shadow(28, 0, 10, 0, Color.of(0xFF000000), 115))
-                .prop(PropId.CLICKABLE, 1)
-                .prop(PropId.ANIM_TIMELINE, ANIM_MODAL_ENTER)
-                .prop(PropId.ANIM_PLAY, Transition.PLAYING)
+                .borderWidth(1).borderColor(borderCol(t))
+                .shadow(28, 0, 10, 0, 0xFF000000, 115)
+                .clickable(true)
+                .enterAnimation(ANIM_MODAL_ENTER)
                 .scrollable(m.compactModal)
                 .children(
                         boldText("Hidden Network", m.titlePx, t.text),
@@ -135,7 +129,7 @@ public final class ConfigOverlays {
     private static El modalBackdrop(String key, El.Handler onScrim, El card) {
         El scrim = El.box().key(key + "-scrim")
                 .width(Layout.pct(100)).height(Layout.pct(100)).padAll(0).radius(0).borderWidth(0)
-                .bgColor(0x88000000).prop(PropId.CLICKABLE, 1)
+                .bgColor(0x88000000).clickable(true)
                 .scrollable(false).scrollbarMode(0)
                 .onClicked(onScrim);
         return El.stack().key(key)
@@ -160,8 +154,8 @@ public final class ConfigOverlays {
                 .crossAlign(LvFlexAlign.ALIGN_CENTER)
                 .children(
                         El.box().flexGrow(1).height(hdrH).padAll(0).radius(5)
-                                .bgColor(inputBg(t)).borderWidth(1).prop(PropId.BORDER_COLOR, Color.of(t.accent))
-                                .prop(PropId.CLICKABLE, 0).scrollable(false).scrollbarMode(0)
+                                .bgColor(inputBg(t)).borderWidth(1).borderColor(t.accent)
+                                .clickable(false).scrollable(false).scrollbarMode(0)
                                 .children(text((m.compactModal ? "" : s.kbFieldLabel + ": ") + s.kbDraft + "|", m.subPx, t.text)
                                         .align(LvAlign.LEFT_MID).x(8)),
                         kbKey(s.kbMode == KeyboardMode.NUMERIC ? "ABC" : "123", hdrBtnW, hdrH, fnKeyBg, keyBorder, t.text,
@@ -201,11 +195,10 @@ public final class ConfigOverlays {
                     .width(m.numKbW).height(Layout.contentSize())
                     .padAll(m.kbPad).radius(8)
                     .align(LvAlign.BOTTOM_MID)
-                    .bgColor(dockBg).borderWidth(1).prop(PropId.BORDER_COLOR, Color.of(keyBorder))
-                    .prop(PropId.SHADOW, StyleDescriptor.shadow(24, 0, -6, 0, Color.of(0xFF000000), 115))
-                    .prop(PropId.CLICKABLE, 1)
-                    .prop(PropId.ANIM_TIMELINE, ANIM_KB_ENTER)
-                    .prop(PropId.ANIM_PLAY, Transition.PLAYING)
+                    .bgColor(dockBg).borderWidth(1).borderColor(keyBorder)
+                    .shadow(24, 0, -6, 0, 0xFF000000, 115)
+                    .clickable(true)
+                    .enterAnimation(ANIM_KB_ENTER)
                     .scrollable(false).scrollbarMode(0)
                     .children(header, hDivider(t).key("se-kb-div"), numPad);
         }
@@ -253,11 +246,10 @@ public final class ConfigOverlays {
                 .width(Layout.pct(100)).height(Layout.contentSize())
                 .padAll(m.kbPad).radius(8)
                 .align(LvAlign.BOTTOM_MID)
-                .bgColor(dockBg).borderWidth(1).prop(PropId.BORDER_COLOR, Color.of(keyBorder))
-                .prop(PropId.SHADOW, StyleDescriptor.shadow(24, 0, -6, 0, Color.of(0xFF000000), 115))
-                .prop(PropId.CLICKABLE, 1)
-                .prop(PropId.ANIM_TIMELINE, ANIM_KB_ENTER)
-                .prop(PropId.ANIM_PLAY, Transition.PLAYING)
+                .bgColor(dockBg).borderWidth(1).borderColor(keyBorder)
+                .shadow(24, 0, -6, 0, 0xFF000000, 115)
+                .clickable(true)
+                .enterAnimation(ANIM_KB_ENTER)
                 .scrollable(false).scrollbarMode(0)
                 .children(
                         header,
@@ -278,8 +270,8 @@ public final class ConfigOverlays {
     private static El kbFlexKey(String label, int bg, int border, int fg,
                                 LayoutMetrics m, El.Handler onClick) {
         return El.box().flexGrow(1).height(m.kbKeyH).padAll(0).radius(5)
-                .bgColor(bg).borderWidth(1).prop(PropId.BORDER_COLOR, Color.of(border))
-                .prop(PropId.CLICKABLE, 1).scrollable(false).scrollbarMode(0)
+                .bgColor(bg).borderWidth(1).borderColor(border)
+                .clickable(true).scrollable(false).scrollbarMode(0)
                 .onClicked(onClick)
                 .children(text(label, m.kbFontPx, fg).align(LvAlign.CENTER));
     }
@@ -287,8 +279,8 @@ public final class ConfigOverlays {
     private static El kbKey(String label, int width, int height, int bg, int border, int fg,
                             int fontPx, El.Handler onClick) {
         return El.box().width(width).height(height).padAll(0).radius(5)
-                .bgColor(bg).borderWidth(1).prop(PropId.BORDER_COLOR, Color.of(border))
-                .prop(PropId.CLICKABLE, 1).scrollable(false).scrollbarMode(0)
+                .bgColor(bg).borderWidth(1).borderColor(border)
+                .clickable(true).scrollable(false).scrollbarMode(0)
                 .onClicked(onClick)
                 .children(text(label, fontPx, fg).align(LvAlign.CENTER));
     }

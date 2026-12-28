@@ -2,17 +2,15 @@ package io.lvjb.demo.schneider;
 
 import io.lvjb.generated.LvAlign;
 import io.lvjb.generated.LvFlexAlign;
-import io.lvjb.runtime.Color;
 import io.lvjb.runtime.FontRegistry;
 import io.lvjb.runtime.Layout;
-import io.lvjb.runtime.PropId;
 import io.lvjb.runtime.RuntimePump;
 import io.lvjb.runtime.StateStore;
 import io.lvjb.runtime.Style;
-import io.lvjb.runtime.StyleDescriptor;
 import io.lvjb.runtime.StyleSlot;
-import io.lvjb.runtime.Transition;
+import io.lvjb.ui.AnimTimeline;
 import io.lvjb.ui.El;
+import io.lvjb.ui.FontSpec;
 import io.lvjb.ui.Theme;
 import io.lvjb.ui.ThemeScope;
 
@@ -47,17 +45,9 @@ public final class ConfigTheme {
     public static final StyleSlot CARD_SLOT   = StyleSlot.of("se-card");
     public static final StyleSlot BANNER_SLOT = StyleSlot.of("se-banner");
 
-    public static final byte[] ANIM_PAGE_ENTER = Transition.timeline()
-            .add(0, PropId.OPA, Transition.Curve.EASE_OUT, 0, 255, 160)
-            .add(0, PropId.Y, Transition.Curve.EASE_OUT, 10, 0, 180)
-            .build();
-    public static final byte[] ANIM_MODAL_ENTER = Transition.timeline()
-            .add(0, PropId.OPA, Transition.Curve.EASE_OUT, 0, 255, 150)
-            .build();
-    public static final byte[] ANIM_KB_ENTER = Transition.timeline()
-            .add(0, PropId.OPA, Transition.Curve.EASE_OUT, 0, 255, 150)
-            .add(0, PropId.Y, Transition.Curve.EASE_OUT, 28, 0, 170)
-            .build();
+    public static final AnimTimeline ANIM_PAGE_ENTER  = AnimTimeline.builder().fadeIn(160).slideY(10, 0, 180).build();
+    public static final AnimTimeline ANIM_MODAL_ENTER = AnimTimeline.fadeIn(150);
+    public static final AnimTimeline ANIM_KB_ENTER    = AnimTimeline.builder().fadeIn(150).slideY(28, 0, 170).build();
 
     // Embedded TTF font registration state
     private static volatile boolean ttfLoaded;
@@ -328,24 +318,24 @@ public final class ConfigTheme {
     private static El styledText(String s, int px, boolean bold, int color) {
         El lbl = El.label().text(s).textColor(color);
         if (ttfLoaded) {
-            String family = bold ? "ui-bold" : "ui";
-            int style = bold ? FontRegistry.STYLE_BOLD : FontRegistry.STYLE_NORMAL;
-            byte[] blob = FontRegistry.font(family, px, style, FontRegistry.KERNING_NORMAL, fallbackChain);
-            return lbl.prop(PropId.FONT, blob);
+            FontSpec spec = bold
+                    ? FontSpec.bold("ui-bold", px, fallbackChain)
+                    : FontSpec.regular("ui", px, fallbackChain);
+            return lbl.font(spec);
         }
         int builtinPx = px <= 12 ? 12 : (px <= 14 ? 14 : (px <= 16 ? 16 : (px <= 18 ? 18 : 20)));
-        return lbl.prop(PropId.TEXT_STYLE, StyleDescriptor.text(builtinPx, 0, 0, 0));
+        return lbl.fontSize(builtinPx);
     }
 
     public static El hDivider(Theme t) {
         return El.box().width(Layout.pct(100)).height(1).padAll(0).radius(0).borderWidth(0)
-                .bgColor(borderCol(t)).prop(PropId.CLICKABLE, 0)
+                .bgColor(borderCol(t)).clickable(false)
                 .scrollable(false).scrollbarMode(0);
     }
 
     public static El vDivider(Theme t) {
         return El.box().width(1).height(Layout.pct(100)).padAll(0).radius(0).borderWidth(0)
-                .bgColor(borderCol(t)).prop(PropId.CLICKABLE, 0)
+                .bgColor(borderCol(t)).clickable(false)
                 .scrollable(false).scrollbarMode(0);
     }
 
@@ -373,7 +363,7 @@ public final class ConfigTheme {
         int w = Math.max(52, label.length() * (m.iconOnlyRail ? 7 : 8) + 16);
         return El.box().width(w).height(h).padAll(0).radius(h / 2)
                 .bgColor(bg).borderWidth(0)
-                .prop(PropId.CLICKABLE, 0)
+                .clickable(false)
                 .scrollable(false).scrollbarMode(0)
                 .children(text(label, 11, fg).align(LvAlign.CENTER));
     }
@@ -400,14 +390,14 @@ public final class ConfigTheme {
         int trackBg = checked ? primaryBtnBg(t) : (isDark(t) ? 0xFF39424B : 0xFF94A0AD);
         return El.box().width(swW).height(swH).padAll(3).radius(swH / 2)
                 .bgColor(trackBg).borderWidth(0)
-                .prop(PropId.CLICKABLE, 1)
+                .clickable(true)
                 .scrollable(false).scrollbarMode(0)
                 .onClicked(onToggle)
                 .children(
                         El.box().width(knob).height(knob).padAll(0).radius(knob / 2)
                                 .bgColor(0xFFFFFFFF).borderWidth(0)
                                 .align(checked ? LvAlign.RIGHT_MID : LvAlign.LEFT_MID)
-                                .prop(PropId.CLICKABLE, 0)
+                                .clickable(false)
                                 .scrollable(false).scrollbarMode(0));
     }
 
@@ -416,7 +406,7 @@ public final class ConfigTheme {
         El left = (subtitle == null || m.iconOnlyRail)
                 ? text(title, m.bodyPx, t.text).flexGrow(1)
                 : El.column(2).style(PLAIN_SLOT).flexGrow(1).height(Layout.contentSize())
-                        .prop(PropId.CLICKABLE, 0)
+                        .clickable(false)
                         .children(text(title, m.bodyPx, t.text), text(subtitle, m.subPx, mutedText(t)));
         return El.row(10).style(PLAIN_SLOT)
                 .width(Layout.pct(100)).height(Layout.contentSize())
@@ -432,8 +422,8 @@ public final class ConfigTheme {
         String shown = (value == null || value.isEmpty()) ? "Tap to enter..." : value;
         El box = El.box().width(Layout.pct(100)).height(m.inputH)
                 .padAll(0).radius(6)
-                .bgColor(bg).borderWidth(1).prop(PropId.BORDER_COLOR, Color.of(inputBorder(t)))
-                .prop(PropId.CLICKABLE, disabled ? 0 : 1)
+                .bgColor(bg).borderWidth(1).borderColor(inputBorder(t))
+                .clickable(!disabled)
                 .scrollable(false).scrollbarMode(0)
                 .children(
                         text(shown, m.bodyPx, fg).align(LvAlign.LEFT_MID).x(10),
@@ -464,8 +454,8 @@ public final class ConfigTheme {
         }
         return El.box()
                 .width(Layout.pct(100)).height(m.bannerH).padAll(0).radius(6)
-                .bgColor(bg).borderWidth(1).prop(PropId.BORDER_COLOR, Color.of(fg))
-                .prop(PropId.CLICKABLE, 0)
+                .bgColor(bg).borderWidth(1).borderColor(fg)
+                .clickable(false)
                 .scrollable(false).scrollbarMode(0)
                 .children(
                         icon(glyph, m.bodyPx, fg).align(LvAlign.LEFT_MID).x(10),
@@ -494,8 +484,8 @@ public final class ConfigTheme {
             tabs[i] = El.box().flexGrow(1).height(innerH).padAll(0).radius(6)
                     .bgColor(active ? cardBg(t) : subtleBg(t))
                     .borderWidth(active ? 1 : 0)
-                    .prop(PropId.BORDER_COLOR, Color.of(active ? t.accent : borderCol(t)))
-                    .prop(PropId.CLICKABLE, 1)
+                    .borderColor(active ? t.accent : borderCol(t))
+                    .clickable(true)
                     .scrollable(false).scrollbarMode(0)
                     .onClicked(() -> onSelect.accept(idx))
                     .children(
@@ -503,11 +493,11 @@ public final class ConfigTheme {
                                     .align(LvAlign.CENTER),
                             El.box().width(active ? 26 : 0).height(active ? 3 : 0).padAll(0).radius(2)
                                     .borderWidth(0).bgColor(t.accent).align(LvAlign.BOTTOM_MID)
-                                    .prop(PropId.CLICKABLE, 0));
+                                    .clickable(false));
         }
         return El.row(4)
                 .width(Layout.pct(100)).height(m.tabH).padAll(4).radius(8)
-                .bgColor(subtleBg(t)).borderWidth(1).prop(PropId.BORDER_COLOR, Color.of(borderCol(t)))
+                .bgColor(subtleBg(t)).borderWidth(1).borderColor(borderCol(t))
                 .crossAlign(LvFlexAlign.ALIGN_CENTER)
                 .scrollable(false).scrollbarMode(0)
                 .children(tabs);
@@ -520,8 +510,8 @@ public final class ConfigTheme {
         return El.box().width(width).height(height).padAll(0).radius(6)
                 .bgColor(bg)
                 .borderWidth(primary ? 0 : 1)
-                .prop(PropId.BORDER_COLOR, Color.of(borderCol(t)))
-                .prop(PropId.CLICKABLE, 1)
+                .borderColor(borderCol(t))
+                .clickable(true)
                 .scrollable(false).scrollbarMode(0)
                 .onClicked(onClick)
                 .children((primary ? boldText(label, m.subPx, fg) : text(label, m.subPx, fg)).align(LvAlign.CENTER));
@@ -532,8 +522,8 @@ public final class ConfigTheme {
         int h = m.iconOnlyRail ? 26 : 30;
         return El.box().flexGrow(1).height(h).padAll(0).radius(6)
                 .bgColor(active ? greenTint(t) : subtleBg(t))
-                .borderWidth(1).prop(PropId.BORDER_COLOR, Color.of(active ? t.accent : borderCol(t)))
-                .prop(PropId.CLICKABLE, 1)
+                .borderWidth(1).borderColor(active ? t.accent : borderCol(t))
+                .clickable(true)
                 .scrollable(false).scrollbarMode(0)
                 .onClicked(onClick)
                 .children(text(label, m.subPx, active ? t.accent : t.text).align(LvAlign.CENTER));
@@ -556,8 +546,8 @@ public final class ConfigTheme {
                              El.Handler onClick, LayoutMetrics m, Theme t) {
         El col = El.column(2).flexGrow(1).height(m.iconOnlyRail ? 58 : 72)
                 .padAll(m.iconOnlyRail ? 8 : 11).radius(8)
-                .bgColor(cardBg(t)).borderWidth(1).prop(PropId.BORDER_COLOR, Color.of(borderCol(t)))
-                .prop(PropId.CLICKABLE, onClick != null ? 1 : 0)
+                .bgColor(cardBg(t)).borderWidth(1).borderColor(borderCol(t))
+                .clickable(onClick != null)
                 .scrollable(false).scrollbarMode(0)
                 .children(
                         text(label, m.subPx, mutedText(t)),
@@ -574,21 +564,21 @@ public final class ConfigTheme {
         El textCol = m.iconOnlyRail
                 ? boldText(title, m.bodyPx, t.text).flexGrow(1)
                 : El.column(2).style(PLAIN_SLOT).flexGrow(1).height(Layout.contentSize())
-                        .prop(PropId.CLICKABLE, 0)
+                        .clickable(false)
                         .children(boldText(title, m.bodyPx, t.text), text(desc, m.subPx, mutedText(t)));
         El right = (badge != null && !badge.isEmpty() && !m.iconOnlyRail)
                 ? statusPill(badge, subtleBg(t), mutedText(t), m)
                 : icon("\uF054", m.subPx, mutedText(t));
         El tile = El.row(10).height(m.tileH).padAll(pad).radius(8)
-                .bgColor(cardBg(t)).borderWidth(1).prop(PropId.BORDER_COLOR, Color.of(borderCol(t)))
+                .bgColor(cardBg(t)).borderWidth(1).borderColor(borderCol(t))
                 .crossAlign(LvFlexAlign.ALIGN_CENTER)
-                .prop(PropId.CLICKABLE, 1)
+                .clickable(true)
                 .scrollable(false).scrollbarMode(0)
                 .onClicked(onClick)
                 .children(
                         El.box().width(iconBox).height(iconBox).padAll(0).radius(8)
                                 .bgColor(greenTint(t)).borderWidth(0)
-                                .prop(PropId.CLICKABLE, 0)
+                                .clickable(false)
                                 .scrollable(false).scrollbarMode(0)
                                 .children(icon(glyph, m.iconOnlyRail ? 14 : 16, t.accent).align(LvAlign.CENTER)),
                         textCol,
@@ -608,13 +598,13 @@ public final class ConfigTheme {
                                         text(detail, m.subPx, mutedText(t))),
                         El.box().width(Layout.pct(100)).height(m.iconOnlyRail ? 8 : 10).padAll(0).radius(5)
                                 .bgColor(subtleBg(t)).borderWidth(0)
-                                .prop(PropId.CLICKABLE, 0)
+                                .clickable(false)
                                 .scrollable(false).scrollbarMode(0)
                                 .children(
                                         El.box().width(Layout.pct(clamped)).height(m.iconOnlyRail ? 8 : 10)
                                                 .padAll(0).radius(5)
                                                 .bgColor(fillCol).borderWidth(0)
-                                                .prop(PropId.CLICKABLE, 0)
+                                                .clickable(false)
                                                 .scrollable(false).scrollbarMode(0)));
     }
 

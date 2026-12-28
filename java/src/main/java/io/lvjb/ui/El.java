@@ -551,8 +551,37 @@ public final class El {
     public El textColor(int argb) { return withProp(io.lvjb.runtime.PropId.TEXT_COLOR, io.lvjb.runtime.Color.of(argb)); }
     public El radius(int v)     { return withProp(io.lvjb.runtime.PropId.RADIUS, v); }
     public El borderWidth(int v){ return withProp(io.lvjb.runtime.PropId.BORDER_WIDTH, v); }
+    public El borderColor(int argb) { return withProp(io.lvjb.runtime.PropId.BORDER_COLOR, io.lvjb.runtime.Color.of(argb)); }
     public El padAll(int v)     { return withProp(io.lvjb.runtime.PropId.PAD_ALL, v); }
     public El opa(int v)        { return withProp(io.lvjb.runtime.PropId.OPA, v); }
+    public El clickable(boolean b) { return withProp(io.lvjb.runtime.PropId.CLICKABLE, b ? 1 : 0); }
+    public El floating(boolean b)  { return withProp(io.lvjb.runtime.PropId.FLOATING, b ? 1 : 0); }
+    /** Built-in Montserrat font size shortcut (12, 14, 16, 18, 20, 24, 28). */
+    public El fontSize(int px) { return withProp(io.lvjb.runtime.PropId.TEXT_STYLE, io.lvjb.runtime.StyleDescriptor.text(px, 0, 0, 0)); }
+    public El textStyle(byte[] blob) { return withProp(io.lvjb.runtime.PropId.TEXT_STYLE, blob); }
+    /** Custom TTF font descriptor from {@link FontSpec} (strongly typed). */
+    public El font(FontSpec spec) { return withProp(io.lvjb.runtime.PropId.FONT, spec.wire()); }
+    /** Custom TTF font descriptor from {@link io.lvjb.runtime.FontRegistry#font}. */
+    public El font(byte[] fontBlob) { return withProp(io.lvjb.runtime.PropId.FONT, fontBlob); }
+    public El shadow(int width, int ofsX, int ofsY, int spread, int argb, int opa) {
+        return withProp(io.lvjb.runtime.PropId.SHADOW,
+                io.lvjb.runtime.StyleDescriptor.shadow(width, ofsX, ofsY, spread, io.lvjb.runtime.Color.of(argb), opa));
+    }
+    public El shadow(byte[] shadowBlob) { return withProp(io.lvjb.runtime.PropId.SHADOW, shadowBlob); }
+    /** Attach a typed keyframe timeline and playback state. */
+    public El animTimeline(AnimTimeline timeline, AnimPlay play) {
+        return withProp(io.lvjb.runtime.PropId.ANIM_TIMELINE, timeline.wire())
+                .withProp(io.lvjb.runtime.PropId.ANIM_PLAY, play.wireValue);
+    }
+    /** Shorthand for a playing entrance animation timeline. */
+    public El enterAnimation(AnimTimeline timeline) {
+        return animTimeline(timeline, AnimPlay.PLAYING);
+    }
+    /** Attach a raw keyframe timeline blob and playback state ({@link io.lvjb.runtime.Transition#PLAYING}, etc.). */
+    public El animTimeline(byte[] timelineBlob, int playState) {
+        return withProp(io.lvjb.runtime.PropId.ANIM_TIMELINE, timelineBlob)
+                .withProp(io.lvjb.runtime.PropId.ANIM_PLAY, playState);
+    }
 
     // --- first-class flex modifiers (review r4 DSL thickening) -------------
     /** Current FLEX blob (copy), or a default ROW container when absent.
@@ -601,6 +630,7 @@ public final class El {
     public El hidden(boolean b) { return withProp(io.lvjb.runtime.PropId.HIDDEN, b ? 1 : 0); }
     public El disabled(boolean b) { return withProp(io.lvjb.runtime.PropId.DISABLED, b ? 1 : 0); }
     public El checked(boolean b){ return withProp(io.lvjb.runtime.PropId.CHECKED, b ? 1 : 0); }
+    public El transition(TransitionSpec spec) { return withProp(io.lvjb.runtime.PropId.TRANSITION, spec.wire()); }
     public El transition(byte[] policyBlob) { return withProp(io.lvjb.runtime.PropId.TRANSITION, policyBlob); }
 
     /** Conditional props, Compose Modifier.then-style: apply only when
