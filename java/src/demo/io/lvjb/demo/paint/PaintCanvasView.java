@@ -42,7 +42,7 @@ public final class PaintCanvasView {
                     DrawingDoc d = store.doc().get(); // C4b draw-only tracking (0 root renders!)
                     g.fillRect(0, 0, sz.w, sz.h, Brush.solid(d.canvasBg));
                     if (d.showGrid) {
-                        int gridCol = isDark(d.canvasBg) ? 0x22FFFFFF : 0x16000000;
+                        int gridCol = isDark(d.canvasBg) ? 0x18FFFFFF : 0x0C000000;
                         Stroke gridStroke = new Stroke(1f, gridCol);
                         for (float x = 24f; x < sz.w; x += 24f) {
                             g.drawLine(x, 0, x, sz.h, gridStroke);
