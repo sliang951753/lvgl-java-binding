@@ -83,9 +83,13 @@ final class CanvasRuntime {
         cs.staticDraw = c.staticDraw;
         cs.dynDraw = c.dynamicDraw;
         if (c.staticDraw != null) {
-            // dual-layer: owner is a plain container; two stacked VECTORs
+            // dual-layer: owner is a plain container; two stacked VECTORs.
+            // Disable CLICKABLE on child layers so pointer events (PRESSING,
+            // CLICKED, RELEASED) on the owner CanvasEl are never eaten.
             cs.staticNode = store.create(WidgetType.VECTOR, e.node);
+            cs.staticNode.set(PropId.CLICKABLE, 0);
             cs.dynNode = store.create(WidgetType.VECTOR, e.node);
+            cs.dynNode.set(PropId.CLICKABLE, 0);
             byNodeId.put(cs.staticNode.id(), cs);
             byNodeId.put(cs.dynNode.id(), cs);
         } else {

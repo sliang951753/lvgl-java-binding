@@ -34,12 +34,12 @@ public final class PaintCanvasView {
                 .width(artW)
                 .height(artH)
                 .prop(PropId.CLICKABLE, 1)
+                .prop(PropId.SCROLLABLE, 0)
                 .onValue(EventMask.PRESSING, (px, py) ->
                         store.onPointerMove(px - originX, py - originY, artW, artH))
                 .onReleased(store::onPointerRelease)
-                .staticLayer((g, sz) -> {
-                    store.staticKey().get(); // subscribe only to bg/grid changes
-                    DrawingDoc d = store.doc().peek();
+                .draw((g, sz) -> {
+                    DrawingDoc d = store.doc().get(); // C4b draw-only tracking (0 root renders!)
                     g.fillRect(0, 0, sz.w, sz.h, Brush.solid(d.canvasBg));
                     if (d.showGrid) {
                         int gridCol = isDark(d.canvasBg) ? 0x22FFFFFF : 0x16000000;
@@ -51,9 +51,6 @@ public final class PaintCanvasView {
                             g.drawLine(0, y, sz.w, y, gridStroke);
                         }
                     }
-                })
-                .dynamicLayer((g, sz) -> {
-                    DrawingDoc d = store.doc().get(); // C4b draw-only tracking!
                     for (ShapeItem item : d.shapes) {
                         renderShape(g, item);
                     }
@@ -62,7 +59,7 @@ public final class PaintCanvasView {
                     }
                     if (d.cursorX >= 0 && d.cursorY >= 0) {
                         g.drawCircle(d.cursorX, d.cursorY, d.cursorRadius,
-                                new Stroke(1.2f, 0xAA0078D4));
+                                new Stroke(1.5f, 0xCC0078D4));
                     }
                 });
     }
