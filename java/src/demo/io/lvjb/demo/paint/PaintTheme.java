@@ -120,6 +120,7 @@ public final class PaintTheme {
                 .bgColor(bg).borderWidth(1).borderColor(bdr)
                 .mainAlign(LvFlexAlign.ALIGN_CENTER)
                 .crossAlign(LvFlexAlign.ALIGN_CENTER)
+                .trackAlign(LvFlexAlign.ALIGN_CENTER)
                 .disabled(disabled).opa(disabled ? 105 : 255)
                 .pressedOpa(190).clickable(!disabled)
                 .scrollable(false).scrollbarMode(0)

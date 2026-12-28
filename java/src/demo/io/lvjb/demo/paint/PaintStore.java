@@ -74,7 +74,7 @@ public final class PaintStore {
     }
 
     private final State<UiState> uiState = State.of(new UiState(
-            Tool.BRUSH, 0xFF0078D4, 0xFFFF7F27, false,
+            Tool.BRUSH, 0xFF0067C0, 0xFFF97316, false,
             4f, FillStyle.SOLID, false, true, false, false, 0, false, false));
 
     /** Draw-phase isolated State read ONLY inside CanvasEl.dynamicLayer (C4b fast path). */

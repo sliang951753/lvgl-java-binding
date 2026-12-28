@@ -81,13 +81,20 @@ public final class Win11PaintApp {
                 int originX = RAIL_W + localX;
                 int originY = TOP_H + localY;
 
+                El rightStudio = El.column(0)
+                        .fillMaxSize().padAll(0).radius(0).borderWidth(0)
+                        .bgColor(backdrop(t))
+                        .scrollable(false).scrollbarMode(0)
+                        .children(
+                                workspace(paint, t, originX, originY, localX, localY, artW, artH).flexGrow(1),
+                                floatingDockZone(s, paint, t));
+
                 return ThemeScope.provide(t, () ->
                         Scaffold.builder()
                                 .background(backdrop(t))
                                 .topBar(topBar(s, paint, t, artW, artH))
                                 .sideBar(toolRail(s, paint, t))
-                                .body(workspace(paint, t, originX, originY, localX, localY, artW, artH))
-                                .bottomBar(floatingDockZone(s, paint, t))
+                                .body(rightStudio)
                                 .snackbar(SnackbarHost.host(paint.snackbar))
                                 .dialog(DialogHost.show(s.confirmClearOpen,
                                         DialogHost.DEFAULT_SCRIM_ARGB, 0,
@@ -140,6 +147,8 @@ public final class Win11PaintApp {
 
         El titleStack = El.column(1).wrapContentSize().padAll(0).borderWidth(0).bgColor(0x00000000)
                 .mainAlign(LvFlexAlign.ALIGN_CENTER)
+                .crossAlign(LvFlexAlign.ALIGN_START)
+                .trackAlign(LvFlexAlign.ALIGN_START)
                 .children(
                         boldText("Paint", 15, t.text),
                         text("Vector Studio", 11, mutedText(t)));
@@ -147,7 +156,9 @@ public final class Win11PaintApp {
         El telemetryPill = El.row(10).wrapContentWidth().height(34)
                 .padAll(0).padHorizontal(14).radius(17)
                 .bgColor(cardBg(t)).borderWidth(1).borderColor(borderCol(t))
+                .mainAlign(LvFlexAlign.ALIGN_CENTER)
                 .crossAlign(LvFlexAlign.ALIGN_CENTER)
+                .trackAlign(LvFlexAlign.ALIGN_CENTER)
                 .scrollable(false).scrollbarMode(0)
                 .children(
                         icon(IC_CANVAS, 12, mutedText(t)),
@@ -168,6 +179,7 @@ public final class Win11PaintApp {
                                 .padAll(0).padHorizontal(16).radius(0).borderWidth(0)
                                 .bgColor(chromeBg(t))
                                 .crossAlign(LvFlexAlign.ALIGN_CENTER)
+                                .trackAlign(LvFlexAlign.ALIGN_CENTER)
                                 .scrollable(false).scrollbarMode(0)
                                 .children(
                                         brandIcon,
@@ -179,7 +191,7 @@ public final class Win11PaintApp {
                                         topPill(IC_GALLERY, "Gallery", false, false, 36, t, () -> store.loadSampleArtwork(artW, artH)),
                                         topPill(IC_GRID, "Grid", s.showGrid, false, 36, t, store::toggleGrid),
                                         topPill(IC_TRASH, "Clear", false, false, 36, t, store::requestClear),
-                                        El.spacer().height(1),
+                                        El.spacer().height(1).bgColor(0x00000000).borderWidth(0).padAll(0).clickable(false),
                                         telemetryPill,
                                         iconBtn(s.darkMode ? IC_SUN : IC_MOON, false, false, 36, 36, t, store::toggleDarkMode)),
                         El.box().fillMaxWidth().height(1).padAll(0).borderWidth(0).bgColor(dividerCol(t)));
@@ -202,12 +214,15 @@ public final class Win11PaintApp {
                 .padAll(0).pad(10, 6).radius(0).borderWidth(0)
                 .bgColor(chromeBg(t))
                 .crossAlign(LvFlexAlign.ALIGN_CENTER)
+                .trackAlign(LvFlexAlign.ALIGN_CENTER)
                 .scrollable(true).scrollbarMode(0)
                 .children(
                         El.column(2).fillMaxWidth().wrapContentHeight().padAll(0).borderWidth(0).bgColor(0x00000000)
+                                .crossAlign(LvFlexAlign.ALIGN_CENTER).trackAlign(LvFlexAlign.ALIGN_CENTER)
                                 .children(drawTiles),
                         El.box().width(42).height(1).padAll(0).borderWidth(0).bgColor(dividerCol(t)),
                         El.column(2).fillMaxWidth().wrapContentHeight().padAll(0).borderWidth(0).bgColor(0x00000000)
+                                .crossAlign(LvFlexAlign.ALIGN_CENTER).trackAlign(LvFlexAlign.ALIGN_CENTER)
                                 .children(shapeTiles));
 
         return El.row(0).key("paint-rail")
@@ -234,6 +249,7 @@ public final class Win11PaintApp {
                 .fillMaxSize().padAll(0).borderWidth(0).bgColor(0x00000000)
                 .mainAlign(LvFlexAlign.ALIGN_CENTER)
                 .crossAlign(LvFlexAlign.ALIGN_CENTER)
+                .trackAlign(LvFlexAlign.ALIGN_CENTER)
                 .clickable(false)
                 .scrollable(false).scrollbarMode(0)
                 .children(
@@ -311,11 +327,13 @@ public final class Win11PaintApp {
                 .bgColor(cardBg(t))
                 .borderWidth(1).borderColor(borderCol(t))
                 .shadow(20, 0, 4, 0, 0xFF000000, isDark(t) ? 110 : 32)
+                .mainAlign(LvFlexAlign.ALIGN_CENTER)
                 .crossAlign(LvFlexAlign.ALIGN_CENTER)
+                .trackAlign(LvFlexAlign.ALIGN_CENTER)
                 .scrollable(false).scrollbarMode(0)
                 .children(
                         El.row(6).wrapContentSize().padAll(0).borderWidth(0).bgColor(0x00000000)
-                                .crossAlign(LvFlexAlign.ALIGN_CENTER)
+                                .crossAlign(LvFlexAlign.ALIGN_CENTER).trackAlign(LvFlexAlign.ALIGN_CENTER)
                                 .children(sizeBtns),
                         vSep(dividerCol(t), 26),
                         topPill(IC_LAYERS, s.fillStyle.label, false, false, 36, t, store::cycleFillStyle),
@@ -324,7 +342,7 @@ public final class Win11PaintApp {
                         colorSlot("1", s.primaryColor, !s.editingSecondary, t, () -> store.selectColorSlot(false)),
                         colorSlot("2", s.secondaryColor, s.editingSecondary, t, () -> store.selectColorSlot(true)),
                         El.row(6).wrapContentSize().padAll(0).borderWidth(0).bgColor(0x00000000)
-                                .crossAlign(LvFlexAlign.ALIGN_CENTER)
+                                .crossAlign(LvFlexAlign.ALIGN_CENTER).trackAlign(LvFlexAlign.ALIGN_CENTER)
                                 .children(swatches));
 
         return El.row(0).key("paint-dock")
@@ -333,6 +351,7 @@ public final class Win11PaintApp {
                 .bgColor(backdrop(t))
                 .mainAlign(LvFlexAlign.ALIGN_CENTER)
                 .crossAlign(LvFlexAlign.ALIGN_CENTER)
+                .trackAlign(LvFlexAlign.ALIGN_CENTER)
                 .scrollable(false).scrollbarMode(0)
                 .children(dockCard);
     }
@@ -344,6 +363,7 @@ public final class Win11PaintApp {
                 .borderColor(active ? t.accent : borderCol(t))
                 .mainAlign(LvFlexAlign.ALIGN_CENTER)
                 .crossAlign(LvFlexAlign.ALIGN_CENTER)
+                .trackAlign(LvFlexAlign.ALIGN_CENTER)
                 .pressedOpa(185).clickable(true).scrollable(false).scrollbarMode(0)
                 .onClicked(onClick)
                 .children(
