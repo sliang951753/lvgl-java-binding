@@ -17,12 +17,14 @@ import java.nio.ByteOrder;
  */
 public final class LazyListController {
     Node viewport;
+    int scrollX;
     int scrollY;
     int itemHeight = 1;
     int count;
     int overscan;
     HeightIndex heights;   // Batch 4.1: prefix-sum height index (set by LazyList.column)
 
+    final State<Integer> viewportW = State.of(0);
     final State<Integer> viewportH = State.of(0);
     final State<int[]> window = State.of(new int[]{0, -1});
     private Object viewKey;
@@ -35,6 +37,7 @@ public final class LazyListController {
     public void bindView(Object key) {
         if (!java.util.Objects.equals(viewKey, key)) {
             viewKey = key;
+            scrollX = 0;
             scrollY = 0;
             window.set(new int[]{0, -1});
         }
@@ -66,6 +69,9 @@ public final class LazyListController {
             }
         }
     }
+
+    /** Latest scroll_x reported by the viewport (pixels, for {@link LazyList#row}). */
+    public int scrollX() { return scrollX; }
 
     /** Latest scroll_y reported by the viewport (pixels). */
     public int scrollY() { return scrollY; }

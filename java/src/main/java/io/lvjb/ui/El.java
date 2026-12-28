@@ -317,6 +317,59 @@ public final class El {
         return LazyList.column(ctl, count, model, overscan, keyFn, itemBuilder);
     }
 
+    /** Virtualized horizontal scrolling list (Compose {@code LazyRow} analog). */
+    public static El lazyRow(int count, int itemWidthPx, int overscan,
+                             java.util.function.IntFunction<Object> keyFn,
+                             java.util.function.IntFunction<El> itemBuilder) {
+        LazyListController ctl = Remember.remember(
+                "lazyRow:" + count + ":" + itemWidthPx + ":" + overscan,
+                LazyListController::new);
+        return LazyList.row(ctl, count, itemWidthPx, overscan, keyFn, itemBuilder);
+    }
+
+    /** Virtualized multi-column vertical grid (Compose {@code LazyVerticalGrid} analog). */
+    public static El lazyGrid(int count, int columns, int rowHeightPx, int gapPx, int overscan,
+                              java.util.function.IntFunction<Object> keyFn,
+                              java.util.function.IntFunction<El> itemBuilder) {
+        LazyListController ctl = Remember.remember(
+                "lazyGrid:" + count + ":" + columns + ":" + rowHeightPx + ":" + gapPx + ":" + overscan,
+                LazyListController::new);
+        return LazyList.grid(ctl, count, columns, rowHeightPx, gapPx, overscan, keyFn, itemBuilder);
+    }
+
+    /** Grid track helper: fractional unit ({@code LV_GRID_FR(n)}). */
+    public static int gridFr(int n) { return io.lvjb.runtime.Layout.gridFr(n); }
+    /** Grid track helper: content-sized track ({@code LV_GRID_CONTENT}). */
+    public static final int GRID_CONTENT = io.lvjb.runtime.Layout.GRID_CONTENT;
+
+    /** Typed CSS-Grid-like container ({@link PropId#GRID}) without raw blobs. */
+    public static El grid(int[] cols, int[] rows) {
+        return box().withProp(PropId.GRID, io.lvjb.runtime.Layout.gridContainer(cols, rows));
+    }
+
+    /** Place this element in a parent {@link #grid} cell. */
+    public El gridCell(int colPos, int colSpan, int rowPos, int rowSpan, int colAlign, int rowAlign) {
+        return withProp(PropId.GRID_CELL,
+                io.lvjb.runtime.Layout.gridCell(colPos, colSpan, rowPos, rowSpan, colAlign, rowAlign));
+    }
+
+    /** Shorthand: single-cell placement stretched to fill the grid cell. */
+    public El gridCell(int colPos, int rowPos) {
+        return gridCell(colPos, 1, rowPos, 1,
+                io.lvjb.generated.LvGridAlign.ALIGN_STRETCH,
+                io.lvjb.generated.LvGridAlign.ALIGN_STRETCH);
+    }
+
+    /** Typed fluent builder for an LVGL {@link #table()} widget. */
+    public static TableBuilder tableBuilder(int rows, int cols) {
+        return new TableBuilder(rows, cols);
+    }
+
+    /** Typed fluent builder for an LVGL {@link #chart()} widget. */
+    public static ChartBuilder chartBuilder() {
+        return new ChartBuilder();
+    }
+
     /** Plan v2 Phase 3: join the ambient {@link FocusGroupScope} group (default
      *  group 1 when no scope) and become clickable. Carries FOCUS_DEFAULT
      *  reactively: 1 while this group is the active input group, else 0 — so a
@@ -629,6 +682,48 @@ public final class El {
     public El pad(int vertical, int horizontal) { return padVertical(vertical).padHorizontal(horizontal); }
     public El pad(int top, int right, int bottom, int left) {
         return padTop(top).padRight(right).padBottom(bottom).padLeft(left);
+    }
+
+    // --- Interactive state styles (merged cleanly into STYLE_EXT) ---
+    public El pressedBgColor(int argb) {
+        return withStyleExt(io.lvjb.runtime.StyleDescriptor.selector(0, io.lvjb.runtime.StyleDescriptor.STATE_PRESSED),
+                io.lvjb.runtime.StyleDescriptor.STYLE_BG_COLOR, 2, argb);
+    }
+    public El pressedTextColor(int argb) {
+        return withStyleExt(io.lvjb.runtime.StyleDescriptor.selector(0, io.lvjb.runtime.StyleDescriptor.STATE_PRESSED),
+                io.lvjb.runtime.StyleDescriptor.STYLE_TEXT_COLOR, 2, argb);
+    }
+    public El pressedBorderColor(int argb) {
+        return withStyleExt(io.lvjb.runtime.StyleDescriptor.selector(0, io.lvjb.runtime.StyleDescriptor.STATE_PRESSED),
+                io.lvjb.runtime.StyleDescriptor.STYLE_BORDER_COLOR, 2, argb);
+    }
+    public El pressedOpa(int opa) {
+        return withStyleExt(io.lvjb.runtime.StyleDescriptor.selector(0, io.lvjb.runtime.StyleDescriptor.STATE_PRESSED),
+                io.lvjb.runtime.StyleDescriptor.STYLE_OPA, 1, opa);
+    }
+    public El focusedBgColor(int argb) {
+        return withStyleExt(io.lvjb.runtime.StyleDescriptor.selector(0, io.lvjb.runtime.StyleDescriptor.STATE_FOCUSED),
+                io.lvjb.runtime.StyleDescriptor.STYLE_BG_COLOR, 2, argb);
+    }
+    public El focusedBorderColor(int argb) {
+        return withStyleExt(io.lvjb.runtime.StyleDescriptor.selector(0, io.lvjb.runtime.StyleDescriptor.STATE_FOCUSED),
+                io.lvjb.runtime.StyleDescriptor.STYLE_BORDER_COLOR, 2, argb);
+    }
+    public El focusedBorderWidth(int px) {
+        return withStyleExt(io.lvjb.runtime.StyleDescriptor.selector(0, io.lvjb.runtime.StyleDescriptor.STATE_FOCUSED),
+                io.lvjb.runtime.StyleDescriptor.STYLE_BORDER_WIDTH, 1, px);
+    }
+    public El hoveredBgColor(int argb) {
+        return withStyleExt(io.lvjb.runtime.StyleDescriptor.selector(0, io.lvjb.runtime.StyleDescriptor.STATE_HOVERED),
+                io.lvjb.runtime.StyleDescriptor.STYLE_BG_COLOR, 2, argb);
+    }
+    public El checkedBgColor(int argb) {
+        return withStyleExt(io.lvjb.runtime.StyleDescriptor.selector(0, io.lvjb.runtime.StyleDescriptor.STATE_CHECKED),
+                io.lvjb.runtime.StyleDescriptor.STYLE_BG_COLOR, 2, argb);
+    }
+    public El checkedTextColor(int argb) {
+        return withStyleExt(io.lvjb.runtime.StyleDescriptor.selector(0, io.lvjb.runtime.StyleDescriptor.STATE_CHECKED),
+                io.lvjb.runtime.StyleDescriptor.STYLE_TEXT_COLOR, 2, argb);
     }
     /** Apply a composable {@link Modifier} chain to this element. */
     public El modifier(Modifier m) { return m == null ? this : m.apply(this); }

@@ -136,6 +136,12 @@ public final class Modifier {
     }
     public Modifier borderWidth(int px)    { return with(e -> e.borderWidth(px)); }
     public Modifier borderColor(int argb)  { return with(e -> e.borderColor(argb)); }
+    public Modifier pressedBgColor(int argb) { return with(e -> e.pressedBgColor(argb)); }
+    public Modifier pressedOpa(int opa)      { return with(e -> e.pressedOpa(opa)); }
+    public Modifier focusedBorderColor(int argb) { return with(e -> e.focusedBorderColor(argb)); }
+    public Modifier focusedBorderWidth(int px)   { return with(e -> e.focusedBorderWidth(px)); }
+    public Modifier hoveredBgColor(int argb) { return with(e -> e.hoveredBgColor(argb)); }
+    public Modifier checkedBgColor(int argb) { return with(e -> e.checkedBgColor(argb)); }
     public Modifier alpha(int opa)         { return with(e -> e.opa(opa)); }
     public Modifier opa(int opa)           { return with(e -> e.opa(opa)); }
     public Modifier shadow(int width, int ofsX, int ofsY, int spread, int argb, int opa) {

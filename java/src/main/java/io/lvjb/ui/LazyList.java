@@ -114,6 +114,121 @@ public final class LazyList {
         });
     }
 
+    // ---- horizontal LazyRow & multi-column LazyGrid (Compose P1 parity) ----
+
+    /** Virtualized horizontal scrolling list (Compose {@code LazyRow} analog). */
+    public static El row(LazyListController ctl, int count, int itemWidthPx,
+                         int overscan, IntFunction<Object> keyFn,
+                         IntFunction<El> itemBuilder) {
+        return row(ctl, count, itemWidthPx, overscan, keyFn, keyFn, itemBuilder);
+    }
+
+    /** Virtualized horizontal scrolling list with explicit memo {@code depFn}. */
+    public static El row(LazyListController ctl, int count, int itemWidthPx,
+                         int overscan, IntFunction<Object> keyFn,
+                         IntFunction<Object> depFn, IntFunction<El> itemBuilder) {
+        if (count < 0) throw new IllegalArgumentException("count >= 0");
+        if (itemWidthPx <= 0) throw new IllegalArgumentException("itemWidthPx > 0");
+        if (overscan < 0) overscan = 0;
+        ctl.count = count;
+        ctl.overscan = overscan;
+        ctl.itemHeight = itemWidthPx;
+        ctl.heights = new HeightIndex(HeightModel.fixed(itemWidthPx), count);
+        final HeightIndex wi = ctl.heights;
+        final int n = count, over = overscan;
+        return El.scope(() -> {
+            int vw = ctl.viewportW.get();
+            int[] w = ctl.window.get();
+            int first = w[0], last = w[1];
+            if (last < 0 && vw > 0 && n > 0) {
+                int[] r = wi.rangeForViewport(ctl.scrollX, vw, over);
+                first = r[0]; last = r[1];
+            }
+
+            List<El> kids = new ArrayList<>();
+            kids.add(neutral(El.box().key("lazy-left").height(Layout.pct(100))
+                    .width(px(wi.prefixHeight(first)))).scrollable(false));
+            for (int i = first; i <= last && i < n; i++) {
+                final int idx = i;
+                Object k = keyFn.apply(idx);
+                Object dep = depFn.apply(idx);
+                kids.add(El.scope("lazy-item-" + k, dep, () -> itemBuilder.apply(idx)));
+            }
+            long rightW = wi.totalHeight() - wi.prefixHeight(last + 1);
+            kids.add(neutral(El.box().key("lazy-right").height(Layout.pct(100))
+                    .width(px(rightW))).scrollable(false));
+
+            El content = neutral(El.row(0).key("lazy-content").width(Layout.contentSize())
+                    .height(Layout.pct(100))).scrollable(false)
+                    .children(kids.toArray(new El[0]));
+
+            return neutral(El.row(0).key("lazy-viewport").width(Layout.pct(100))
+                    .height(Layout.pct(100))).scrollable(true).scrollMode(DIR_HOR)
+                    .scrollOnFocus(false)
+                    .ref(node -> ctl.viewport = node)
+                    .onValue(EventMask.SCROLL, (sx, sy) -> {
+                        ctl.scrollX = sx;
+                        setWindow(ctl, wi.rangeForViewport(sx, ctl.viewportW.get(), over));
+                    })
+                    .onValue(EventMask.SIZE_CHANGED, (vw2, vh2) -> {
+                        ctl.viewportW.set(vw2);
+                        setWindow(ctl, wi.rangeForViewport(ctl.scrollX, vw2, over));
+                    })
+                    .children(content);
+        });
+    }
+
+    /** Virtualized multi-column vertical grid (Compose {@code LazyVerticalGrid} analog). */
+    public static El grid(LazyListController ctl, int count, int columns,
+                          int rowHeightPx, int gapPx, int overscan,
+                          IntFunction<Object> keyFn, IntFunction<El> itemBuilder) {
+        return grid(ctl, count, columns, rowHeightPx, gapPx, overscan, keyFn, keyFn, itemBuilder);
+    }
+
+    /** Virtualized multi-column vertical grid with explicit memo {@code depFn}. */
+    public static El grid(LazyListController ctl, int count, int columns,
+                          int rowHeightPx, int gapPx, int overscan,
+                          IntFunction<Object> keyFn, IntFunction<Object> depFn,
+                          IntFunction<El> itemBuilder) {
+        if (count < 0) throw new IllegalArgumentException("count >= 0");
+        if (columns <= 0) throw new IllegalArgumentException("columns > 0");
+        if (rowHeightPx <= 0) throw new IllegalArgumentException("rowHeightPx > 0");
+        int gap = Math.max(0, gapPx);
+        int rowCount = (count + columns - 1) / columns;
+        int stride = rowHeightPx + gap;
+        return column(ctl, rowCount, stride, overscan,
+                rowIdx -> "r" + rowIdx,
+                rowIdx -> {
+                    int start = rowIdx * columns;
+                    int end = Math.min(count, start + columns);
+                    List<Object> deps = new ArrayList<>(end - start);
+                    for (int i = start; i < end; i++) deps.add(depFn.apply(i));
+                    return deps;
+                },
+                rowIdx -> {
+                    int start = rowIdx * columns;
+                    List<El> cells = new ArrayList<>(columns);
+                    for (int c = 0; c < columns; c++) {
+                        int idx = start + c;
+                        if (idx < count) {
+                            Object k = keyFn.apply(idx);
+                            El item = itemBuilder.apply(idx);
+                            cells.add(neutral(El.box().key("g-" + k).height(rowHeightPx).flexGrow(1))
+                                    .scrollable(false)
+                                    .children(item));
+                        } else {
+                            cells.add(neutral(El.box().key("g-pad-" + rowIdx + "-" + c)
+                                    .height(rowHeightPx).flexGrow(1))
+                                    .scrollable(false).clickable(false));
+                        }
+                    }
+                    return neutral(El.row(gap).fillMaxWidth().height(stride))
+                            .padBottom(gap)
+                            .scrollable(false)
+                            .children(cells.toArray(new El[0]));
+                });
+    }
+
     private static void setWindow(LazyListController ctl, int[] r) {
         int[] cur = ctl.window.get();
         if (cur[0] != r[0] || cur[1] != r[1]) ctl.window.set(r);
@@ -125,6 +240,8 @@ public final class LazyList {
         return h > Integer.MAX_VALUE ? Integer.MAX_VALUE : (int) h;
     }
 
+    /** LV_DIR_HOR = LV_DIR_LEFT(1<<0) | LV_DIR_RIGHT(1<<1): horizontal scroll only. */
+    private static final int DIR_HOR = (1 << 0) | (1 << 1);
     /** LV_DIR_VER = LV_DIR_TOP(1<<2) | LV_DIR_BOTTOM(1<<3): vertical scroll only. */
     private static final int DIR_VER = (1 << 2) | (1 << 3);
 
