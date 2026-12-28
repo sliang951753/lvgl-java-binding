@@ -24,6 +24,7 @@ val demoNames = listOf(
     "SchneiderConfigApp",
     "Win11SettingsApp",
     "Win11ExplorerApp",
+    "Win11PaintApp",
     "SmartHomeApp",
     "WidgetsDemo"
 )
