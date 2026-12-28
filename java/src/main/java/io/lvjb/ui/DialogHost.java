@@ -24,20 +24,31 @@ public final class DialogHost {
 
     /** Show a modal overlay when {@code visible} is true, with default dark scrim. */
     public static El show(boolean visible, El.Handler onDismiss, Supplier<El> content) {
-        return show(visible, DEFAULT_SCRIM_ARGB, 0, onDismiss, content);
+        return show(visible, DEFAULT_SCRIM_ARGB, 0, onDismiss, null, content);
     }
 
     /** Show a modal overlay with custom scrim color. */
     public static El show(boolean visible, int scrimArgb, El.Handler onDismiss, Supplier<El> content) {
-        return show(visible, scrimArgb, 0, onDismiss, content);
+        return show(visible, scrimArgb, 0, onDismiss, null, content);
     }
 
     /**
      * Show a modal overlay with optional {@link FocusGroupScope} isolation
      * ({@code focusGroupId > 0} pushes a dedicated focus group while open).
+     * Pressing {@link KeyCode#ESC} invokes {@code onDismiss}.
      */
     public static El show(boolean visible, int scrimArgb, int focusGroupId,
                           El.Handler onDismiss, Supplier<El> content) {
+        return show(visible, scrimArgb, focusGroupId, onDismiss, null, content);
+    }
+
+    /**
+     * Show a modal overlay with optional {@link FocusGroupScope} isolation and
+     * keyboard shortcuts ({@link KeyCode#ESC} invokes {@code onDismiss},
+     * {@link KeyCode#ENTER} invokes {@code onConfirm}).
+     */
+    public static El show(boolean visible, int scrimArgb, int focusGroupId,
+                          El.Handler onDismiss, El.Handler onConfirm, Supplier<El> content) {
         Objects.requireNonNull(content, "content");
         if (!visible) return null;
         Supplier<El> buildScrim = () -> {
@@ -57,7 +68,13 @@ public final class DialogHost {
                     .transition(SCRIM_EXIT)
                     .children(inner);
             if (onDismiss != null) {
-                scrim = scrim.onClicked(onDismiss);
+                scrim = scrim.onClicked(onDismiss).onCancel(onDismiss);
+            }
+            if (onDismiss != null || onConfirm != null) {
+                scrim = scrim.onKey(k -> {
+                    if (k == KeyCode.ESC && onDismiss != null) onDismiss.onEvent();
+                    else if (k == KeyCode.ENTER && onConfirm != null) onConfirm.onEvent();
+                });
             }
             return scrim;
         };

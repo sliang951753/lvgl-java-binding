@@ -174,6 +174,10 @@ public final class Modifier {
         return with(e -> e.clickable(true).onClicked(onClick));
     }
     public Modifier focusable()            { return with(El::focusable); }
+    public Modifier onKey(El.IntHandler h) {
+        Objects.requireNonNull(h, "onKey");
+        return with(e -> e.onKey(h));
+    }
     public Modifier key(String key)        {
         Objects.requireNonNull(key, "key");
         return with(e -> e.key(key));

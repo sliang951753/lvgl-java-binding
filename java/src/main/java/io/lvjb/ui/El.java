@@ -874,10 +874,15 @@ public final class El {
     public El onReleased(Handler h)       { return withHandler(1 << 2, h); }
     public El onValueChanged(IntHandler h){ return withHandler(1 << 3, h); }
     public El onLongPressed(Handler h)    { return withHandler(1 << 4, h); }
+    public El onKey(IntHandler h)         { return withHandler(1 << 5, h); }
+    public El onEscape(Handler h)         { return onKey(k -> { if (k == KeyCode.ESC) h.onEvent(); }); }
+    public El onEnter(Handler h)          { return onKey(k -> { if (k == KeyCode.ENTER) h.onEvent(); }); }
     public El onFocused(Handler h)        { return withHandler(1 << 6, h); }
     public El onDefocused(Handler h)      { return withHandler(1 << 7, h); }
     public El onChecked(Handler h)        { return withHandler(1 << 8, h); }
     public El onUnchecked(Handler h)      { return withHandler(1 << 9, h); }
+    public El onReady(Handler h)          { return withHandler(1 << 10, h); }
+    public El onCancel(Handler h)         { return withHandler(1 << 11, h); }
     /** Generic single-bit subscription (SIZE_CHANGED, PRESSING, …). */
     public El on(int singleBitMask, Handler h) {
         if (Integer.bitCount(singleBitMask) != 1)
