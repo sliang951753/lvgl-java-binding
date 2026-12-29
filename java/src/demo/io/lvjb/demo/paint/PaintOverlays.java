@@ -170,43 +170,45 @@ public final class PaintOverlays {
     // --- Issue #2: Interactive Text Editor Modal (native two-way TextField + OS/IME) ---
 
     private static El textEditorModal(UiState s, PaintStore store, Theme t) {
-        El textField = El.textArea()
-                .fillMaxWidth().height(42)
-                .oneLine(true)
-                .placeholder("Type ASCII or CJK text...")
-                .text(s.textContent == null ? "" : s.textContent)
-                .padAll(0).padHorizontal(10).radius(6)
-                .bgColor(subtleBg(t)).textColor(t.text)
-                .borderWidth(2).borderColor(t.accent)
-                .fontSize(16)
-                .focusable().autoFocus(1)
-                .onTextChanged(store::setTextContent)
-                .onReady(store::dismissPopover);
-
-        El actionRow = El.row(6).fillMaxWidth().wrapContentHeight()
-                .padAll(0).borderWidth(0).bgColor(0x00000000)
-                .mainAlign(LvFlexAlign.ALIGN_SPACE_BETWEEN)
-                .children(
-                        topPill(null, "CJK Sample", false, false, 32, t,
-                                () -> store.setTextContent("\u77E2\u91CF\u7ED8\u56FE V2")),
-                        topPill(null, "Clear", false, false, 32, t, () -> store.setTextContent("")),
-                        topPill(IC_CHECK, "Done", true, false, 32, t, store::dismissPopover));
-
         return DialogHost.show(true, DialogHost.DEFAULT_SCRIM_ARGB, 0,
                 store::dismissPopover, store::dismissPopover,
-                () -> DialogHost.card(400,
-                        El.row(8).fillMaxWidth().wrapContentHeight()
-                                .padAll(0).borderWidth(0).bgColor(0x00000000)
-                                .mainAlign(LvFlexAlign.ALIGN_SPACE_BETWEEN)
-                                .crossAlign(LvFlexAlign.ALIGN_CENTER)
-                                .children(
-                                        El.row(8).wrapContentSize().padAll(0).borderWidth(0).bgColor(0x00000000)
-                                                .crossAlign(LvFlexAlign.ALIGN_CENTER)
-                                                .children(icon(IC_TEXT, 15, t.accent), boldText("Edit Vector Text", 15, t.text)),
-                                        iconBtn(IC_CLOSE, false, false, 28, 28, t, store::dismissPopover)),
-                        textField,
-                        text("Supports OS keyboard & IME input (Press Enter or Done)", 11, mutedText(t)),
-                        actionRow));
+                () -> {
+                    El textField = El.textArea()
+                            .fillMaxWidth().height(42)
+                            .oneLine(true)
+                            .placeholder("Type ASCII or CJK text...")
+                            .text(s.textContent == null ? "" : s.textContent)
+                            .padAll(0).padHorizontal(10).radius(6)
+                            .bgColor(subtleBg(t)).textColor(t.text)
+                            .borderWidth(2).borderColor(t.accent)
+                            .fontSize(16)
+                            .focusable().focusDefault().autoFocus(1)
+                            .onTextChanged(store::setTextContent)
+                            .onReady(store::dismissPopover);
+
+                    El actionRow = El.row(6).fillMaxWidth().wrapContentHeight()
+                            .padAll(0).borderWidth(0).bgColor(0x00000000)
+                            .mainAlign(LvFlexAlign.ALIGN_SPACE_BETWEEN)
+                            .children(
+                                    topPill(null, "CJK Sample", false, false, 32, t,
+                                            () -> store.setTextContent("\u77E2\u91CF\u7ED8\u56FE V2")),
+                                    topPill(null, "Clear", false, false, 32, t, () -> store.setTextContent("")),
+                                    topPill(IC_CHECK, "Done", true, false, 32, t, store::dismissPopover));
+
+                    return DialogHost.card(400,
+                            El.row(8).fillMaxWidth().wrapContentHeight()
+                                    .padAll(0).borderWidth(0).bgColor(0x00000000)
+                                    .mainAlign(LvFlexAlign.ALIGN_SPACE_BETWEEN)
+                                    .crossAlign(LvFlexAlign.ALIGN_CENTER)
+                                    .children(
+                                            El.row(8).wrapContentSize().padAll(0).borderWidth(0).bgColor(0x00000000)
+                                                    .crossAlign(LvFlexAlign.ALIGN_CENTER)
+                                                    .children(icon(IC_TEXT, 15, t.accent), boldText("Edit Vector Text", 15, t.text)),
+                                            iconBtn(IC_CLOSE, false, false, 28, 28, t, store::dismissPopover)),
+                            textField,
+                            text("Supports OS keyboard & IME input (Press Enter or Done)", 11, mutedText(t)),
+                            actionRow);
+                });
     }
 
     private static El drawerCategory(String title, Tool[] tools, UiState s, PaintStore store, Theme t) {

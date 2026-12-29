@@ -187,8 +187,10 @@ public final class El {
     public static El textField(State<String> text) {
         Objects.requireNonNull(text, "text");
         String v = text.get();
-        return textArea().oneLine(true).text(v == null ? "" : v)
+        El tf = textArea().oneLine(true).text(v == null ? "" : v)
                 .focusable().onTextChanged(text::set);
+        if (FocusGroupScope.activeGroup() <= 0) tf = tf.focusDefault();
+        return tf;
     }
 
     /** Conditional child helper (P2.1): returns {@code fn.get()} when
