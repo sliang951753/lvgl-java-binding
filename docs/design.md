@@ -1682,5 +1682,16 @@ wire IDs; per-type C vtable; facades stay state-only).
     translate/rotate/resize). Gate: Java 369/369, base-only OK, examples ALL OK (57 checks),
     ctest 3/3.
 
+138. DrawScope vector primitives — Compose parity (framework, Java-only): fillOval/
+    drawOval (true ellipse via two arcTo, no polygon facets), drawPoints (filled dots
+    from interleaved xy), and Brush.sweep + fillSweep (conical gradient). LVGL 9.6's
+    VECTOR API exposes only linear/radial gradients (lv_vector_gradient_style_t has no
+    CONICAL; the conical lv_grad_dsc_t is widget-rect-only), so fillSweep approximates a
+    conical ramp as a fan of 72 solid-color pie wedges sampling the stops (sampleStops
+    lerps ARGB by frac 0..255). paint() rejects a Sweep brush with guidance to fillSweep.
+    No C/wire change (Public-API-Only preserved). Test: DrawScopePrimitivesTest (8 cases:
+    oval arcs > rect, points scale, sweep wedge fan, stop sampling endpoints/midpoint/
+    clamp, sweep validation). Gate: Java 377/377, base-only OK, examples ALL OK, ctest 3/3.
+
 
 

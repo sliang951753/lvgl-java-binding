@@ -30,6 +30,14 @@ public abstract class Brush {
         return new Radial(cx, cy, ex, ey, stops.clone());
     }
 
+    /** Conical (sweep) ramp around (cx,cy) starting at startDeg. Rendered via
+     *  {@link DrawScope#fillSweep} as a wedge fan — LVGL's vector API has no
+     *  native conical gradient (lesson 138). */
+    public static Brush sweep(float cx, float cy, float startDeg,
+                              DisplayList.Stop... stops) {
+        return new Sweep(cx, cy, startDeg, stops.clone());
+    }
+
     /** Picture fill: "A:" file, "J:" jar asset, "C:" exported canvas. */
     public static Brush image(String src) { return new Image(src); }
 
@@ -75,6 +83,16 @@ public abstract class Brush {
         Radial(float cx, float cy, float ex, float ey, DisplayList.Stop[] s) {
             if (s.length < 2) throw new IllegalArgumentException("gradient needs >= 2 stops");
             this.cx = cx; this.cy = cy; this.ex = ex; this.ey = ey; this.stops = s;
+        }
+    }
+
+    /** Conical gradient descriptor (center + start angle + stops); see Brush.sweep. */
+    public static final class Sweep extends Brush {
+        public final float cx, cy, startDeg;
+        public final DisplayList.Stop[] stops;
+        Sweep(float cx, float cy, float startDeg, DisplayList.Stop[] s) {
+            if (s.length < 2) throw new IllegalArgumentException("gradient needs >= 2 stops");
+            this.cx = cx; this.cy = cy; this.startDeg = startDeg; this.stops = s;
         }
     }
 

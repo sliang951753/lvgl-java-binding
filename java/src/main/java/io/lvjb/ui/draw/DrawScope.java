@@ -145,6 +145,72 @@ public final class DrawScope {
         strokeWith(stroke);
     }
 
+    /** True ellipse (oval) fill via two SVG elliptical arcs — no polygon facets
+     *  (lesson 138). Bounds (x,y,w,h). */
+    public void fillOval(float x, float y, float w, float h, Brush brush) {
+        drawPath(p -> ovalPath(p, x, y, w, h), brush, null);
+    }
+
+    /** True ellipse (oval) outline (lesson 138). */
+    public void drawOval(float x, float y, float w, float h, Stroke stroke) {
+        drawPath(p -> ovalPath(p, x, y, w, h), null, stroke);
+    }
+
+    private static void ovalPath(PathBuilder p, float x, float y, float w, float h) {
+        float cx = x + w * 0.5f, cy = y + h * 0.5f, rx = w * 0.5f, ry = h * 0.5f;
+        p.moveTo(cx + rx, cy);
+        p.arcTo(rx, ry, 0, false, true, cx - rx, cy);
+        p.arcTo(rx, ry, 0, false, true, cx + rx, cy);
+    }
+
+    /** Draw `count` points from interleaved [x0,y0,...] as filled dots (lesson 138). */
+    public void drawPoints(float[] xy, int count, float radius, Brush brush) {
+        for (int i = 0; i < count; i++) {
+            fillCircle(xy[i * 2], xy[i * 2 + 1], radius, brush);
+        }
+    }
+
+    /** Conical (sweep) gradient fill approximated as a fan of solid-color pie
+     *  wedges around (cx,cy). LVGL's vector API exposes only linear/radial, so we
+     *  sample the stops into N wedges (lesson 138). Forms a filled circle of the
+     *  given radius; clip/scale the scope for other shapes. */
+    public void fillSweep(float cx, float cy, float radius, Brush.Sweep sweep) {
+        final int n = 72;
+        float step = 360f / n;
+        for (int i = 0; i < n; i++) {
+            int col = sampleStops(sweep.stops, i / (float) n);
+            fillArc(cx, cy, radius, sweep.startDeg + i * step, step + 0.6f, true, Brush.solid(col));
+        }
+    }
+
+    /** Sample a gradient stop list at t in [0,1] (stops carry frac 0..255). */
+    static int sampleStops(DisplayList.Stop[] stops, float t) {
+        int target = Math.round(t * 255f);
+        if (target <= stops[0].frac) return stops[0].color.argb;
+        int last = stops.length - 1;
+        if (target >= stops[last].frac) return stops[last].color.argb;
+        for (int i = 1; i <= last; i++) {
+            if (target <= stops[i].frac) {
+                DisplayList.Stop a = stops[i - 1], b = stops[i];
+                float f = (target - a.frac) / (float) (b.frac - a.frac);
+                return lerpArgb(a.color.argb, b.color.argb, f);
+            }
+        }
+        return stops[last].color.argb;
+    }
+
+    private static int lerpArgb(int c0, int c1, float f) {
+        int a0 = (c0 >>> 24) & 0xFF, a1 = (c1 >>> 24) & 0xFF;
+        int r0 = (c0 >> 16) & 0xFF, r1 = (c1 >> 16) & 0xFF;
+        int g0 = (c0 >> 8) & 0xFF, g1 = (c1 >> 8) & 0xFF;
+        int b0 = c0 & 0xFF, b1 = c1 & 0xFF;
+        int a = Math.round(a0 + (a1 - a0) * f);
+        int r = Math.round(r0 + (r1 - r0) * f);
+        int g = Math.round(g0 + (g1 - g0) * f);
+        int b = Math.round(b0 + (b1 - b0) * f);
+        return (a << 24) | (r << 16) | (g << 8) | b;
+    }
+
     /** Arbitrary path: path ops via the lambda, then fill and/or stroke.
      *  Stroke-only paths stay OPEN (op 44): no chord between the endpoints
      *  (gauge arcs, polylines). With a fill the path closes as before. */
@@ -247,6 +313,8 @@ public final class DrawScope {
         } else if (brush instanceof Brush.PatternBrush) {
             Brush.PatternBrush p = (Brush.PatternBrush) brush;
             b.fillPattern(p.pattern.wireId, p.scale, p.fg, p.bg);
+        } else if (brush instanceof Brush.Sweep) {
+            throw new IllegalArgumentException("Sweep brush: use DrawScope.fillSweep (conical wedge fan)");
         } else {
             throw new IllegalArgumentException("unknown brush");
         }
