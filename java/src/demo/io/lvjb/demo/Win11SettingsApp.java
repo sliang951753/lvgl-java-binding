@@ -170,6 +170,8 @@ public final class Win11SettingsApp {
                                 .prop(PropId.PLACEHOLDER, "Find a setting")
                                 .text(state.searchQuery.get())
                                 .radius(17)
+                                .focusable()
+                                .onTextChanged(state.searchQuery::set)
                                 .onFocused(() -> state.keyboardOpen.set(true))
                                 .onClicked(() -> state.keyboardOpen.set(true)),
                         El.spacer().key("tb-sp2").style(PLAIN_SLOT).height(1).flexGrow(1));

@@ -48,6 +48,7 @@ public final class DrawScope {
     private final DisplayList.Builder b;
     private final Size size;
     private final TransformScope ts = new TransformScope(this);
+    private boolean strokeExtDirty;
 
     /** Host-owned construction (io.lvjb.ui); app code receives instances. */
     public DrawScope(DisplayList.Builder b, Size size) { this.b = b; this.size = size; }
@@ -76,6 +77,18 @@ public final class DrawScope {
             body.run();
         } finally {
             b.clipEnd();
+        }
+    }
+
+    /** withBlendMode(lvVectorBlend, { drawing }): applies a vector blend mode
+     *  (e.g. {@code LvVectorBlend.BLEND_MULTIPLY}) for the scope and ALWAYS
+     *  restores {@code SRC_OVER} (0), even on throw. */
+    public void withBlendMode(int lvVectorBlend, Runnable body) {
+        b.blendMode(lvVectorBlend);
+        try {
+            body.run();
+        } finally {
+            b.blendMode(0);
         }
     }
 
@@ -152,13 +165,17 @@ public final class DrawScope {
         }
     }
 
-    /** Text. NOT transformed by the scope matrix in wire v1 (R3, documented):
-     *  position is object-local. Bound-TTF styles need the canvas element's
-     *  fontName/fontSize props (Host sends the FONT binding). */
+    /** Text — honors {@link #withTransform} (translate, rotate, scale) for
+     *  built-in, node-bound, and arbitrary-size {@link TextStyle#ttf} fonts. */
     public void drawText(String text, float x, float y, TextStyle style) {
-        int fontId = style.montserratSize != 0
-                ? style.montserratSize : DisplayList.FONT_BOUND;
-        b.text(x, y, fontId, style.align, style.color, text);
+        if (style.fontFamily != null) {
+            b.textTtf(x, y, style.fontSize, style.align, style.fontStyle,
+                    style.color, style.fontFamily, text);
+        } else {
+            int fontId = style.montserratSize != 0
+                    ? style.montserratSize : DisplayList.FONT_BOUND;
+            b.text(x, y, fontId, style.align, style.color, text);
+        }
     }
 
     // --- native draw family (absolute coords, no scope matrix) ------------
@@ -227,21 +244,32 @@ public final class DrawScope {
             // fillImage needs an OPEN path: re-open the same shape is not
             // possible generically — image brushes go through drawPath.
             b.fillImage(0, 0, ((Brush.Image) brush).src);
+        } else if (brush instanceof Brush.PatternBrush) {
+            Brush.PatternBrush p = (Brush.PatternBrush) brush;
+            b.fillPattern(p.pattern.wireId, p.scale, p.fg, p.bg);
         } else {
             throw new IllegalArgumentException("unknown brush");
         }
     }
 
-    private void strokeWith(Stroke s) {
-        if (s.dash != null || s.miterLimit != 0)
+    private void applyStrokeExt(Stroke s) {
+        if (s.dash != null || s.miterLimit != 0) {
             b.strokeExt(s.miterLimit, s.dash);
+            strokeExtDirty = true;
+        } else if (strokeExtDirty) {
+            b.strokeExt(0);
+            strokeExtDirty = false;
+        }
+    }
+
+    private void strokeWith(Stroke s) {
+        applyStrokeExt(s);
         b.stroke(s.width, s.color, s.capWire(), s.joinWire());
     }
 
     /** Op 44: same stroke state, but the path is flushed OPEN (no chord). */
     private void strokeOpenWith(Stroke s) {
-        if (s.dash != null || s.miterLimit != 0)
-            b.strokeExt(s.miterLimit, s.dash);
+        applyStrokeExt(s);
         b.strokeOpen(s.width, s.color, s.capWire(), s.joinWire());
     }
 

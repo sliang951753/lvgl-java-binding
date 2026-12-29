@@ -278,6 +278,38 @@ public final class PropId {
     /** Batch 4.3 I32 0/1: subscribe chart swipe gestures (TYPE_GESTURE, payload0
      *  = lv_dir_t direction). A fast flick pans; a slow drag still moves the cursor. */
     public static final int CHART_GESTURE = 160;
+    // --- Phase 1: visual offsets & widget transforms (append-only) ---
+    /** I32 px: visual X offset (preserves layout X; Compose offset / SwiftUI offset). */
+    public static final int TRANSLATE_X        = 161;
+    /** I32 px: visual Y offset (preserves layout Y). */
+    public static final int TRANSLATE_Y        = 162;
+    /** I32 0.1-degree units (e.g. 450 = 45.0 deg). */
+    public static final int TRANSFORM_ROTATION = 163;
+    /** I32 256 = 1.0x horizontal scale. */
+    public static final int TRANSFORM_SCALE_X  = 164;
+    /** I32 256 = 1.0x vertical scale. */
+    public static final int TRANSFORM_SCALE_Y  = 165;
+    /** I32 px or Layout.pct(): transform pivot X. */
+    public static final int TRANSFORM_PIVOT_X  = 166;
+    /** I32 px or Layout.pct(): transform pivot Y. */
+    public static final int TRANSFORM_PIVOT_Y  = 167;
+    // --- Phase 3: anchored popovers & widget-local pointer coordinates ---
+    /** BLOB 16B: anchor_id u32 | align u8 | clamp u8 | pad u16 | ofs_x i32 | ofs_y i32. */
+    public static final int ALIGN_TO           = 168;
+    /** I32 0/1: report pointer events (PRESSED/PRESSING/RELEASED/CLICKED) in widget-local coords. */
+    public static final int POINTER_LOCAL      = 169;
+
+    /** Encode an {@link #ALIGN_TO} descriptor blob. */
+    public static byte[] alignTo(int anchorNodeId, int lvAlign, int ofsX, int ofsY, boolean clamp) {
+        return java.nio.ByteBuffer.allocate(16).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                .putInt(anchorNodeId)
+                .put((byte) (lvAlign & 0xFF))
+                .put((byte) (clamp ? 1 : 0))
+                .putShort((short) 0)
+                .putInt(ofsX)
+                .putInt(ofsY)
+                .array();
+    }
 
     /** CHART_CURSOR descriptor: argb color + direction (LV_DIR_VER=12). */
     public static byte[] chartCursor(int argb, int dir) {

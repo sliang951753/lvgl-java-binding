@@ -16,6 +16,9 @@ extern "C" {
 /** Sync trampoline subscriptions to a declarative mask (EventMask bits). */
 void lvjb_events_sync(lv_obj_t *obj, uint32_t java_id, uint32_t mask);
 
+/** Phase 3: report pointer events in widget-local coordinates (x - coords.x1). */
+void lvjb_events_set_local(lv_obj_t *obj, bool local);
+
 /** Drop subscription state for a deleted object. */
 void lvjb_events_forget(lv_obj_t *obj);
 

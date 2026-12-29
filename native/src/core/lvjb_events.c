@@ -52,6 +52,7 @@ typedef struct {
     uint32_t java_id;
     uint32_t mask;
     bool hooked;      /* single ALL-codes trampoline registered on obj */
+    bool local_coords; /* Phase 3: subtract obj screen coords from pointer x/y */
 } sub_entry;
 
 #define SUB_CAP 1024
@@ -111,8 +112,15 @@ static void trampoline(lv_event_t *e)
             if (indev) {
                 lv_point_t p;
                 lv_indev_get_point(indev, &p);
-                rec.payload0 = p.x;
-                rec.payload1 = p.y;
+                if (s->local_coords) {
+                    lv_area_t coords;
+                    lv_obj_get_coords(obj, &coords);
+                    rec.payload0 = p.x - coords.x1;
+                    rec.payload1 = p.y - coords.y1;
+                } else {
+                    rec.payload0 = p.x;
+                    rec.payload1 = p.y;
+                }
             }
             break;
         }
@@ -205,10 +213,24 @@ void lvjb_events_sync(lv_obj_t *obj, uint32_t java_id, uint32_t mask)
     }
 }
 
+void lvjb_events_set_local(lv_obj_t *obj, bool local)
+{
+    sub_entry *s = sub_find(obj);
+    if (!s) {
+        if (!local) return;
+        s = sub_alloc(obj);
+        if (!s) return;
+        s->mask = 0;
+        s->hooked = false;
+        s->java_id = 0;
+    }
+    s->local_coords = local;
+}
+
 void lvjb_events_forget(lv_obj_t *obj)
 {
     sub_entry *s = sub_find(obj);
-    if (s) { s->obj = NULL; s->mask = 0; s->java_id = 0; s->hooked = false; }
+    if (s) { s->obj = NULL; s->mask = 0; s->java_id = 0; s->hooked = false; s->local_coords = false; }
 }
 
 uint32_t lvjb_events_mask_of(lv_obj_t *obj)

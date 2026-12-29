@@ -60,3 +60,13 @@ Java_io_lvjb_runtime_NativeBridge_stop(JNIEnv *env, jclass cls)
     (void)env; (void)cls;
     lvjb_bridge_stop();
 }
+
+JNIEXPORT jstring JNICALL
+Java_io_lvjb_runtime_NativeBridge_getText(JNIEnv *env, jclass cls, jint nodeId)
+{
+    (void)cls;
+    char buf[4096];
+    int32_t n = lvjb_bridge_get_text((uint32_t)nodeId, buf, (uint32_t)sizeof(buf));
+    if (n < 0) return (*env)->NewStringUTF(env, "");
+    return (*env)->NewStringUTF(env, buf);
+}

@@ -292,13 +292,54 @@ bool lvjb_fonts_apply(lv_obj_t *obj, uint32_t node_id,
     return true;
 }
 
+lv_font_t *lvjb_fonts_acquire_family(const char *family_csv, uint16_t size, uint8_t style)
+{
+    if (!g_mgr || !family_csv || !family_csv[0] || size == 0) return NULL;
+    char resolved[LVJB_FONT_CHAIN_MAX * (LVJB_FONT_NAME_MAX + 1) + 1];
+    size_t off = 0;
+    uint16_t count = 0;
+    const char *p = family_csv;
+    while (*p && count < LVJB_FONT_CHAIN_MAX) {
+        while (*p == ' ' || *p == ',') p++;
+        if (!*p) break;
+        const char *q = p;
+        while (*q && *q != ',') q++;
+        size_t len = (size_t)(q - p);
+        while (len > 0 && p[len - 1] == ' ') len--;
+        if (len > 0 && len <= LVJB_FONT_NAME_MAX) {
+            char tok[LVJB_FONT_NAME_MAX + 1];
+            memcpy(tok, p, len);
+            tok[len] = '\0';
+            const char *real = resolve_name(tok);
+            if (real) {
+                size_t rn = strlen(real);
+                if (off + rn + 2 <= sizeof resolved) {
+                    if (off) resolved[off++] = ',';
+                    memcpy(resolved + off, real, rn);
+                    off += rn;
+                    resolved[off] = '\0';
+                    count++;
+                }
+            }
+        }
+        p = *q ? q + 1 : q;
+    }
+    if (count == 0) return NULL;
+    return lv_font_manager_create_font(g_mgr, resolved, 0, size, style, LV_FONT_KERNING_NORMAL);
+}
+
+void lvjb_fonts_release(lv_font_t *font)
+{
+    if (g_mgr && font) lv_font_manager_delete_font(g_mgr, font);
+}
+
 /* --- lifecycle ---------------------------------------------------------------- */
 
 int lvjb_fonts_init(void)
 {
     if (g_mgr) return 0;
     /* lv_init() already ran lv_freetype_init (LV_USE_FREETYPE hook). */
-    g_mgr = lv_font_manager_create(4 /*recycle cache*/);
+    g_mgr = lv_font_manager_create(16 /*recycle cache*/);
     if (!g_mgr) return -1;
     memset(g_srcs, 0, sizeof g_srcs);
     memset(g_aliases, 0, sizeof g_aliases);
@@ -334,5 +375,8 @@ bool lvjb_fonts_apply(lv_obj_t *o, uint32_t id, const uint8_t *b, uint32_t l)
 void lvjb_fonts_forget(uint32_t id) { (void)id; }
 uint32_t lvjb_fonts_used(void) { return 0; }
 const lv_font_t *lvjb_fonts_bound(uint32_t id) { (void)id; return NULL; }
+lv_font_t *lvjb_fonts_acquire_family(const char *f, uint16_t s, uint8_t st)
+{ (void)f; (void)s; (void)st; return NULL; }
+void lvjb_fonts_release(lv_font_t *f) { (void)f; }
 
 #endif /* LV_USE_FONT_MANAGER && LV_USE_FREETYPE */

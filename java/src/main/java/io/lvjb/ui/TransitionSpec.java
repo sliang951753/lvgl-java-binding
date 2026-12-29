@@ -64,6 +64,11 @@ public final class TransitionSpec {
         public Builder y(int durationMs, int curve)         { return prop(PropId.Y, durationMs, curve, 0); }
         public Builder width(int durationMs, int curve)     { return prop(PropId.WIDTH, durationMs, curve, 0); }
         public Builder height(int durationMs, int curve)    { return prop(PropId.HEIGHT, durationMs, curve, 0); }
+        public Builder translateX(int durationMs, int curve){ return prop(PropId.TRANSLATE_X, durationMs, curve, 0); }
+        public Builder translateY(int durationMs, int curve){ return prop(PropId.TRANSLATE_Y, durationMs, curve, 0); }
+        public Builder rotation(int durationMs, int curve)  { return prop(PropId.TRANSFORM_ROTATION, durationMs, curve, 0); }
+        public Builder scaleX(int durationMs, int curve)    { return prop(PropId.TRANSFORM_SCALE_X, durationMs, curve, 0); }
+        public Builder scaleY(int durationMs, int curve)    { return prop(PropId.TRANSFORM_SCALE_Y, durationMs, curve, 0); }
 
         public Builder prop(int propId, int durationMs, int curve, int delayMs) {
             entries.add(new Transition.Entry(propId, curve, durationMs, delayMs));

@@ -33,6 +33,7 @@
 #include "lvjb/lvjb_core.h"
 #include "lvjb/lvjb_os.h"
 #include "lvjb/lvjb_port.h"
+#include "lvjb/lvjb_registry.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -334,6 +335,32 @@ int lvjb_bridge_submit_batch(const void *data, uint32_t len)
 uint32_t lvjb_bridge_poll_events(uint8_t *dst, uint32_t max)
 {
     return lvjb_ring_pop(&g_ring, dst, max);
+}
+
+int32_t lvjb_bridge_get_text(uint32_t node_id, char *out, uint32_t cap)
+{
+    if (!out || cap == 0) return -1;
+    out[0] = '\0';
+    if (!lvjb_atomic_load(&g_running)) return -1;
+    int32_t res = -1;
+    lv_lock();
+    lv_obj_t *obj = lvjb_registry_get(node_id);
+    if (obj) {
+        const char *txt = NULL;
+        if (lv_obj_has_class(obj, &lv_textarea_class))
+            txt = lv_textarea_get_text(obj);
+        else if (lv_obj_has_class(obj, &lv_label_class))
+            txt = lv_label_get_text(obj);
+        if (txt) {
+            size_t len = strlen(txt);
+            if (len >= cap) len = cap - 1;
+            memcpy(out, txt, len);
+            out[len] = '\0';
+            res = (int32_t)len;
+        }
+    }
+    lv_unlock();
+    return res;
 }
 
 uint32_t lvjb_bridge_poll_events_wait(uint8_t *dst, uint32_t max, uint32_t timeout_ms)

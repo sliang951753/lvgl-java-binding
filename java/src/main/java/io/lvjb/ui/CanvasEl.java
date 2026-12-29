@@ -83,6 +83,7 @@ public final class CanvasEl {
     public CanvasEl onPressed(El.Handler h) { return wrap(base.onPressed(h)); }
     public CanvasEl onReleased(El.Handler h) { return wrap(base.onReleased(h)); }
     public CanvasEl onClicked(El.Handler h) { return wrap(base.onClicked(h)); }
+    public CanvasEl pointerLocal(boolean local) { return wrap(base.pointerLocal(local)); }
 
     private CanvasEl wrap(El e) {
         return new CanvasEl(e, staticDraw, dynamicDraw, fontName, fontSize);

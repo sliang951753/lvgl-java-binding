@@ -39,6 +39,9 @@ public final class El {
      *  SIZE_CHANGED w/h — payload0/payload1 of the wire record). */
     @FunctionalInterface
     public interface PointHandler { void onPoint(int x, int y); }
+    /** Functional handler for text-bearing events (TEXTAREA VALUE_CHANGED). */
+    @FunctionalInterface
+    public interface StringHandler { void onText(String text); }
 
     public final int type;                 // WidgetType.wire
     public String key;                     // null = positional (builder-set;
@@ -75,6 +78,10 @@ public final class El {
      *  exclusive tip of a builder chain (no external reference exists).
      *  Freezing happens in children()/applyIf()/scope() capture. */
     private boolean owned = true;
+    /** True when clickable(false) was applied only as a layout-container default
+     *  (row/column/stack/grid/spacer); attaching a pointer handler auto-enables
+     *  clickability unless the caller explicitly called clickable(false). */
+    private boolean defaultNonClickable;
 
     private El(int type) {
         this.type = type;
@@ -101,6 +108,7 @@ public final class El {
         this.hasScopeDep = src.hasScopeDep;
         this.scopeDep = src.scopeDep;
         this.context = src.context;
+        this.defaultNonClickable = src.defaultNonClickable;
     }
 
     /** Return a mutable target: this when still exclusively owned,
@@ -172,6 +180,16 @@ public final class El {
         return dropdown().prop(io.lvjb.runtime.PropId.SELECTED, selected.get())
                 .onValueChanged(selected::set);
     }
+    /** Controlled single-line text field bound to {@code State<String>}
+     *  (Compose {@code TextField} / SwiftUI {@code TextField} analog).
+     *  Joins the active focus group for OS keyboard + IME input; C1 sync
+     *  prevents cursor-clobbering echo while typing. */
+    public static El textField(State<String> text) {
+        Objects.requireNonNull(text, "text");
+        String v = text.get();
+        return textArea().oneLine(true).text(v == null ? "" : v)
+                .focusable().onTextChanged(text::set);
+    }
 
     /** Conditional child helper (P2.1): returns {@code fn.get()} when
      *  {@code cond} is true, else {@code null} (ignored by {@link #children}). */
@@ -240,44 +258,52 @@ public final class El {
     // --- first-class layout containers (review r4 DSL thickening) ----------
     // These are the high-frequency Compose/SwiftUI-style containers; El.of /
     // El.prop remain the escape hatch for anything without sugar yet.
-    /** Horizontal flex container (LV_FLEX_FLOW_ROW). */
+    private static El layoutBox() {
+        El e = box().withProp(io.lvjb.runtime.PropId.CLICKABLE, 0);
+        e.defaultNonClickable = true;
+        return e;
+    }
+
+    /** Horizontal flex container (LV_FLEX_FLOW_ROW). Non-clickable by default
+     *  (Compose Row / SwiftUI HStack semantics) unless a pointer handler or
+     *  {@link #clickable(boolean)} is attached. */
     public static El row() {
-        return box().withProp(io.lvjb.runtime.PropId.FLEX, io.lvjb.runtime.Layout.flexContainer(
+        return layoutBox().withProp(io.lvjb.runtime.PropId.FLEX, io.lvjb.runtime.Layout.flexContainer(
                 io.lvjb.generated.LvFlexFlow.FLOW_ROW,
                 io.lvjb.generated.LvFlexAlign.ALIGN_START, io.lvjb.generated.LvFlexAlign.ALIGN_START,
                 io.lvjb.generated.LvFlexAlign.ALIGN_START, 0, 0));
     }
     /** Horizontal flex container with a uniform gap (row + column). */
     public static El row(int gap) {
-        return box().withProp(io.lvjb.runtime.PropId.FLEX, io.lvjb.runtime.Layout.flexContainer(
+        return layoutBox().withProp(io.lvjb.runtime.PropId.FLEX, io.lvjb.runtime.Layout.flexContainer(
                 io.lvjb.generated.LvFlexFlow.FLOW_ROW,
                 io.lvjb.generated.LvFlexAlign.ALIGN_START, io.lvjb.generated.LvFlexAlign.ALIGN_START,
                 io.lvjb.generated.LvFlexAlign.ALIGN_START, gap, gap));
     }
     /** Vertical flex container (LV_FLEX_FLOW_COLUMN). */
     public static El column() {
-        return box().withProp(io.lvjb.runtime.PropId.FLEX, io.lvjb.runtime.Layout.flexContainer(
+        return layoutBox().withProp(io.lvjb.runtime.PropId.FLEX, io.lvjb.runtime.Layout.flexContainer(
                 io.lvjb.generated.LvFlexFlow.FLOW_COLUMN,
                 io.lvjb.generated.LvFlexAlign.ALIGN_START, io.lvjb.generated.LvFlexAlign.ALIGN_START,
                 io.lvjb.generated.LvFlexAlign.ALIGN_START, 0, 0));
     }
     /** Vertical flex container with a uniform gap. */
     public static El column(int gap) {
-        return box().withProp(io.lvjb.runtime.PropId.FLEX, io.lvjb.runtime.Layout.flexContainer(
+        return layoutBox().withProp(io.lvjb.runtime.PropId.FLEX, io.lvjb.runtime.Layout.flexContainer(
                 io.lvjb.generated.LvFlexFlow.FLOW_COLUMN,
                 io.lvjb.generated.LvFlexAlign.ALIGN_START, io.lvjb.generated.LvFlexAlign.ALIGN_START,
                 io.lvjb.generated.LvFlexAlign.ALIGN_START, gap, gap));
     }
     /** Horizontal flex that wraps to new tracks (LV_FLEX_FLOW_ROW_WRAP). */
     public static El rowWrap() {
-        return box().withProp(io.lvjb.runtime.PropId.FLEX, io.lvjb.runtime.Layout.flexContainer(
+        return layoutBox().withProp(io.lvjb.runtime.PropId.FLEX, io.lvjb.runtime.Layout.flexContainer(
                 io.lvjb.generated.LvFlexFlow.FLOW_ROW_WRAP,
                 io.lvjb.generated.LvFlexAlign.ALIGN_START, io.lvjb.generated.LvFlexAlign.ALIGN_START,
                 io.lvjb.generated.LvFlexAlign.ALIGN_START, 0, 0));
     }
     /** Vertical flex that wraps to new tracks (LV_FLEX_FLOW_COLUMN_WRAP). */
     public static El columnWrap() {
-        return box().withProp(io.lvjb.runtime.PropId.FLEX, io.lvjb.runtime.Layout.flexContainer(
+        return layoutBox().withProp(io.lvjb.runtime.PropId.FLEX, io.lvjb.runtime.Layout.flexContainer(
                 io.lvjb.generated.LvFlexFlow.FLOW_COLUMN_WRAP,
                 io.lvjb.generated.LvFlexAlign.ALIGN_START, io.lvjb.generated.LvFlexAlign.ALIGN_START,
                 io.lvjb.generated.LvFlexAlign.ALIGN_START, 0, 0));
@@ -285,7 +311,7 @@ public final class El {
     /** Overlay container (LV_LAYOUT_NONE): children stack in declaration
      *  order and are positioned with {@link #align(int)} — the Compose
      *  Box / SwiftUI ZStack analog. */
-    public static El stack() { return box(); }
+    public static El stack() { return layoutBox(); }
 
     /** Plan v2 Phase 2: fixed-height virtualized scrolling list (LazyColumn).
      *  Only the visible window + overscan rows mount; see {@link LazyList}. */
@@ -344,7 +370,7 @@ public final class El {
 
     /** Typed CSS-Grid-like container ({@link PropId#GRID}) without raw blobs. */
     public static El grid(int[] cols, int[] rows) {
-        return box().withProp(PropId.GRID, io.lvjb.runtime.Layout.gridContainer(cols, rows));
+        return layoutBox().withProp(PropId.GRID, io.lvjb.runtime.Layout.gridContainer(cols, rows));
     }
 
     /** Place this element in a parent {@link #grid} cell. */
@@ -398,7 +424,7 @@ public final class El {
     /** A flex child that grows to fill leftover main-axis space (grow=1) —
      *  the Compose Spacer / SwiftUI Spacer analog. */
     public static El spacer() {
-        return box().withProp(io.lvjb.runtime.PropId.FLEX_ITEM, io.lvjb.runtime.Layout.flexItem(1));
+        return layoutBox().withProp(io.lvjb.runtime.PropId.FLEX_ITEM, io.lvjb.runtime.Layout.flexItem(1));
     }
 
     /** U1c: self-drawn canvas (VECTOR node + draw lambda, see CanvasEl). */
@@ -415,10 +441,18 @@ public final class El {
         return t;
     }
 
+    private static final int POINTER_EVENT_BITS =
+            (1 << 0) | (1 << 1) | (1 << 2) | (1 << 4) | (1 << 15);
+
     private El withHandler(int bit, Object handler) {
         El t = mut();
         if (t.handlers.isEmpty()) t.handlers = new LinkedHashMap<>();
         t.handlers.put(bit, handler);
+        if (t.defaultNonClickable && (bit & POINTER_EVENT_BITS) != 0) {
+            t.defaultNonClickable = false;
+            if (t.props.isEmpty()) t.props = new LinkedHashMap<>();
+            t.props.put(io.lvjb.runtime.PropId.CLICKABLE, 1);
+        }
         return t;
     }
 
@@ -664,6 +698,11 @@ public final class El {
     public El wrapContentHeight() { return height(io.lvjb.runtime.Layout.contentSize()); }
     public El wrapContentSize()   { return wrapContentWidth().wrapContentHeight(); }
     public El text(String s)    { return withProp(io.lvjb.runtime.PropId.TEXT, s); }
+    public El oneLine(boolean b){ return withProp(io.lvjb.runtime.PropId.ONE_LINE, b ? 1 : 0); }
+    public El password(boolean b){ return withProp(io.lvjb.runtime.PropId.PASSWORD, b ? 1 : 0); }
+    public El placeholder(String s){ return withProp(io.lvjb.runtime.PropId.PLACEHOLDER, s); }
+    public El maxLength(int n)  { return withProp(io.lvjb.runtime.PropId.MAX_LENGTH, n); }
+    public El acceptedChars(String s){ return withProp(io.lvjb.runtime.PropId.ACCEPTED_CHARS, s); }
     public El value(int v)      { return withProp(io.lvjb.runtime.PropId.VALUE, v); }
     public El minValue(int v)   { return withProp(io.lvjb.runtime.PropId.MIN_VALUE, v); }
     public El maxValue(int v)   { return withProp(io.lvjb.runtime.PropId.MAX_VALUE, v); }
@@ -780,7 +819,29 @@ public final class El {
         return fresh;
     }
     public El opa(int v)        { return withProp(io.lvjb.runtime.PropId.OPA, v); }
-    public El clickable(boolean b) { return withProp(io.lvjb.runtime.PropId.CLICKABLE, b ? 1 : 0); }
+    public El translate(int dx, int dy) {
+        return withProp(io.lvjb.runtime.PropId.TRANSLATE_X, dx)
+                .withProp(io.lvjb.runtime.PropId.TRANSLATE_Y, dy);
+    }
+    public El translateX(int dx) { return withProp(io.lvjb.runtime.PropId.TRANSLATE_X, dx); }
+    public El translateY(int dy) { return withProp(io.lvjb.runtime.PropId.TRANSLATE_Y, dy); }
+    public El rotate(float deg) {
+        return withProp(io.lvjb.runtime.PropId.TRANSFORM_ROTATION, Math.round(deg * 10f));
+    }
+    public El scale(float sx, float sy) {
+        return withProp(io.lvjb.runtime.PropId.TRANSFORM_SCALE_X, Math.round(sx * 256f))
+                .withProp(io.lvjb.runtime.PropId.TRANSFORM_SCALE_Y, Math.round(sy * 256f));
+    }
+    public El scale(float s) { return scale(s, s); }
+    public El pivot(int x, int y) {
+        return withProp(io.lvjb.runtime.PropId.TRANSFORM_PIVOT_X, x)
+                .withProp(io.lvjb.runtime.PropId.TRANSFORM_PIVOT_Y, y);
+    }
+    public El clickable(boolean b) {
+        El t = withProp(io.lvjb.runtime.PropId.CLICKABLE, b ? 1 : 0);
+        t.defaultNonClickable = false;
+        return t;
+    }
     public El floating(boolean b)  { return withProp(io.lvjb.runtime.PropId.FLOATING, b ? 1 : 0); }
     /** Built-in Montserrat font size shortcut (12, 14, 16, 18, 20, 24, 28). */
     public El fontSize(int px) { return withProp(io.lvjb.runtime.PropId.TEXT_STYLE, io.lvjb.runtime.StyleDescriptor.text(px, 0, 0, 0)); }
@@ -840,6 +901,36 @@ public final class El {
     /** Absolute alignment within the parent (LvAlign value); for stack()
      *  children this is how you position overlays. */
     public El align(int lvAlign) { return withProp(io.lvjb.runtime.PropId.ALIGN, lvAlign); }
+    /** Phase 3: anchor this element relative to another mounted {@link io.lvjb.runtime.Node}
+     *  (e.g. a toolbar button), optionally clamping inside the viewport. */
+    public El alignTo(io.lvjb.runtime.Node anchor, int lvAlign, int ofsX, int ofsY, boolean clamp) {
+        if (anchor == null) return this;
+        return withProp(io.lvjb.runtime.PropId.ALIGN_TO,
+                io.lvjb.runtime.PropId.alignTo(anchor.id(), lvAlign, ofsX, ofsY, clamp));
+    }
+    /** Phase 3: report pointer events (PRESSED/PRESSING/RELEASED/CLICKED) in
+     *  widget-local coordinates instead of global screen coordinates. */
+    public El pointerLocal(boolean local) {
+        return withProp(io.lvjb.runtime.PropId.POINTER_LOCAL, local ? 1 : 0);
+    }
+
+    /** Phase 3: declarative anchored popover (Compose {@code Popup} / SwiftUI
+     *  {@code .popover} analog). Returns {@code null} when closed; when open,
+     *  mounts a full-screen dismiss scrim + the content anchored to {@code anchor}
+     *  and clamped within the viewport. */
+    public static El popover(boolean open, io.lvjb.runtime.Node anchor, int lvAlign,
+                             int ofsX, int ofsY, Handler onDismiss,
+                             java.util.function.Supplier<El> content) {
+        if (!open) return null;
+        El card = content.get();
+        if (card == null) return null;
+        card = card.floating(true);
+        if (anchor != null) card = card.alignTo(anchor, lvAlign, ofsX, ofsY, true);
+        El scrim = box().fillMaxSize().bgColor(0x00000000).borderWidth(0).padAll(0)
+                .scrollable(false).scrollbarMode(0).floating(true);
+        if (onDismiss != null) scrim = scrim.onClicked(onDismiss);
+        return scrim.children(card);
+    }
     /** lv_dir_t mask: 0 NONE, 1 TOP, 2 BOTTOM, 4 LEFT, 8 RIGHT, 15 ALL.
      *  Direction mask ONLY — to disable scrolling use {@link #scrollable}. */
     public El scrollMode(int dirMask) { return withProp(io.lvjb.runtime.PropId.SCROLL_MODE, dirMask); }
@@ -873,6 +964,8 @@ public final class El {
     public El onPressed(Handler h)        { return withHandler(1 << 1, h); }
     public El onReleased(Handler h)       { return withHandler(1 << 2, h); }
     public El onValueChanged(IntHandler h){ return withHandler(1 << 3, h); }
+    /** Subscribe to UTF-8 text edits on a {@link #textArea()} / {@link #textField(State)}. */
+    public El onTextChanged(StringHandler h){ return withHandler(1 << 3, h); }
     public El onLongPressed(Handler h)    { return withHandler(1 << 4, h); }
     public El onKey(IntHandler h)         { return withHandler(1 << 5, h); }
     public El onEscape(Handler h)         { return onKey(k -> { if (k == KeyCode.ESC) h.onEvent(); }); }

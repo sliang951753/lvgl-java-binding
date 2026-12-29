@@ -63,6 +63,18 @@ public final class EventRecord {
         timestampMs = b.getLong(base + 20);
     }
 
+    /** Synthetic record constructor (unit tests / replay). */
+    public EventRecord(int recordType, int eventCode, int nodeId,
+                       int payload0, int payload1, long timestampMs) {
+        this.recordType = recordType;
+        this.eventCode = eventCode;
+        this.nodeId = nodeId;
+        this.seq = 0;
+        this.payload0 = payload0;
+        this.payload1 = payload1;
+        this.timestampMs = timestampMs;
+    }
+
     public float payload1AsFloat() { return Float.intBitsToFloat(payload1); }
 
     /** Decode {@code count} records from offset 0 (absolute reads; never

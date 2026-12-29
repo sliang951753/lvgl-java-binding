@@ -29,6 +29,11 @@ int lvjb_bridge_submit_batch(const void *data, uint32_t len);
 /** Java side: pop up to max events (32B records) into dst. Returns count. */
 uint32_t lvjb_bridge_poll_events(uint8_t *dst, uint32_t max);
 
+/** Java side: thread-safe UTF-8 text readback for textarea/label nodes.
+ *  Copies NUL-terminated text into out (cap >= 1). Returns byte length,
+ *  or -1 if not running / node missing / unsupported widget. */
+int32_t lvjb_bridge_get_text(uint32_t node_id, char *out, uint32_t cap);
+
 /** Blocking variant (perf item 5): when the ring is empty, sleep up to
  *  timeout_ms for a producer wakeup instead of spinning. Returns immediately
  *  when records are pending or on stop; timeout_ms == 0 is non-blocking.

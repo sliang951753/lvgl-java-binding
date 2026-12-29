@@ -66,6 +66,13 @@ uint32_t lvjb_fonts_used(void);
  * manager font per node, created/replaced only by the FONT prop. */
 const lv_font_t *lvjb_fonts_bound(uint32_t node_id);
 
+/** Phase 2: acquire a ref-counted manager font for a comma-separated family
+ *  chain (names or aliases) at any pixel size. Release with lvjb_fonts_release. */
+lv_font_t *lvjb_fonts_acquire_family(const char *family_csv, uint16_t size, uint8_t style);
+
+/** Release a font acquired via lvjb_fonts_acquire_family (NULL-safe). */
+void lvjb_fonts_release(lv_font_t *font);
+
 #ifdef __cplusplus
 }
 #endif

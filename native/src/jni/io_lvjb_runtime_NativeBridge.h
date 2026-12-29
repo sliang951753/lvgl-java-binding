@@ -39,6 +39,14 @@ JNIEXPORT void JNICALL Java_io_lvjb_runtime_NativeBridge_start
 JNIEXPORT void JNICALL Java_io_lvjb_runtime_NativeBridge_stop
   (JNIEnv *, jclass);
 
+/*
+ * Class:     io_lvjb_runtime_NativeBridge
+ * Method:    getText
+ * Signature: (I)Ljava/lang/String;
+ */
+JNIEXPORT jstring JNICALL Java_io_lvjb_runtime_NativeBridge_getText
+  (JNIEnv *, jclass, jint);
+
 #ifdef __cplusplus
 }
 #endif

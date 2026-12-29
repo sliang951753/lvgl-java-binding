@@ -50,6 +50,11 @@ typedef struct {
     /* D3: stroke dash pattern (STROKE_EXT). Heap-owned, freed with dl. */
     float *dash;
     uint8_t dash_count;
+    /* Phase 2: ref-counted TTF font acquired for LVJB_DL_TEXT_TTF. */
+    lv_font_t *owned_font;
+    /* Phase 3: procedural ARGB8888 pattern image for LVJB_DL_FILL_PATTERN. */
+    lv_image_dsc_t *pat_img;
+    uint32_t *pat_pixels;
     /* D0: resolved scope matrix for vector flushes AFTER this op.
      * Only meaningful when dl->has_scope (SAVE/RESTORE present). */
     lv_matrix_t scope;
@@ -120,6 +125,9 @@ static void compiled_free(compiled_dl *dl)
     if (!dl) return;
     for (uint16_t i = 0; i < dl->cmd_count; i++) {
         if (dl->cmds[i].path) lv_vector_path_delete(dl->cmds[i].path);
+        if (dl->cmds[i].owned_font) lvjb_fonts_release(dl->cmds[i].owned_font);
+        free(dl->cmds[i].pat_img);
+        free(dl->cmds[i].pat_pixels);
         free(dl->cmds[i].text);
         free(dl->cmds[i].stops);
         free(dl->cmds[i].dash);
@@ -212,6 +220,32 @@ static void matrix_from_affine(lv_matrix_t *m, const float *f)
 }
 
 
+static bool pat_hit(uint8_t pat_id, int x, int y, int sc)
+{
+    int u = x / sc, v = y / sc;
+    switch (pat_id) {
+        case 1: /* DENSE_75 */ return !((u & 1) == 0 && (v & 1) == 0);
+        case 2: /* DENSE_50 */ return ((u + v) & 1) == 0;
+        case 3: /* VERTICAL */ return (u % 4) == 0;
+        case 4: /* HORIZONTAL */ return (v % 4) == 0;
+        case 5: /* DIAG_DOWN (\) */ return (((u - v) % 6 + 6) % 6) == 0;
+        case 6: /* DIAG_UP (/) */ return ((u + v) % 6) == 0;
+        case 7: /* CHECKER_SMALL (4x4) */ return (((u >> 2) + (v >> 2)) & 1) == 0;
+        case 8: /* CHECKER_LARGE (8x8) */ return (((u >> 3) + (v >> 3)) & 1) == 0;
+        default: return true;
+    }
+}
+
+static void pb_add(float *minx, float *miny, float *maxx, float *maxy,
+                   bool *valid, float x, float y)
+{
+    if (!*valid) { *minx = *maxx = x; *miny = *maxy = y; *valid = true; return; }
+    if (x < *minx) *minx = x;
+    if (x > *maxx) *maxx = x;
+    if (y < *miny) *miny = y;
+    if (y > *maxy) *maxy = y;
+}
+
 static compiled_dl *compile(const uint8_t *bytes, uint32_t len)
 {
     cur c = { bytes, bytes + len, false };
@@ -230,6 +264,8 @@ static compiled_dl *compile(const uint8_t *bytes, uint32_t len)
     lv_vector_path_t *path = NULL;
     /* STROKE_OPEN consumed: suppress path_close for the matching CLOSE. */
     bool path_open = false;
+    float pb_minx = 0, pb_miny = 0, pb_maxx = 0, pb_maxy = 0;
+    bool pb_valid = false;
     int clip_depth = 0;
     /* D0: transform scope stack. TRANSFORM (op 9) semantics depend on
      * mode: legacy (no SAVE anywhere) = global last-writer-wins matrix
@@ -257,20 +293,31 @@ static compiled_dl *compile(const uint8_t *bytes, uint32_t len)
                 cmd->b0 = c_u8(&c);
                 path = lv_vector_path_create((lv_vector_path_quality_t)cmd->b0);
                 cmd->path = path;
+                pb_valid = false;
                 break;
             case LVJB_DL_MOVE_TO:
                 cmd->f[0] = c_f32(&c); cmd->f[1] = c_f32(&c);
-                if (path) { lv_fpoint_t p = { cmd->f[0], cmd->f[1] }; lv_vector_path_move_to(path, &p); }
+                if (path) {
+                    lv_fpoint_t p = { cmd->f[0], cmd->f[1] };
+                    lv_vector_path_move_to(path, &p);
+                    pb_add(&pb_minx, &pb_miny, &pb_maxx, &pb_maxy, &pb_valid, cmd->f[0], cmd->f[1]);
+                }
                 break;
             case LVJB_DL_LINE_TO:
                 cmd->f[0] = c_f32(&c); cmd->f[1] = c_f32(&c);
-                if (path) { lv_fpoint_t p = { cmd->f[0], cmd->f[1] }; lv_vector_path_line_to(path, &p); }
+                if (path) {
+                    lv_fpoint_t p = { cmd->f[0], cmd->f[1] };
+                    lv_vector_path_line_to(path, &p);
+                    pb_add(&pb_minx, &pb_miny, &pb_maxx, &pb_maxy, &pb_valid, cmd->f[0], cmd->f[1]);
+                }
                 break;
             case LVJB_DL_QUAD_TO:
                 for (int k = 0; k < 4; k++) cmd->f[k] = c_f32(&c);
                 if (path) {
                     lv_fpoint_t p1 = { cmd->f[0], cmd->f[1] }, p2 = { cmd->f[2], cmd->f[3] };
                     lv_vector_path_quad_to(path, &p1, &p2);
+                    pb_add(&pb_minx, &pb_miny, &pb_maxx, &pb_maxy, &pb_valid, cmd->f[0], cmd->f[1]);
+                    pb_add(&pb_minx, &pb_miny, &pb_maxx, &pb_maxy, &pb_valid, cmd->f[2], cmd->f[3]);
                 }
                 break;
             case LVJB_DL_CUBIC_TO:
@@ -279,6 +326,9 @@ static compiled_dl *compile(const uint8_t *bytes, uint32_t len)
                     lv_fpoint_t p1 = { cmd->f[0], cmd->f[1] }, p2 = { cmd->f[2], cmd->f[3] },
                                 p3 = { cmd->f[4], cmd->f[5] };
                     lv_vector_path_cubic_to(path, &p1, &p2, &p3);
+                    pb_add(&pb_minx, &pb_miny, &pb_maxx, &pb_maxy, &pb_valid, cmd->f[0], cmd->f[1]);
+                    pb_add(&pb_minx, &pb_miny, &pb_maxx, &pb_maxy, &pb_valid, cmd->f[2], cmd->f[3]);
+                    pb_add(&pb_minx, &pb_miny, &pb_maxx, &pb_maxy, &pb_valid, cmd->f[4], cmd->f[5]);
                 }
                 break;
             case LVJB_DL_CLOSE:
@@ -499,6 +549,9 @@ static compiled_dl *compile(const uint8_t *bytes, uint32_t len)
                 lv_vector_path_append_rectangle(path, cmd->f[0], cmd->f[1],
                                                 cmd->f[2], cmd->f[3],
                                                 cmd->f[4], cmd->f[5]);
+                pb_add(&pb_minx, &pb_miny, &pb_maxx, &pb_maxy, &pb_valid, cmd->f[0], cmd->f[1]);
+                pb_add(&pb_minx, &pb_miny, &pb_maxx, &pb_maxy, &pb_valid,
+                       cmd->f[0] + cmd->f[2], cmd->f[1] + cmd->f[3]);
                 break;
             case LVJB_DL_APPEND_CIRCLE:
                 /* cx cy rx ry f32 */
@@ -507,6 +560,10 @@ static compiled_dl *compile(const uint8_t *bytes, uint32_t len)
                 {
                     lv_fpoint_t ctr = { cmd->f[0], cmd->f[1] };
                     lv_vector_path_append_circle(path, &ctr, cmd->f[2], cmd->f[3]);
+                    pb_add(&pb_minx, &pb_miny, &pb_maxx, &pb_maxy, &pb_valid,
+                           cmd->f[0] - cmd->f[2], cmd->f[1] - cmd->f[3]);
+                    pb_add(&pb_minx, &pb_miny, &pb_maxx, &pb_maxy, &pb_valid,
+                           cmd->f[0] + cmd->f[2], cmd->f[1] + cmd->f[3]);
                 }
                 break;
             case LVJB_DL_APPEND_ARC:
@@ -515,13 +572,6 @@ static compiled_dl *compile(const uint8_t *bytes, uint32_t len)
                 for (int k = 0; k < 5; k++) cmd->f[k] = c_f32(&c);
                 cmd->b0 = c_u8(&c);
                 {
-                    /* LVGL 9.6.1 BUG WORKAROUND: lv_vector_path_append_arc
-                     * computes the LAST segment's sweep as fmodf(sweep, 90deg);
-                     * when sweep is an exact multiple of 90 the remainder is
-                     * ~1e-7 (positive) or ~90-eps (negative sweep) instead of
-                     * 90, so the final quadrant collapses to a point (or
-                     * overshoots). Nudge exact multiples off the boundary by
-                     * 1e-3 deg — visually identical, numerically stable. */
                     float sweep = cmd->f[4];
                     float rem = fmodf(fabsf(sweep), 90.0f);
                     if (rem < 0.01f || rem > 89.99f)
@@ -529,6 +579,10 @@ static compiled_dl *compile(const uint8_t *bytes, uint32_t len)
                     lv_fpoint_t ctr = { cmd->f[0], cmd->f[1] };
                     lv_vector_path_append_arc(path, &ctr, cmd->f[2],
                                               cmd->f[3], cmd->f[4], cmd->b0 != 0);
+                    pb_add(&pb_minx, &pb_miny, &pb_maxx, &pb_maxy, &pb_valid,
+                           cmd->f[0] - cmd->f[2], cmd->f[1] - cmd->f[2]);
+                    pb_add(&pb_minx, &pb_miny, &pb_maxx, &pb_maxy, &pb_valid,
+                           cmd->f[0] + cmd->f[2], cmd->f[1] + cmd->f[2]);
                 }
                 break;
             case LVJB_DL_FILL_RULE:
@@ -583,6 +637,72 @@ static compiled_dl *compile(const uint8_t *bytes, uint32_t len)
                 /* x y w h f32 (solid rect in the CURRENT fill color/opa) */
                 for (int k = 0; k < 4; k++) cmd->f[k] = c_f32(&c);
                 break;
+            case LVJB_DL_TEXT_TTF: {
+                /* f32 x | f32 y | u16 font_size | u8 align | u8 style |
+                 * u32 argb | str family_csv | str text */
+                cmd->f[0] = c_f32(&c);
+                cmd->f[1] = c_f32(&c);
+                cmd->i[0] = c_u16(&c);
+                cmd->b0 = c_u8(&c);   /* align */
+                cmd->b1 = c_u8(&c);   /* style flags */
+                cmd->argb = c_u32(&c);
+                char *family = c_str(&c);
+                cmd->text = c_str(&c);
+                if (!c.bad && family && family[0] && cmd->i[0] > 0) {
+                    cmd->owned_font = lvjb_fonts_acquire_family(
+                            family, (uint16_t)cmd->i[0], cmd->b1);
+                }
+                free(family);
+                break;
+            }
+            case LVJB_DL_FILL_PATTERN: {
+                /* u8 pattern_id (1..8) | u8 scale (1..8) | u16 pad |
+                 * u32 fg_argb | u32 bg_argb */
+                cmd->b0 = c_u8(&c);   /* pattern_id */
+                cmd->b1 = c_u8(&c);   /* scale */
+                (void)c_u16(&c);      /* pad */
+                cmd->argb = c_u32(&c);  /* fg */
+                cmd->argb2 = c_u32(&c); /* bg */
+                if (!c.bad && pb_valid) {
+                    float bx = floorf(pb_minx) - 1.0f;
+                    float by = floorf(pb_miny) - 1.0f;
+                    float bw = ceilf(pb_maxx - bx) + 2.0f;
+                    float bh = ceilf(pb_maxy - by) + 2.0f;
+                    int32_t iw = (int32_t)bw;
+                    int32_t ih = (int32_t)bh;
+                    if (iw < 1) iw = 1;
+                    if (ih < 1) ih = 1;
+                    float sx = 1.0f, sy = 1.0f;
+                    if (iw > 1024) { sx = (float)iw / 1024.0f; iw = 1024; }
+                    if (ih > 1024) { sy = (float)ih / 1024.0f; ih = 1024; }
+                    uint32_t *pix = malloc((size_t)iw * (size_t)ih * sizeof(uint32_t));
+                    lv_image_dsc_t *img = calloc(1, sizeof(lv_image_dsc_t));
+                    if (pix && img) {
+                        int sc = cmd->b1 > 0 ? (int)cmd->b1 : 1;
+                        uint32_t fg = cmd->argb, bg = cmd->argb2;
+                        for (int32_t py = 0; py < ih; py++) {
+                            uint32_t *row = pix + (size_t)py * (size_t)iw;
+                            for (int32_t px = 0; px < iw; px++) {
+                                row[px] = pat_hit(cmd->b0, px, py, sc) ? fg : bg;
+                            }
+                        }
+                        img->header.magic = LV_IMAGE_HEADER_MAGIC;
+                        img->header.cf = LV_COLOR_FORMAT_ARGB8888;
+                        img->header.w = (uint32_t)iw;
+                        img->header.h = (uint32_t)ih;
+                        img->header.stride = (uint32_t)iw * 4u;
+                        img->data_size = (uint32_t)iw * (uint32_t)ih * 4u;
+                        img->data = (const uint8_t *)pix;
+                        cmd->pat_pixels = pix;
+                        cmd->pat_img = img;
+                        cmd->f[0] = bx; cmd->f[1] = by;
+                        cmd->f[2] = sx; cmd->f[3] = sy;
+                    } else {
+                        free(pix); free(img);
+                    }
+                }
+                break;
+            }
             default:
                 c.bad = true;
                 break;
@@ -791,6 +911,8 @@ static void clip_region(const compiled_dl *dl, uint16_t begin, uint16_t after,
     lv_draw_layer(layer, &blend, &a);
 }
 
+static const lv_font_t *dl_font(uint8_t font_byte, lv_obj_t *obj);
+
 /* replay dl->cmds[start..end) into `layer`. Vector ops accumulate into one
  * ThorVG dsc flushed at segment end (and BEFORE entering a clip region, so
  * ordering is preserved); native ops dispatch immediately. */
@@ -866,6 +988,7 @@ static void replay_cmds(const compiled_dl *dl, uint16_t start, uint16_t end,
             case LVJB_DL_FILL:
                 lv_draw_vector_dsc_set_fill_color32(dsc, argb32(cmd->argb));
                 lv_draw_vector_dsc_set_fill_opa(dsc, (cmd->argb >> 24) & 0xFF);
+                if (!have_stroke) lv_draw_vector_dsc_set_stroke_opa(dsc, LV_OPA_TRANSP);
                 have_fill = true;
                 /* flush with the fill active: CLOSE resets style state and
                  * may precede FILL in the stream (DisplayList builder emits
@@ -882,7 +1005,13 @@ static void replay_cmds(const compiled_dl *dl, uint16_t start, uint16_t end,
                 lv_draw_vector_dsc_set_stroke_join(dsc, (lv_vector_stroke_join_t)cmd->b1);
                 have_stroke = true;
                 if (path) {
-                    if (!have_fill) lv_draw_vector_dsc_set_fill_opa(dsc, LV_OPA_TRANSP);
+                    if (!have_fill) {
+                        /* Reset fill style to SOLID transparent: LVGL ignores
+                         * fill_opa=0 when a prior FILL_GRAD/FILL_IMAGE left
+                         * fill_dsc.style as GRADIENT or PATTERN. */
+                        lv_draw_vector_dsc_set_fill_color32(dsc, lv_color32_make(0, 0, 0, 0));
+                        lv_draw_vector_dsc_set_fill_opa(dsc, LV_OPA_TRANSP);
+                    }
                     /* op 44 STROKE_OPEN: the compile stage suppressed the
                      * CLOSE op inside the path itself, so this flush copies
                      * an OPEN contour (outline.closed=false -> _endSubPath
@@ -901,16 +1030,100 @@ static void replay_cmds(const compiled_dl *dl, uint16_t start, uint16_t end,
                  * already flushed. Keep the path pointer (FILL after CLOSE
                  * re-adds with fill style). */
                 if (path && (have_fill || have_stroke)) {
-                    if (!have_fill) lv_draw_vector_dsc_set_fill_opa(dsc, LV_OPA_TRANSP);
+                    if (!have_fill) {
+                        lv_draw_vector_dsc_set_fill_color32(dsc, lv_color32_make(0, 0, 0, 0));
+                        lv_draw_vector_dsc_set_fill_opa(dsc, LV_OPA_TRANSP);
+                    }
                     if (!have_stroke) lv_draw_vector_dsc_set_stroke_opa(dsc, LV_OPA_TRANSP);
                     lv_draw_vector_dsc_add_path(dsc, path);
                 }
                 have_fill = have_stroke = false;
                 break;
+            case LVJB_DL_TEXT:
+            case LVJB_DL_TEXT_TTF: {
+                lv_draw_vector(dsc);
+                const lv_font_t *font = (cmd->op == LVJB_DL_TEXT_TTF)
+                        ? (cmd->owned_font ? cmd->owned_font : lvjb_style_font(16))
+                        : dl_font(cmd->b0, obj);
+                if (!font || !cmd->text || !cmd->text[0]) break;
+                lv_draw_label_dsc_t tdsc;
+                lv_draw_label_dsc_init(&tdsc);
+                lv_obj_init_draw_label_dsc(obj, LV_PART_MAIN, &tdsc);
+                tdsc.base.drop_shadow_opa = 0;
+                tdsc.font = font;
+                tdsc.text = cmd->text;
+                tdsc.text_local = 0;
+                tdsc.color = lv_color_make((cmd->argb >> 16) & 0xFF,
+                                           (cmd->argb >> 8) & 0xFF, cmd->argb & 0xFF);
+                tdsc.opa = (cmd->argb >> 24) & 0xFF;
+                tdsc.align = (lv_text_align_t)(cmd->op == LVJB_DL_TEXT_TTF ? cmd->b0 : cmd->b1);
+
+                /* Resolve active local 2D affine matrix for this text op. */
+                lv_matrix_t lm;
+                lv_matrix_identity(&lm);
+                bool has_lm = false;
+                if (dl->has_scope) {
+                    lm = node_pre;
+                    lv_matrix_multiply(&lm, &cmd->scope);
+                    has_lm = true;
+                } else if (dl->has_transform) {
+                    lm = dl->transform;
+                    has_lm = true;
+                } else if (has_node_transform) {
+                    lm = *node_transform;
+                    has_lm = true;
+                }
+
+                float tx = cmd->f[0], ty = cmd->f[1];
+                float dst_x = (float)ox + tx, dst_y = (float)oy + ty;
+                float sx = 1.0f, sy = 1.0f;
+                int32_t rot_01deg = 0;
+                if (has_lm) {
+                    float ma = lm.m[0][0], mb = lm.m[1][0];
+                    float mc = lm.m[0][1], md = lm.m[1][1];
+                    float me = lm.m[0][2], mf = lm.m[1][2];
+                    dst_x = (float)ox + ma * tx + mc * ty + me;
+                    dst_y = (float)oy + mb * tx + md * ty + mf;
+                    sx = hypotf(ma, mb);
+                    sy = hypotf(mc, md);
+                    if (sx > 0.001f) {
+                        float rad = atan2f(mb, ma);
+                        rot_01deg = (int32_t)lroundf(rad * (1800.0f / 3.14159265f));
+                    }
+                }
+                lv_point_t sz;
+                lv_text_get_size(&sz, cmd->text, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+                int32_t ix = (int32_t)lroundf(dst_x);
+                int32_t iy = (int32_t)lroundf(dst_y);
+                bool needs_xform = (rot_01deg != 0)
+                        || (fabsf(sx - 1.0f) >= 0.005f)
+                        || (fabsf(sy - 1.0f) >= 0.005f);
+                if (!needs_xform) {
+                    lv_area_t a = { ix, iy, ix + sz.x + 2, iy + sz.y + 2 };
+                    lv_draw_label(layer, &tdsc, &a);
+                } else if (sz.x > 0 && sz.y > 0 && sx >= 0.02f && sy >= 0.02f) {
+                    lv_area_t sub_a = { ix, iy, ix + sz.x + 3, iy + sz.y + 3 };
+                    lv_layer_t *sub = lv_draw_layer_create(layer, LV_COLOR_FORMAT_ARGB8888, &sub_a);
+                    if (sub) {
+                        lv_draw_label(sub, &tdsc, &sub_a);
+                        lv_draw_image_dsc_t blend;
+                        lv_draw_image_dsc_init(&blend);
+                        blend.src = sub;
+                        blend.opa = LV_OPA_COVER;
+                        blend.antialias = 1;
+                        blend.pivot.x = 0;
+                        blend.pivot.y = 0;
+                        blend.rotation = rot_01deg;
+                        blend.scale_x = (int32_t)lroundf(sx * 256.0f);
+                        blend.scale_y = (int32_t)lroundf(sy * 256.0f);
+                        lv_draw_layer(layer, &blend, &sub_a);
+                    }
+                }
+                break;
+            }
             case LVJB_DL_RECT:
             case LVJB_DL_ARC:
             case LVJB_DL_LINE:
-            case LVJB_DL_TEXT:
             case LVJB_DL_IMAGE:
             case LVJB_DL_FILL_RECT:
             case LVJB_DL_BORDER:
@@ -953,6 +1166,7 @@ static void replay_cmds(const compiled_dl *dl, uint16_t start, uint16_t end,
                     lv_draw_vector_dsc_set_fill_gradient_color_stops(dsc,
                         cmd->stops, cmd->stop_count);
                     lv_draw_vector_dsc_set_fill_opa(dsc, LV_OPA_COVER);
+                    if (!have_stroke) lv_draw_vector_dsc_set_stroke_opa(dsc, LV_OPA_TRANSP);
                     have_fill = true;
                     lv_draw_vector_dsc_add_path(dsc, path);
                 }
@@ -995,6 +1209,27 @@ static void replay_cmds(const compiled_dl *dl, uint16_t start, uint16_t end,
                     img.opa = cmd->b0 ? cmd->b0 : LV_OPA_COVER;
                     lv_draw_vector_dsc_set_fill_image(dsc, &img);
                     lv_draw_vector_dsc_set_fill_opa(dsc, LV_OPA_COVER);
+                    if (!have_stroke) lv_draw_vector_dsc_set_stroke_opa(dsc, LV_OPA_TRANSP);
+                    have_fill = true;
+                    lv_draw_vector_dsc_add_path(dsc, path);
+                }
+                break;
+            case LVJB_DL_FILL_PATTERN:
+                if (path && cmd->pat_img) {
+                    lv_draw_vector_dsc_set_fill_units(dsc, LV_VECTOR_FILL_UNITS_USER_SPACE_ON_USE);
+                    lv_matrix_t pm;
+                    lv_matrix_identity(&pm);
+                    lv_matrix_translate(&pm, cmd->f[0], cmd->f[1]);
+                    if (cmd->f[2] != 1.0f || cmd->f[3] != 1.0f)
+                        lv_matrix_scale(&pm, cmd->f[2], cmd->f[3]);
+                    lv_draw_vector_dsc_set_fill_transform(dsc, &pm);
+                    lv_draw_image_dsc_t img;
+                    lv_draw_image_dsc_init(&img);
+                    img.src = cmd->pat_img;
+                    img.opa = LV_OPA_COVER;
+                    lv_draw_vector_dsc_set_fill_image(dsc, &img);
+                    lv_draw_vector_dsc_set_fill_opa(dsc, LV_OPA_COVER);
+                    if (!have_stroke) lv_draw_vector_dsc_set_stroke_opa(dsc, LV_OPA_TRANSP);
                     have_fill = true;
                     lv_draw_vector_dsc_add_path(dsc, path);
                 }
@@ -1032,7 +1267,10 @@ static void replay_cmds(const compiled_dl *dl, uint16_t start, uint16_t end,
                         cmd->stops, cmd->stop_count);
                     lv_draw_vector_dsc_set_stroke_opa(dsc, LV_OPA_COVER);
                     have_stroke = true;
-                    if (!have_fill) lv_draw_vector_dsc_set_fill_opa(dsc, LV_OPA_TRANSP);
+                    if (!have_fill) {
+                        lv_draw_vector_dsc_set_fill_color32(dsc, lv_color32_make(0, 0, 0, 0));
+                        lv_draw_vector_dsc_set_fill_opa(dsc, LV_OPA_TRANSP);
+                    }
                     lv_draw_vector_dsc_add_path(dsc, path);
                 }
                 break;

@@ -280,6 +280,67 @@ static bool apply_generic_prop(uint32_t id, lv_obj_t *obj, uint16_t prop, const 
             return v->type == LVJB_VT_BLOB &&
                    lvjb_fonts_apply(obj, id,
                                     v->blob, v->blob_len);
+        /* Phase 1: visual offsets & widget transforms */
+        case LVJB_PROP_TRANSLATE_X:
+            lv_obj_set_style_translate_x(obj, v->i32, LV_PART_MAIN);
+            return true;
+        case LVJB_PROP_TRANSLATE_Y:
+            lv_obj_set_style_translate_y(obj, v->i32, LV_PART_MAIN);
+            return true;
+        case LVJB_PROP_TRANSFORM_ROTATION:
+            lv_obj_set_style_transform_rotation(obj, v->i32, LV_PART_MAIN);
+            return true;
+        case LVJB_PROP_TRANSFORM_SCALE_X:
+            lv_obj_set_style_transform_scale_x(obj, v->i32, LV_PART_MAIN);
+            return true;
+        case LVJB_PROP_TRANSFORM_SCALE_Y:
+            lv_obj_set_style_transform_scale_y(obj, v->i32, LV_PART_MAIN);
+            return true;
+        case LVJB_PROP_TRANSFORM_PIVOT_X:
+            lv_obj_set_style_transform_pivot_x(obj, v->i32, LV_PART_MAIN);
+            return true;
+        case LVJB_PROP_TRANSFORM_PIVOT_Y:
+            lv_obj_set_style_transform_pivot_y(obj, v->i32, LV_PART_MAIN);
+            return true;
+        /* Phase 3: anchored popovers & widget-local pointer coordinates */
+        case LVJB_PROP_ALIGN_TO: {
+            if (v->type != LVJB_VT_BLOB || v->blob_len != 16) return false;
+            uint32_t anchor_id;
+            uint8_t align = v->blob[4], clamp = v->blob[5];
+            int32_t ofs_x, ofs_y;
+            memcpy(&anchor_id, v->blob, 4);
+            memcpy(&ofs_x, v->blob + 8, 4);
+            memcpy(&ofs_y, v->blob + 12, 4);
+            lv_obj_t *anchor = anchor_id == LVJB_PARENT_SCREEN
+                             ? lv_screen_active() : lvjb_registry_get(anchor_id);
+            if (!anchor) return true;
+            lv_obj_update_layout(anchor);
+            lv_obj_update_layout(obj);
+            lv_obj_align_to(obj, anchor, (lv_align_t)align, ofs_x, ofs_y);
+            if (clamp) {
+                lv_obj_update_layout(obj);
+                lv_display_t *disp = lv_display_get_default();
+                int32_t sw = disp ? lv_display_get_horizontal_resolution(disp) : 0;
+                int32_t sh = disp ? lv_display_get_vertical_resolution(disp) : 0;
+                lv_area_t coords;
+                lv_obj_get_coords(obj, &coords);
+                int32_t dx = 0, dy = 0;
+                if (sw > 0) {
+                    if (coords.x2 > sw - 6) dx = (sw - 6) - coords.x2;
+                    if (coords.x1 + dx < 6) dx = 6 - coords.x1;
+                }
+                if (sh > 0) {
+                    if (coords.y2 > sh - 6) dy = (sh - 6) - coords.y2;
+                    if (coords.y1 + dy < 6) dy = 6 - coords.y1;
+                }
+                if (dx || dy)
+                    lv_obj_set_pos(obj, lv_obj_get_x(obj) + dx, lv_obj_get_y(obj) + dy);
+            }
+            return true;
+        }
+        case LVJB_PROP_POINTER_LOCAL:
+            lvjb_events_set_local(obj, v->i32 != 0);
+            return true;
         default: return false;
     }
 }
@@ -396,6 +457,27 @@ static bool unset_generic_prop(uint32_t id, lv_obj_t *obj, uint16_t prop)
             return true;
         case LVJB_PROP_STYLES:
             lvjb_style_sheet_forget(id);
+            return true;
+        case LVJB_PROP_TRANSLATE_X:
+            lv_obj_remove_local_style_prop(obj, LV_STYLE_TRANSLATE_X, LV_PART_MAIN);
+            return true;
+        case LVJB_PROP_TRANSLATE_Y:
+            lv_obj_remove_local_style_prop(obj, LV_STYLE_TRANSLATE_Y, LV_PART_MAIN);
+            return true;
+        case LVJB_PROP_TRANSFORM_ROTATION:
+            lv_obj_remove_local_style_prop(obj, LV_STYLE_TRANSFORM_ROTATION, LV_PART_MAIN);
+            return true;
+        case LVJB_PROP_TRANSFORM_SCALE_X:
+            lv_obj_remove_local_style_prop(obj, LV_STYLE_TRANSFORM_SCALE_X, LV_PART_MAIN);
+            return true;
+        case LVJB_PROP_TRANSFORM_SCALE_Y:
+            lv_obj_remove_local_style_prop(obj, LV_STYLE_TRANSFORM_SCALE_Y, LV_PART_MAIN);
+            return true;
+        case LVJB_PROP_TRANSFORM_PIVOT_X:
+            lv_obj_remove_local_style_prop(obj, LV_STYLE_TRANSFORM_PIVOT_X, LV_PART_MAIN);
+            return true;
+        case LVJB_PROP_TRANSFORM_PIVOT_Y:
+            lv_obj_remove_local_style_prop(obj, LV_STYLE_TRANSFORM_PIVOT_Y, LV_PART_MAIN);
             return true;
         default:
             return false;

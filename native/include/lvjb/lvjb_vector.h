@@ -96,6 +96,16 @@ enum {
      * Replay flushes the open path BEFORE appending LV_VECTOR_PATH_OP_CLOSE,
      * so gauge arcs / open polylines stroke end-to-end with no chord. */
     LVJB_DL_STROKE_OPEN  = 44,
+    /* Phase 2 (append-only): arbitrary-size TTF text with fallback chain,
+     * honoring the current DrawScope transform (translate/rotate/scale).
+     * Payload: f32 x | f32 y | u16 font_size | u8 align | u8 style |
+     *          u32 argb | str family_csv | str text */
+    LVJB_DL_TEXT_TTF     = 45,
+    /* Phase 3 (append-only): procedural tiled pattern fill clipped to the
+     * current vector path via ThorVG CLIP_PATH (honors transforms).
+     * Payload: u8 pattern_id (1..8) | u8 scale (1..8) | u16 pad |
+     *          u32 fg_argb | u32 bg_argb */
+    LVJB_DL_FILL_PATTERN = 46,
 };
 
 /** Compile (or reuse by content hash) + attach to node; invalidates obj. */

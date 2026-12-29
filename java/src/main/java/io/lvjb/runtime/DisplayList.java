@@ -505,7 +505,7 @@ public final class DisplayList {
                 CMD_APPEND_CIRCLE = 32, CMD_APPEND_ARC = 33, CMD_FILL_RULE = 34,
                 CMD_FILL_IMAGE = 35, CMD_FILL_TRANS = 36, CMD_STROKE_EXT = 37,
                 CMD_STROKE_GRAD = 38, CMD_STROKE_TRANS = 39, CMD_BLEND_MODE = 40,
-                CMD_CLEAR_AREA = 41;
+                CMD_CLEAR_AREA = 41, CMD_TEXT_TTF = 45, CMD_FILL_PATTERN = 46;
 
         private void u16(int v) {
             tmp.clear(); tmp.putShort((short) v);
@@ -653,6 +653,42 @@ public final class DisplayList {
             if (w <= 0 || h <= 0) throw new IllegalArgumentException("w/h > 0");
             cmd(CMD_CLEAR_AREA);
             f32(x); f32(y); f32(w); f32(h);
+            return this;
+        }
+
+        /** Phase 2: arbitrary-size TTF text with fallback chain (e.g. "sans,cjk"),
+         *  honoring the current DrawScope transform (translate/rotate/scale). */
+        public Builder textTtf(float x, float y, int fontSizePx, int align, int styleFlags,
+                               Color color, String familyCsv, String text) {
+            if (fontSizePx <= 0 || fontSizePx > 0xFFFF)
+                throw new IllegalArgumentException("fontSizePx 1..65535");
+            if (familyCsv == null || familyCsv.isEmpty())
+                throw new IllegalArgumentException("familyCsv");
+            if (text == null) text = "";
+            cmd(CMD_TEXT_TTF);
+            f32(x); f32(y);
+            u16(fontSizePx);
+            out.write(align & 0xFF);
+            out.write(styleFlags & 0xFF);
+            u32(color.argb);
+            str(familyCsv);
+            str(text);
+            return this;
+        }
+
+        /** Phase 3: procedural tiled pattern fill clipped to the current vector
+         *  path (patternId 1..8, scale 1..8, fg/bg ARGB colors). */
+        public Builder fillPattern(int patternId, int scale, Color fg, Color bg) {
+            if (patternId < 1 || patternId > 8)
+                throw new IllegalArgumentException("patternId 1..8");
+            if (scale < 1 || scale > 8)
+                throw new IllegalArgumentException("scale 1..8");
+            cmd(CMD_FILL_PATTERN);
+            out.write(patternId);
+            out.write(scale);
+            u16(0);
+            u32(fg.argb);
+            u32(bg.argb);
             return this;
         }
 

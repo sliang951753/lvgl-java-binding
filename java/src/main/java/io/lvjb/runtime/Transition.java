@@ -79,6 +79,9 @@ public final class Transition {
             case PropId.BRIGHTNESS: case PropId.LED_COLOR:
             case PropId.ARC_ANGLE_START: case PropId.ARC_ANGLE_END:
             case PropId.SCALE_NEEDLE_VALUE:
+            case PropId.TRANSLATE_X: case PropId.TRANSLATE_Y:
+            case PropId.TRANSFORM_ROTATION:
+            case PropId.TRANSFORM_SCALE_X: case PropId.TRANSFORM_SCALE_Y:
                 return true;
             default:
                 return false;

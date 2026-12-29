@@ -386,6 +386,20 @@ enum lvjb_prop_id {
                                        * swipe direction (lv_dir_t) in payload0.
                                        * A fast flick pans; a slow drag still moves
                                        * the cursor (CHART_PRESSED). */
+    /* Phase 1: non-clobbering visual offsets & widget transforms (append-only).
+     * Mirrors Compose Modifier.graphicsLayer / SwiftUI .offset/.rotationEffect/.scaleEffect. */
+    LVJB_PROP_TRANSLATE_X       = 161, /* I32 px: visual X offset (preserves layout X) */
+    LVJB_PROP_TRANSLATE_Y       = 162, /* I32 px: visual Y offset (preserves layout Y) */
+    LVJB_PROP_TRANSFORM_ROTATION= 163, /* I32 0.1-deg units (e.g. 450 = 45.0 deg) */
+    LVJB_PROP_TRANSFORM_SCALE_X = 164, /* I32 256 = 1.0x */
+    LVJB_PROP_TRANSFORM_SCALE_Y = 165, /* I32 256 = 1.0x */
+    LVJB_PROP_TRANSFORM_PIVOT_X = 166, /* I32 px or LV_PCT */
+    LVJB_PROP_TRANSFORM_PIVOT_Y = 167, /* I32 px or LV_PCT */
+    /* Phase 3: anchored popovers & widget-local pointer coordinates (append-only). */
+    LVJB_PROP_ALIGN_TO          = 168, /* BLOB 16B: anchor_id u32 | align u8 |
+                                        * clamp u8 | pad u16 | ofs_x i32 | ofs_y i32 */
+    LVJB_PROP_POINTER_LOCAL     = 169, /* I32 0/1: report pointer events in
+                                        * widget-local (x - coords.x1, y - coords.y1) */
 };
 
 /** Event mask bits (mirrors EventMask.java). */

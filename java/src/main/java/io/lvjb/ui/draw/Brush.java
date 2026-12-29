@@ -33,6 +33,24 @@ public abstract class Brush {
     /** Picture fill: "A:" file, "J:" jar asset, "C:" exported canvas. */
     public static Brush image(String src) { return new Image(src); }
 
+    /** Built-in tiled vector fill patterns (clipped to any path in C). */
+    public enum Pattern {
+        DENSE_75(1), DENSE_50(2), VERTICAL(3), HORIZONTAL(4),
+        DIAG_DOWN(5), DIAG_UP(6), CHECKER_SMALL(7), CHECKER_LARGE(8);
+        public final int wireId;
+        Pattern(int wireId) { this.wireId = wireId; }
+    }
+
+    /** Procedural tiled pattern fill (clipped to the vector path under any transform). */
+    public static Brush pattern(Pattern pattern, int fgArgb, int bgArgb) {
+        return new PatternBrush(pattern, 1, Color.of(fgArgb), Color.of(bgArgb));
+    }
+
+    /** Procedural tiled pattern fill with explicit pixel scale (1..8). */
+    public static Brush pattern(Pattern pattern, int scale, int fgArgb, int bgArgb) {
+        return new PatternBrush(pattern, scale, Color.of(fgArgb), Color.of(bgArgb));
+    }
+
     public static DisplayList.Stop stop(int argb, int frac) {
         return new DisplayList.Stop(Color.of(argb), frac);
     }
@@ -65,6 +83,17 @@ public abstract class Brush {
         Image(String src) {
             if (src == null || src.isEmpty()) throw new IllegalArgumentException("src");
             this.src = src;
+        }
+    }
+
+    public static final class PatternBrush extends Brush {
+        public final Pattern pattern;
+        public final int scale;
+        public final Color fg, bg;
+        PatternBrush(Pattern pattern, int scale, Color fg, Color bg) {
+            if (pattern == null) throw new IllegalArgumentException("pattern");
+            if (scale < 1 || scale > 8) throw new IllegalArgumentException("scale 1..8");
+            this.pattern = pattern; this.scale = scale; this.fg = fg; this.bg = bg;
         }
     }
 }

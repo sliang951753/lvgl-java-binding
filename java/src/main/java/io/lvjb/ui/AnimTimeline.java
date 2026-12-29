@@ -68,7 +68,7 @@ public final class AnimTimeline {
         }
 
         public Builder slideX(int delayMs, int from, int to, int durationMs) {
-            inner.add(delayMs, PropId.X, Transition.Curve.EASE_OUT, from, to, durationMs);
+            inner.add(delayMs, PropId.TRANSLATE_X, Transition.Curve.EASE_OUT, from, to, durationMs);
             return this;
         }
 
@@ -77,7 +77,20 @@ public final class AnimTimeline {
         }
 
         public Builder slideY(int delayMs, int from, int to, int durationMs) {
-            inner.add(delayMs, PropId.Y, Transition.Curve.EASE_OUT, from, to, durationMs);
+            inner.add(delayMs, PropId.TRANSLATE_Y, Transition.Curve.EASE_OUT, from, to, durationMs);
+            return this;
+        }
+
+        public Builder rotate(int delayMs, float fromDeg, float toDeg, int durationMs) {
+            inner.add(delayMs, PropId.TRANSFORM_ROTATION, Transition.Curve.EASE_OUT,
+                    Math.round(fromDeg * 10f), Math.round(toDeg * 10f), durationMs);
+            return this;
+        }
+
+        public Builder scale(int delayMs, float fromScale, float toScale, int durationMs) {
+            int f = Math.round(fromScale * 256f), t = Math.round(toScale * 256f);
+            inner.add(delayMs, PropId.TRANSFORM_SCALE_X, Transition.Curve.EASE_OUT, f, t, durationMs);
+            inner.add(delayMs, PropId.TRANSFORM_SCALE_Y, Transition.Curve.EASE_OUT, f, t, durationMs);
             return this;
         }
 

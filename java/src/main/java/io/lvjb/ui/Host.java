@@ -157,6 +157,22 @@ public final class Host {
     /** Reactive display/window viewport dimensions (updated on LV_EVENT_RESOLUTION_CHANGED). */
     private final State<Integer> viewportWidth = State.of(0);
     private final State<Integer> viewportHeight = State.of(0);
+    /** Phase 2: UTF-8 text pull for TEXTAREA VALUE_CHANGED (overridable in tests). */
+    private java.util.function.IntFunction<String> textReader = Host::defaultReadText;
+
+    private static String defaultReadText(int nodeId) {
+        try {
+            String s = io.lvjb.runtime.NativeBridge.getText(nodeId);
+            return s == null ? "" : s;
+        } catch (UnsatisfiedLinkError e) {
+            return "";
+        }
+    }
+
+    /** Test hook: inject a custom text reader when native library is not loaded. */
+    public void setTextReader(java.util.function.IntFunction<String> reader) {
+        this.textReader = reader == null ? Host::defaultReadText : reader;
+    }
 
     public Host(StateStore store, EventDispatcher dispatcher, Supplier<El> renderFn) {
         this.store = store;
@@ -328,7 +344,12 @@ public final class Host {
             }
             // C1: adopt native truth BEFORE the callback runs.
             if (e != null && r.recordType == EventRecord.TYPE_VALUE) {
-                syncNative(e.node, PropId.VALUE, r.payload0);
+                if (e.el.type == WidgetType.TEXTAREA.wire) {
+                    String txt = textReader.apply(r.nodeId);
+                    syncNative(e.node, PropId.TEXT, txt == null ? "" : txt);
+                } else {
+                    syncNative(e.node, PropId.VALUE, r.payload0);
+                }
             } else if (e != null && r.recordType == EventRecord.TYPE_INPUT) {
                 if (r.eventCode == io.lvjb.generated.LvEventCode.CHECKED)
                     syncNative(e.node, PropId.CHECKED, 1);
@@ -675,7 +696,11 @@ public final class Host {
                 final int fbit = bit;
                 EventDispatcher.Listener proxy = ev -> {
                     Object cur = e.handlers.get(fbit);  // always CURRENT lambda
-                    if (cur instanceof El.IntHandler) ((El.IntHandler) cur).onValue(ev.payload0);
+                    if (cur instanceof El.StringHandler) {
+                        Object synced = NodeSync.get(e.node, PropId.TEXT);
+                        String txt = synced instanceof String ? (String) synced : textReader.apply(ev.nodeId);
+                        ((El.StringHandler) cur).onText(txt == null ? "" : txt);
+                    } else if (cur instanceof El.IntHandler) ((El.IntHandler) cur).onValue(ev.payload0);
                     else if (cur instanceof El.PointHandler) ((El.PointHandler) cur).onPoint(ev.payload0, ev.payload1);
                     else if (cur instanceof El.Handler) ((El.Handler) cur).onEvent();
                 };

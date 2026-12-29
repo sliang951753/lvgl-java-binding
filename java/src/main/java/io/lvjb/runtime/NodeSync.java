@@ -13,4 +13,9 @@ public final class NodeSync {
     public static void sync(Node node, int propId, Object value) {
         node.syncFromNative(propId, value);
     }
+
+    /** Read the current synced prop value from a runtime node. */
+    public static Object get(Node node, int propId) {
+        return node.props.get(propId);
+    }
 }

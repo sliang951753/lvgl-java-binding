@@ -56,10 +56,30 @@ static void exec_mix_text(void *var, int32_t v);
 static void exec_mix_border(void *var, int32_t v);
 static void exec_mix_led(void *var, int32_t v);
 
-#define ANIM_PROP_MAX LVJB_PROP_SCALE_NEEDLE_VALUE   /* 140 (sparse table) */
+#define ANIM_PROP_MAX LVJB_PROP_TRANSFORM_SCALE_Y    /* 165 (sparse table) */
 
 static void exec_x(void *var, int32_t v)      { lv_obj_set_x((lv_obj_t *)var, v); }
 static void exec_y(void *var, int32_t v)      { lv_obj_set_y((lv_obj_t *)var, v); }
+static void exec_translate_x(void *var, int32_t v)
+{
+    lv_obj_set_style_translate_x((lv_obj_t *)var, v, LV_PART_MAIN);
+}
+static void exec_translate_y(void *var, int32_t v)
+{
+    lv_obj_set_style_translate_y((lv_obj_t *)var, v, LV_PART_MAIN);
+}
+static void exec_transform_rotation(void *var, int32_t v)
+{
+    lv_obj_set_style_transform_rotation((lv_obj_t *)var, v, LV_PART_MAIN);
+}
+static void exec_transform_scale_x(void *var, int32_t v)
+{
+    lv_obj_set_style_transform_scale_x((lv_obj_t *)var, v, LV_PART_MAIN);
+}
+static void exec_transform_scale_y(void *var, int32_t v)
+{
+    lv_obj_set_style_transform_scale_y((lv_obj_t *)var, v, LV_PART_MAIN);
+}
 static void exec_width(void *var, int32_t v)  { lv_obj_set_width((lv_obj_t *)var, v); }
 static void exec_height(void *var, int32_t v) { lv_obj_set_height((lv_obj_t *)var, v); }
 static void exec_opa(void *var, int32_t v)
@@ -180,6 +200,12 @@ static const struct {
     [LVJB_PROP_ARC_ANGLE_START]   = { exec_arc_start,     exec_arc_start,     false },
     [LVJB_PROP_ARC_ANGLE_END]     = { exec_arc_end,       exec_arc_end,       false },
     [LVJB_PROP_SCALE_NEEDLE_VALUE]= { exec_needle_value,  exec_needle_value,  false },
+    /* Phase 1: visual offsets & widget transforms */
+    [LVJB_PROP_TRANSLATE_X]        = { exec_translate_x,        exec_translate_x,        false },
+    [LVJB_PROP_TRANSLATE_Y]        = { exec_translate_y,        exec_translate_y,        false },
+    [LVJB_PROP_TRANSFORM_ROTATION] = { exec_transform_rotation, exec_transform_rotation, false },
+    [LVJB_PROP_TRANSFORM_SCALE_X]  = { exec_transform_scale_x,  exec_transform_scale_x,  false },
+    [LVJB_PROP_TRANSFORM_SCALE_Y]  = { exec_transform_scale_y,  exec_transform_scale_y,  false },
 };
 
 bool lvjb_anim_prop_animatable(uint16_t prop)
@@ -276,6 +302,16 @@ bool lvjb_anim_current_value(lv_obj_t *obj, uint16_t prop, int32_t *out)
              * is the truth. Report it via the registry-side last value. */
             return lvjb_display_scale_last_needle_value(
                     lvjb_registry_id_of(obj), out);
+        case LVJB_PROP_TRANSLATE_X:
+            *out = lv_obj_get_style_translate_x(obj, LV_PART_MAIN); return true;
+        case LVJB_PROP_TRANSLATE_Y:
+            *out = lv_obj_get_style_translate_y(obj, LV_PART_MAIN); return true;
+        case LVJB_PROP_TRANSFORM_ROTATION:
+            *out = lv_obj_get_style_transform_rotation(obj, LV_PART_MAIN); return true;
+        case LVJB_PROP_TRANSFORM_SCALE_X:
+            *out = lv_obj_get_style_transform_scale_x(obj, LV_PART_MAIN); return true;
+        case LVJB_PROP_TRANSFORM_SCALE_Y:
+            *out = lv_obj_get_style_transform_scale_y(obj, LV_PART_MAIN); return true;
         default: return false;
     }
 }

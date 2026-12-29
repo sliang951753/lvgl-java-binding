@@ -45,6 +45,9 @@ public final class NativeBridge {
     /** Stop and tear down. */
     public static native void stop();
 
+    /** Thread-safe UTF-8 text readback for textarea/label nodes (returns "" if absent). */
+    public static native String getText(int nodeId);
+
     /** Load {@code lvjb_native} once (explicit path -> java.library.path -> JAR resource extraction). */
     public static synchronized void loadLibrary() {
         if (loaded) return;
