@@ -76,18 +76,21 @@ public final class PaintCanvasView {
                         if (d.multiSelected != null && d.multiSelected.length > 1) {
                             for (int idx : d.multiSelected) {
                                 if (idx >= 0 && idx < d.shapes.size()) {
-                                    renderMultiSelectOutline(g, d.shapes.get(idx), zoom);
+                                    ShapeItem ms = d.shapes.get(idx);
+                                    withShapeRotation(g, ms, () -> renderMultiSelectOutline(g, ms, zoom));
                                 }
                             }
                         } else if (d.selectedIndex >= 0 && d.selectedIndex < d.shapes.size()) {
                             ShapeItem sel = d.shapes.get(d.selectedIndex);
                             renderSelectionBox(g, sel, d.rotatingLive, zoom);
-                            if (sel.tool.isNodeEditable() && sel.points != null) {
-                                renderNodeHandles(g, sel, zoom);
-                            }
-                            if (sel.tool == Tool.SECTOR || sel.tool == Tool.ARC) {
-                                renderAngleHandles(g, sel, zoom);
-                            }
+                            withShapeRotation(g, sel, () -> {
+                                if (sel.tool.isNodeEditable() && sel.points != null) {
+                                    renderNodeHandles(g, sel, zoom);
+                                }
+                                if (sel.tool == Tool.SECTOR || sel.tool == Tool.ARC) {
+                                    renderAngleHandles(g, sel, zoom);
+                                }
+                            });
                         }
                         if (d.marqueeRect != null) {
                             float mx1 = Math.min(d.marqueeRect[0], d.marqueeRect[2]);
@@ -105,16 +108,18 @@ public final class PaintCanvasView {
                 });
     }
 
+    private static void withShapeRotation(DrawScope g, ShapeItem s, Runnable body) {
+        if (Math.abs(s.rotationDeg) > 0.1f) {
+            float[] b = s.bounds();
+            float cx = (b[0] + b[2]) * 0.5f, cy = (b[1] + b[3]) * 0.5f;
+            g.withTransform(ts -> ts.rotate(s.rotationDeg, cx, cy), body);
+        } else {
+            body.run();
+        }
+    }
+
     private static void renderShapeTransformed(DrawScope g, ShapeItem s) {
-        Runnable drawBody = () -> {
-            if (Math.abs(s.rotationDeg) > 0.1f) {
-                float[] b = s.bounds();
-                float cx = (b[0] + b[2]) * 0.5f, cy = (b[1] + b[3]) * 0.5f;
-                g.withTransform(ts -> ts.rotate(s.rotationDeg, cx, cy), () -> renderShape(g, s));
-            } else {
-                renderShape(g, s);
-            }
-        };
+        Runnable drawBody = () -> withShapeRotation(g, s, () -> renderShape(g, s));
         if (s.blendMode == BlendMode.MULTIPLY) {
             g.withBlendMode(LvVectorBlend.MULTIPLY, drawBody);
         } else if (s.blendMode == BlendMode.SCREEN) {
@@ -469,35 +474,42 @@ public final class PaintCanvasView {
         float x = b[0], y = b[1];
         float w = Math.max(2f, b[2] - b[0]), h = Math.max(2f, b[3] - b[1]);
         float mx = (b[0] + b[2]) * 0.5f, my = (b[1] + b[3]) * 0.5f;
-
-        Stroke boxStroke = new Stroke(1.4f * inv, 0xFF0067C0);
-        g.drawRoundRect(x, y, w, h, 0, boxStroke);
-
         float rotY = y - 26f * inv;
-        g.drawLine(mx, y, mx, rotY + 5f * inv, boxStroke);
-        g.fillCircle(mx, rotY, 5.5f * inv, Brush.solid(0xFFFFFFFF));
-        g.drawCircle(mx, rotY, 5.5f * inv, new Stroke(1.6f * inv, 0xFF0067C0));
+
+        withShapeRotation(g, sel, () -> {
+            Stroke boxStroke = new Stroke(1.4f * inv, 0xFF0067C0);
+            g.drawRoundRect(x, y, w, h, 0, boxStroke);
+
+            g.drawLine(mx, y, mx, rotY + 5f * inv, boxStroke);
+            g.fillCircle(mx, rotY, 5.5f * inv, Brush.solid(0xFFFFFFFF));
+            g.drawCircle(mx, rotY, 5.5f * inv, new Stroke(1.6f * inv, 0xFF0067C0));
+
+            float hr = 4.2f * inv;
+            float[][] pts = {
+                    { b[0], b[1] }, { mx, b[1] }, { b[2], b[1] }, { b[2], my },
+                    { b[2], b[3] }, { mx, b[3] }, { b[0], b[3] }, { b[0], my }
+            };
+            Stroke handleStroke = new Stroke(1.5f * inv, 0xFF0067C0);
+            for (float[] c : pts) {
+                g.fillRoundRect(c[0] - hr, c[1] - hr, hr * 2f, hr * 2f, 1.5f * inv, Brush.solid(0xFFFFFFFF));
+                g.drawRoundRect(c[0] - hr, c[1] - hr, hr * 2f, hr * 2f, 1.5f * inv, handleStroke);
+            }
+        });
 
         if (Math.abs(sel.rotationDeg) >= 0.5f || rotatingLive) {
+            // Keep angle badge upright next to the rotated top handle
+            double rad = Math.toRadians(sel.rotationDeg);
+            float dx = 0f, dy = rotY - my;
+            float rotWx = mx + (float) (dx * Math.cos(rad) - dy * Math.sin(rad));
+            float rotWy = my + (float) (dx * Math.sin(rad) + dy * Math.cos(rad));
             int deg = Math.round(sel.rotationDeg);
             String label = deg + "\u00B0";
             float bw = Math.max(36f, label.length() * 9f + 14f) * inv;
             float bh = 22f * inv;
-            float bx = mx + 14f * inv, by = rotY - bh * 0.5f;
+            float bx = rotWx + 14f * inv, by = rotWy - bh * 0.5f;
             g.fillRoundRect(bx, by, bw, bh, 5f * inv, Brush.solid(0xFF2B4C7E));
             g.drawText(label, bx + 8f * inv, by + 4f * inv,
                     TextStyle.builtin(12, 0xFFFFFFFF));
-        }
-
-        float hr = 4.2f * inv;
-        float[][] pts = {
-                { b[0], b[1] }, { mx, b[1] }, { b[2], b[1] }, { b[2], my },
-                { b[2], b[3] }, { mx, b[3] }, { b[0], b[3] }, { b[0], my }
-        };
-        Stroke handleStroke = new Stroke(1.5f * inv, 0xFF0067C0);
-        for (float[] c : pts) {
-            g.fillRoundRect(c[0] - hr, c[1] - hr, hr * 2f, hr * 2f, 1.5f * inv, Brush.solid(0xFFFFFFFF));
-            g.drawRoundRect(c[0] - hr, c[1] - hr, hr * 2f, hr * 2f, 1.5f * inv, handleStroke);
         }
     }
 

@@ -1030,14 +1030,17 @@ public final class PaintStore {
                 ShapeItem sel = cur.shapes.get(cur.selectedIndex);
                 float[] b = sel.bounds();
                 float tol = 14f / Math.max(0.25f, zoom);
+                float[] loc = toShapeLocal(x, y, sel.rotationDeg, b);
+                float lx = loc[0], ly = loc[1];
 
                 // 1a. Node/control-point handle hit-test for Polyline / Polygon / Bezier (Issues #7, #8, #12)
                 if (sel.tool.isNodeEditable() && sel.points != null) {
-                    int nodeIdx = hitTestNodeHandle(x, y, sel, tol);
+                    int nodeIdx = hitTestNodeHandle(lx, ly, sel, tol);
                     if (nodeIdx >= 0) {
                         dragMode = DragMode.EDIT_NODE;
                         dragStartDoc = cur;
                         dragOrigShape = sel;
+                        dragOrigBounds = b;
                         dragShapeIndex = cur.selectedIndex;
                         editNodeIndex = nodeIdx;
                         shapeMutatedDuringDrag = false;
@@ -1047,7 +1050,7 @@ public final class PaintStore {
 
                 // 1b. Start/End angle handle hit-test for Sector & Arc (Issues #9, #11)
                 if (sel.tool == Tool.SECTOR || sel.tool == Tool.ARC) {
-                    int angleH = hitTestAngleHandles(x, y, sel, b, tol);
+                    int angleH = hitTestAngleHandles(lx, ly, sel, b, tol);
                     if (angleH >= 0) {
                         dragMode = DragMode.EDIT_ANGLE;
                         dragStartDoc = cur;
@@ -1060,10 +1063,10 @@ public final class PaintStore {
                     }
                 }
 
-                // 1c. Top rotation handle
+                // 1c. Top rotation handle (in shape's rotated local space)
                 float rotX = (b[0] + b[2]) * 0.5f;
                 float rotY = b[1] - 26f / Math.max(0.25f, zoom);
-                if (Math.hypot(x - rotX, y - rotY) <= tol) {
+                if (Math.hypot(lx - rotX, ly - rotY) <= tol) {
                     dragMode = DragMode.ROTATE_HANDLE;
                     dragStartDoc = cur;
                     dragOrigShape = sel;
@@ -1073,8 +1076,8 @@ public final class PaintStore {
                     return;
                 }
 
-                // 1d. 8 resize handles
-                int handle = hitTest8Handles(x, y, b, tol);
+                // 1d. 8 resize handles (in shape's rotated local space)
+                int handle = hitTest8Handles(lx, ly, b, tol);
                 if (handle >= 0) {
                     dragMode = DragMode.RESIZE_HANDLE;
                     dragStartDoc = cur;
@@ -1121,15 +1124,19 @@ public final class PaintStore {
         }
 
         if (dragMode == DragMode.EDIT_NODE && dragOrigShape != null) {
+            float[] loc = dragOrigBounds != null
+                    ? toShapeLocal(x, y, dragOrigShape.rotationDeg, dragOrigBounds)
+                    : new float[]{ x, y };
             shapeMutatedDuringDrag = true;
-            doc.set(doc.peek().replaceShape(dragShapeIndex, dragOrigShape.withNodeMoved(editNodeIndex, x, y), false));
+            doc.set(doc.peek().replaceShape(dragShapeIndex, dragOrigShape.withNodeMoved(editNodeIndex, loc[0], loc[1]), false));
             return;
         }
 
         if (dragMode == DragMode.EDIT_ANGLE && dragOrigShape != null && dragOrigBounds != null) {
+            float[] loc = toShapeLocal(x, y, dragOrigShape.rotationDeg, dragOrigBounds);
             float cx = (dragOrigBounds[0] + dragOrigBounds[2]) * 0.5f;
             float cy = (dragOrigBounds[1] + dragOrigBounds[3]) * 0.5f;
-            float ang = (float) Math.toDegrees(Math.atan2(y - cy, x - cx));
+            float ang = (float) Math.toDegrees(Math.atan2(loc[1] - cy, loc[0] - cx));
             float newStart = dragOrigShape.startDeg;
             float newSweep = dragOrigShape.sweepDeg;
             if (editAngleHandle == 0) {
@@ -1188,13 +1195,15 @@ public final class PaintStore {
         }
 
         if (dragMode == DragMode.RESIZE_HANDLE && dragOrigShape != null && dragOrigBounds != null) {
+            float[] loc = toShapeLocal(x, y, dragOrigShape.rotationDeg, dragOrigBounds);
+            float lx = loc[0], ly = loc[1];
             float minX = dragOrigBounds[0], minY = dragOrigBounds[1];
             float maxX = dragOrigBounds[2], maxY = dragOrigBounds[3];
             float minDim = 16f;
-            if (resizeHandle == 0 || resizeHandle == 6 || resizeHandle == 7) minX = Math.min(x, maxX - minDim);
-            if (resizeHandle == 2 || resizeHandle == 3 || resizeHandle == 4) maxX = Math.max(x, minX + minDim);
-            if (resizeHandle == 0 || resizeHandle == 1 || resizeHandle == 2) minY = Math.min(y, maxY - minDim);
-            if (resizeHandle == 4 || resizeHandle == 5 || resizeHandle == 6) maxY = Math.max(y, minY + minDim);
+            if (resizeHandle == 0 || resizeHandle == 6 || resizeHandle == 7) minX = Math.min(lx, maxX - minDim);
+            if (resizeHandle == 2 || resizeHandle == 3 || resizeHandle == 4) maxX = Math.max(lx, minX + minDim);
+            if (resizeHandle == 0 || resizeHandle == 1 || resizeHandle == 2) minY = Math.min(ly, maxY - minDim);
+            if (resizeHandle == 4 || resizeHandle == 5 || resizeHandle == 6) maxY = Math.max(ly, minY + minDim);
             shapeMutatedDuringDrag = true;
             ShapeItem resized = dragOrigShape.resized(
                     dragOrigBounds[0], dragOrigBounds[1], dragOrigBounds[2], dragOrigBounds[3],
@@ -1274,6 +1283,15 @@ public final class PaintStore {
         dragMultiIndices = null; dragOrigBounds = null;
         dragShapeIndex = -1; resizeHandle = -1; editNodeIndex = -1; editAngleHandle = -1;
         shapeMutatedDuringDrag = false;
+    }
+
+    private static float[] toShapeLocal(float px, float py, float rotationDeg, float[] b) {
+        if (Math.abs(rotationDeg) <= 0.1f) return new float[]{ px, py };
+        float cx = (b[0] + b[2]) * 0.5f, cy = (b[1] + b[3]) * 0.5f;
+        double rad = Math.toRadians(-rotationDeg);
+        float dx = px - cx, dy = py - cy;
+        float cos = (float) Math.cos(rad), sin = (float) Math.sin(rad);
+        return new float[]{ cx + dx * cos - dy * sin, cy + dx * sin + dy * cos };
     }
 
     private static int hitTestNodeHandle(float px, float py, ShapeItem s, float tol) {
