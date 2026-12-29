@@ -178,6 +178,7 @@ Every feature ships a runnable example in `io.lvjb.examples`:
 | Variable-height exact route (4.1): `HeightModel.of` + `HeightIndex` blocked prefix-sum, exact scrollY↔index + Compose anchor | `LazyVariableHeightExample` | yes |
 | **Variable-height estimated route (4.2)**: `HeightModel.estimated` + `EstimatedHeightIndex` (bounded LRU measured cache + running-mean estimate, O(viewport) memory); per-row SIZE_CHANGED measurement converges the scrollbar (Compose/SwiftUI style); contentType per-type mean | `LazyEstimatedHeightExample` | yes |
 | Industrial trend chart (4.4/4.5): real-time ring + 200k-sample historical, min/max decimation, query/pan/zoom/cursor, dual-unit independent labeled Y axes | `TrendApp` (`java/src/demo`) | yes |
+| **Paint comprehensive functional test**: every shape primitive (15 tools) × 4 fills × 8 patterns × 4 strokes × rotation sweep × 7 zooms × 3 blends + opacity, verified via draw-list command/hash diffs AND a native end-to-end matrix render (49 checks) | `PaintComprehensiveExample` (`java/src/demo`) | yes |
 | SDL port smoke + real input (M4) | `SdlSmokeExample` | yes (`build/cm-sdl`) |
 
 Run all: `tools/run-examples.sh` (requires `tools/run-java-tests.sh` first;

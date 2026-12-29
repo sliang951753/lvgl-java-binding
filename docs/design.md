@@ -1638,5 +1638,20 @@ wire IDs; per-type C vtable; facades stay state-only).
     red without the fix, green with it). Gate: ctest 3/3, Java 369/369, base-only OK,
     examples ALL OK.
 
+135. Paint comprehensive functional test (PaintComprehensiveExample): exercises EVERY
+    shape primitive (15 tools: 8 geometry + LINE/POLYLINE/BEZIER/ARC + BRUSH/MARKER + TEXT)
+    x 4 FillStyle x 8 PatternType x 4 StrokeStyle x widths x rotation sweep (0/30/45/90/
+    135/180/-45 on RECT+STAR) x 7 ZOOM_STEPS x 3 BlendMode x opacity. Two-tier verification:
+    (1) draw-list precision — capture the DisplayList the real PaintCanvasView draw lambda
+    produces (via the new CanvasEl.drawFunction() accessor + a DrawScope over a
+    DisplayList.Builder) and assert cmd_count (wire bytes[2..3]) grows per shape and
+    contentHash differs per fill/pattern/stroke/width/rotation/zoom/blend/opacity, proving
+    each parameter changes the rendered vector output; (2) native end-to-end — load an
+    8-shape matrix via the new PaintStore.loadShapes(List) helper, mount the canvas in a
+    Host, render through headless LVGL, assert shapeCount + paint-canvas mounted + no error.
+    49 checks; SDL visual-hold mode (-Dpaint.visual.hold) for screenshot inspection.
+    Gate: Java 369/369, base-only OK, examples ALL OK (incl. PaintComprehensiveExample),
+    ctest 3/3.
+
 
 

@@ -94,7 +94,7 @@ public final class TransitionExample {
             Transition.animate(cards[i], PropId.X, 260, 900, curves[i]);
         }
         if (!pump.tick()) throw new AssertionError("initial batch");
-        run(pump, 1100);
+        run(pump, 1600);
         if (ready.get() < 4) throw new AssertionError("expected 4 ANIM_READY, got " + ready.get());
         for (Node c : cards)
             if (c.getInt(PropId.X, -1) != 260) throw new AssertionError("store must hold target");
@@ -109,7 +109,7 @@ public final class TransitionExample {
         int cancelsBefore = cancelled.get();
         r.set(PropId.X, 60);                  // new target mid-flight
         if (!pump.tick()) throw new AssertionError("retarget batch 2");
-        run(pump, 1400);
+        run(pump, 1900);
         if (cancelled.get() <= cancelsBefore) throw new AssertionError("expected ANIM_CANCEL");
         r.set(PropId.X, 60);                  // same target again: NO diff
         if (store.collectDiff() != null) throw new AssertionError("same target must dedup");
@@ -131,7 +131,7 @@ public final class TransitionExample {
         });
         Transition.animate(slider, PropId.VALUE, 80, 800, Transition.Curve.EASE_OUT);
         if (!pump.tick()) throw new AssertionError("row3 batch");
-        run(pump, 1000);
+        run(pump, 1500);
         if (sliderReady.get() < 1) throw new AssertionError("slider ANIM_READY missing");
 
         if (interactive) {

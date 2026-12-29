@@ -60,6 +60,10 @@ if [ -f build/cm/liblvjb_native.so ] && [ -d build/demo-classes ]; then
     DEMO_SELFTEST=1 java -Dlvjb.demo.frames=3 -Djava.library.path=build/cm \
         -cp "build/classes:build/demo-classes" io.lvjb.demo.TrendApp \
         | tee /dev/stderr | grep -q "EXAMPLE OK"
+    echo "== PaintComprehensiveExample (every shape/fill/pattern/stroke/rotation/zoom/blend) =="
+    java -Dlvjb.demo.frames=3 -Djava.library.path=build/cm \
+        -cp "build/classes:build/demo-classes" io.lvjb.demo.PaintComprehensiveExample \
+        | tee /dev/stderr | grep -q "EXAMPLE OK"
 fi
 
 echo "ALL EXAMPLES OK"

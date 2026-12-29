@@ -791,6 +791,17 @@ public final class PaintStore {
         showToast("Loaded \"" + preset.title + "\" (" + art.size() + " obj)");
     }
 
+    /** Load an arbitrary committed document (comprehensive-test / gallery helper).
+     *  Mirrors {@link #loadGalleryPreset} but takes caller-built shapes. */
+    public void loadShapes(List<ShapeItem> shapes) {
+        polyCount = 0;
+        arcPhase = ArcPhase.IDLE;
+        DrawingDoc cur = doc.peek();
+        pushUndo(cur);
+        doc.set(cur.withShapes(new ArrayList<>(shapes), -1));
+        syncFromDoc(ActivePopover.NONE);
+    }
+
     public void newBlankCanvas() {
         polyCount = 0;
         arcPhase = ArcPhase.IDLE;

@@ -91,4 +91,9 @@ public final class CanvasEl {
 
     /** The underlying VECTOR element (Host consumes; children stay empty). */
     public El element() { return base.withCanvas(this); }
+
+    /** The active draw lambda (dynamic preferred, else static). Exposed for
+     *  draw-list inspection/tests: invoke with a {@link DrawScope} over a
+     *  {@link io.lvjb.runtime.DisplayList.Builder} to capture the vector ops. */
+    public Draw drawFunction() { return dynamicDraw != null ? dynamicDraw : staticDraw; }
 }
