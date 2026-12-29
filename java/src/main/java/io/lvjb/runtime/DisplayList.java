@@ -171,14 +171,23 @@ public final class DisplayList {
         public static final int CMD_CLIP_BEGIN = 10, CMD_CLIP_END = 11;
         private int clipDepth;
 
-        /** Open a clip region. radius 0 = sharp corners. */
+        /** Open a clip region. radius 0 = sharp corners. Fully opaque (alpha 255). */
         public Builder clipBegin(float x, float y, float w, float h, int radius) {
+            return clipBegin(x, y, w, h, radius, 255);
+        }
+
+        /** Open a clip region with a group opacity (alpha 0..255). When alpha &lt; 255
+         *  the region composites as ONE flattened offscreen image, then blends back
+         *  at that opacity (correct group-opacity, not per-op alpha). alpha 255 keeps
+         *  the zero-copy fast path. radius 0 = sharp corners (lesson 140). */
+        public Builder clipBegin(float x, float y, float w, float h, int radius, int alpha) {
             if (inPath) throw new IllegalStateException("clip inside open path");
             if (w <= 0 || h <= 0) throw new IllegalArgumentException("w/h > 0");
             if (radius < 0) throw new IllegalArgumentException("radius >= 0");
+            if (alpha < 0 || alpha > 255) throw new IllegalArgumentException("alpha 0..255");
             if (clipDepth >= 8) throw new IllegalStateException("clip nesting > 8");
             cmd(CMD_CLIP_BEGIN);
-            f32(x); f32(y); f32(w); f32(h); i32(radius);
+            f32(x); f32(y); f32(w); f32(h); i32(radius); i32(alpha);
             clipDepth++;
             return this;
         }

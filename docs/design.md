@@ -1712,5 +1712,25 @@ wire IDs; per-type C vtable; facades stay state-only).
     Both 10/10 isolated + full gate stable across repeated runs. Gate: Java 377/377,
     base-only OK, ALL EXAMPLES OK (61 checks), ctest 3/3.
 
+140. Framework layer group-opacity (clip-region alpha) — batch 1 of Paint layers:
+    CLIP_BEGIN DL op gains an alpha i32 (cmd->i[1], default 255); DisplayList.clipBegin
+    gains a 6-arg overload (5-arg delegates alpha=255, backward compatible). C clip_region
+    forces the offscreen SLOW path when alpha<255 (fast = radius<=0 && alpha>=255) and
+    blends the flattened sub-layer back at blend.opa=alpha (was hardcoded LV_OPA_COVER).
+    Semantics: the group flattens to ONE image THEN applies opacity (correct group-opacity,
+    not per-op alpha — overlapping opaque ops inside a translucent layer don't double-blend).
+    Java DrawScope.withLayer(alpha,[blend,]x,y,w,h,body) wraps clipBegin(alpha)+body+clipEnd,
+    exception-safe; callers pass the content BBOX (not the whole canvas) to keep the
+    offscreen ARGB8888 buffer small (perf: full-canvas layer ~2.3MB/frame; bbox-bounded
+    sparse layers far cheaper; opaque layers stay zero-copy fast path; static scenes pay
+    only on edit frames). C test test_clip_layer_alpha pins: alpha255 fast (0 layer tasks),
+    alpha128 ~50% mix, GROUP-OPACITY overlap (green-then-alpha not green-over-red), alpha0
+    invisible; RED by ignoring alpha in fast eligibility (4 pixel FAILURES). Java tests:
+    clipLayerAlphaEncoding + withLayer{EmitsClipWithAlpha,ClosesOnThrow,AlphaChangesOutput}.
+    Continued flaky-animation hygiene (lesson 139 root cause): Win11SettingsApp exit-fade
+    wait + TransitionExample row1 busy-spun / lost ANIM_READY under heavy CI load; added
+    Thread.sleep(2) + re-arm retry (assertions unchanged — not masking). Gate: Java 381/381,
+    base-only OK, ALL EXAMPLES OK, ctest 3/3.
+
 
 

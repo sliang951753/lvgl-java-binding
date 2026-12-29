@@ -462,7 +462,7 @@ public final class Win11SettingsApp {
 
     // --- Opt-in CI selftest (DEMO_SELFTEST=1) --------------------------------
 
-    private static void runSelfTest(HostPump pump, SettingsState state) {
+    private static void runSelfTest(HostPump pump, SettingsState state) throws Exception {
         // 1) Home mounted (sticky header + scrollable body) + derived Bluetooth count
         if (pump.host().node("pg-home") == null)
             throw new AssertionError("Home page must mount");
@@ -587,6 +587,7 @@ public final class Win11SettingsApp {
         long deadline = System.nanoTime() + 3_000_000_000L;
         while (!state.lifecycleLog.contains("update-leave") && System.nanoTime() < deadline) {
             pump.tick();
+            Thread.sleep(2);   // yield CPU to the native animation timer (lesson 139/140)
         }
         if (!state.lifecycleLog.contains("update-leave"))
             throw new AssertionError("update-leave cleanup missing after exit fade");

@@ -2325,15 +2325,22 @@ static uint32_t dl_rect_cmd(uint8_t *dl, uint32_t d, float x, float y, float w, 
     return d;
 }
 
-static uint32_t dl_clip_begin(uint8_t *dl, uint32_t d, float x, float y, float w, float h,
-                              int32_t radius)
+static uint32_t dl_clip_begin_alpha(uint8_t *dl, uint32_t d, float x, float y, float w, float h,
+                              int32_t radius, int32_t alpha)
 {
     float f; int32_t iv;
     dl[d++]=10;
     f=x; memcpy(dl+d,&f,4); d+=4;  f=y; memcpy(dl+d,&f,4); d+=4;
     f=w; memcpy(dl+d,&f,4); d+=4;  f=h; memcpy(dl+d,&f,4); d+=4;
     iv=radius; memcpy(dl+d,&iv,4); d+=4;
+    iv=alpha; memcpy(dl+d,&iv,4); d+=4;   /* group opacity (lesson 140) */
     return d;
+}
+
+static uint32_t dl_clip_begin(uint8_t *dl, uint32_t d, float x, float y, float w, float h,
+                              int32_t radius)
+{
+    return dl_clip_begin_alpha(dl, d, x, y, w, h, radius, 255);
 }
 
 static uint32_t dl_send(uint32_t node, const uint8_t *dl, uint32_t d, uint16_t count)
@@ -2638,6 +2645,94 @@ static void test_clip_fast(void)
 
     lvjb_core_deinit();
     port->deinit();
+#endif
+}
+
+/* --- lesson 140: clip-region group opacity (layer alpha) --------------------
+ * alpha 255 keeps the zero-copy fast path; alpha < 255 forces the offscreen
+ * slow path so the group flattens to ONE image before opacity is applied
+ * (correct group-opacity, NOT per-op alpha). Pixel readback pins both.
+ * Node at (10,10): px_is uses SCREEN coords (object-local + 10). */
+static void test_clip_layer_alpha(void)
+{
+#if LVJB_PORT_HEADLESS
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {320, 240, "clipalpha"};
+    CHECK(port->init(&cfg) == 0);
+
+    uint8_t b[256] = {0};
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=2;
+    b[16]=LVJB_OP_CREATE; b[17]=96; b[25]=LVJB_WIDGET_VECTOR;
+    b[31]=LVJB_OP_UPDATE; b[32]=96; b[36]=4;
+    uint32_t o = 38;
+    b[o++]=LVJB_PROP_X; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=10; o+=3;
+    b[o++]=LVJB_PROP_Y; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=10; o+=3;
+    b[o++]=LVJB_PROP_WIDTH; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=200; o+=3;
+    b[o++]=LVJB_PROP_HEIGHT; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=100; o+=3;
+    CHECK(lvjb_apply_batch(b, o) == 0);
+    lv_obj_update_layout(lv_screen_active());
+    lv_obj_t *vec = lvjb_registry_get(96);
+    CHECK(vec != NULL);
+    lv_obj_add_event_cb(vec, task_capture_cb, LV_EVENT_DRAW_TASK_ADDED, NULL);
+    lv_obj_set_send_draw_task_events(vec, true);
+
+    static uint8_t dl[512]; uint32_t d;
+
+    /* 1) alpha 255 -> fast path (zero layer tasks), opaque red over bg. */
+    d = dl_rect_cmd(dl, 0, 0, 0, 200, 100, 0, 0xFF203040);
+    d = dl_clip_begin_alpha(dl, d, 20, 20, 100, 60, 0, 255);
+    d = dl_rect_cmd(dl, d, 20, 20, 100, 60, 0, 0xFFE05038);
+    dl[d++] = 11;
+    memset(g_task_counts, 0, sizeof g_task_counts);
+    CHECK(dl_send(96, dl, d, 4) == 0);
+    lv_refr_now(NULL);
+    CHECK(g_task_counts[LV_DRAW_TASK_TYPE_LAYER] == 0);   /* fast path preserved */
+    CHECK(px_is(60, 40, 0xFFE05038));                     /* opaque red */
+
+    /* 2) alpha 128 -> slow path; single red rect blends ~50% over bg.
+     *    mix(E0,50,38 ; 20,30,40 @128) ~= 80,40,3C. */
+    d = dl_rect_cmd(dl, 0, 0, 0, 200, 100, 0, 0xFF203040);
+    d = dl_clip_begin_alpha(dl, d, 20, 20, 100, 60, 0, 128);
+    d = dl_rect_cmd(dl, d, 20, 20, 100, 60, 0, 0xFFE05038);
+    dl[d++] = 11;
+    CHECK(dl_send(96, dl, d, 4) == 0);
+    lv_refr_now(NULL);
+    CHECK(px_is(60, 40, 0xFF80403C));                     /* 50% red over bg */
+    CHECK(px_is(150, 90, 0xFF203040));                    /* outside region: bg */
+
+    /* 3) GROUP-OPACITY semantics: two overlapping OPAQUE rects inside a 128
+     *    layer. The overlap must be green-then-alpha (flattened first), NOT
+     *    green-over-red-then-alpha (per-op). Overlap mix(30,B0,60;20,30,40)
+     *    ~= 28,70,50; red-only band ~= 80,40,3C. */
+    d = dl_rect_cmd(dl, 0, 0, 0, 200, 100, 0, 0xFF203040);
+    d = dl_clip_begin_alpha(dl, d, 20, 20, 120, 60, 0, 128);
+    d = dl_rect_cmd(dl, d, 20, 20, 80, 60, 0, 0xFFE05038);   /* red left */
+    d = dl_rect_cmd(dl, d, 40, 20, 80, 60, 0, 0xFF30B060);   /* green right, overlaps x40..100 */
+    dl[d++] = 11;
+    CHECK(dl_send(96, dl, d, 5) == 0);
+    lv_refr_now(NULL);
+    CHECK(px_is(40, 40, 0xFF80403C));                     /* red-only band (obj x30) */
+    CHECK(px_is(70, 40, 0xFF287050));                     /* overlap: green-then-alpha (obj x60) */
+
+    /* 4) alpha 0 -> fully transparent: bg shows through the region. */
+    d = dl_rect_cmd(dl, 0, 0, 0, 200, 100, 0, 0xFF203040);
+    d = dl_clip_begin_alpha(dl, d, 20, 20, 100, 60, 0, 0);
+    d = dl_rect_cmd(dl, d, 20, 20, 100, 60, 0, 0xFFE05038);
+    dl[d++] = 11;
+    CHECK(dl_send(96, dl, d, 4) == 0);
+    lv_refr_now(NULL);
+    CHECK(px_is(60, 40, 0xFF203040));                     /* invisible group */
+
+    uint8_t del[32] = {0};
+    del[0]='L'; del[1]='J'; del[2]='B'; del[3]='1'; del[4]=1; del[6]=1;
+    del[16]=LVJB_OP_DELETE; del[17]=96;
+    CHECK(lvjb_apply_batch(del, 21) == 0);
+    lv_refr_now(NULL);
+    lvjb_core_deinit();
+    port->deinit();
+#else
+    CHECK(1);
 #endif
 }
 
@@ -5769,6 +5864,9 @@ int main(int argc, char **argv)
 
     printf("RUN zero-copy clip fast path (D4)\n");
     test_clip_fast();
+
+    printf("RUN clip-region group opacity / layer alpha (lesson 140)\n");
+    test_clip_layer_alpha();
 
     printf("RUN complete draw family (D1e)\n");
     test_draw_family();

@@ -92,4 +92,39 @@ class DrawScopePrimitivesTest {
         assertEquals(0xFF102030, DrawScope.sampleStops(stops, 0f), "below first frac clamps");
         assertEquals(0xFF405060, DrawScope.sampleStops(stops, 1f), "above last frac clamps");
     }
+
+    // ---- lesson 140: withLayer group opacity ------------------------------
+
+    @Test
+    void withLayerEmitsClipWithAlpha() {
+        DisplayList dl = draw(g -> g.withLayer(128, 10, 10, 80, 60,
+                () -> g.fillRect(10, 10, 80, 60, Brush.solid(0xFFE05038))));
+        byte[] by = dl.bytes();
+        java.nio.ByteBuffer b = java.nio.ByteBuffer.wrap(by).order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        b.getShort(); b.getShort();                      // schema + cmd count
+        assertEquals(10, b.get());                       // CLIP_BEGIN opens the layer
+        b.position(b.position() + 16);                   // x,y,w,h
+        assertEquals(0, b.getInt());                     // sharp corners
+        assertEquals(128, b.getInt());                   // group opacity
+        assertEquals(11, by[by.length - 1]);             // CLIP_END closes it
+    }
+
+    @Test
+    void withLayerClosesOnThrow() {
+        DisplayList.Builder b = DisplayList.builder();
+        DrawScope g = new DrawScope(b, new DrawScope.Size(200, 200));
+        assertThrows(RuntimeException.class, () ->
+                g.withLayer(128, 0, 0, 50, 50, () -> { throw new RuntimeException("boom"); }));
+        assertDoesNotThrow(b::build, "clip must be balanced even when the body throws");
+    }
+
+    @Test
+    void withLayerAlphaChangesOutput() {
+        DisplayList opaque = draw(g -> g.withLayer(255, 0, 0, 60, 30,
+                () -> g.fillRect(0, 0, 60, 30, Brush.solid(0xFF102030))));
+        DisplayList translucent = draw(g -> g.withLayer(128, 0, 0, 60, 30,
+                () -> g.fillRect(0, 0, 60, 30, Brush.solid(0xFF102030))));
+        assertNotEquals(opaque.contentHash(), translucent.contentHash(),
+                "group opacity must change the display list");
+    }
 }

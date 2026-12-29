@@ -92,6 +92,35 @@ public final class DrawScope {
         }
     }
 
+    /** withLayer(alpha, x,y,w,h, { drawing }): renders the body into a group
+     *  bounded by the rect (pass the content bbox, NOT the whole canvas, to keep
+     *  the offscreen buffer small), then composites it back at {@code alpha}
+     *  (0..255). alpha &lt; 255 flattens the group to ONE image before applying
+     *  opacity (correct group-opacity); alpha 255 keeps the zero-copy fast path.
+     *  ALWAYS closed, even on throw (lesson 140). */
+    public void withLayer(int alpha, float x, float y, float w, float h, Runnable body) {
+        b.clipBegin(x, y, w, h, 0, alpha);
+        try {
+            body.run();
+        } finally {
+            b.clipEnd();
+        }
+    }
+
+    /** withLayer(alpha, lvVectorBlend, x,y,w,h, { drawing }): as above, with a
+     *  vector blend mode applied to the enclosed ops and ALWAYS restored. */
+    public void withLayer(int alpha, int lvVectorBlend, float x, float y, float w, float h,
+                          Runnable body) {
+        b.clipBegin(x, y, w, h, 0, alpha);
+        b.blendMode(lvVectorBlend);
+        try {
+            body.run();
+        } finally {
+            b.blendMode(0);
+            b.clipEnd();
+        }
+    }
+
     // --- shapes (vector family: honor the scope matrix) ---------------------
 
     public void fillRect(float x, float y, float w, float h, Brush brush) {

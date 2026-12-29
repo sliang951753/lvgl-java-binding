@@ -377,9 +377,10 @@ static compiled_dl *compile(const uint8_t *bytes, uint32_t len)
                 break;
             /* --- D1d: internal clip regions (ops 10/11) --- */
             case LVJB_DL_CLIP_BEGIN:
-                /* x y w h f32 (object-local) | radius i32 */
+                /* x y w h f32 (object-local) | radius i32 | alpha i32 (lesson 140) */
                 for (int k = 0; k < 4; k++) cmd->f[k] = c_f32(&c);
                 cmd->i[0] = (int32_t)c_u32(&c);
+                cmd->i[1] = (int32_t)c_u32(&c);          /* group opacity 0..255 */
                 break;
             case LVJB_DL_CLIP_END:
                 break;
@@ -858,12 +859,14 @@ static void clip_region(const compiled_dl *dl, uint16_t begin, uint16_t after,
                     oy + (int32_t)(cmd->f[1] + cmd->f[3]) - 1 };
     if (a.x2 < a.x1 || a.y2 < a.y1) return;
 
-    /* D4 fast-path eligibility: square corners, no clearing MASK_RECT and
-     * no BLUR inside (both mutate already-composited pixels — on the fast
-     * path they would erase/blur content BENEATH the region, not just the
-     * region's own ops). Compile-time constant per region; the scan is
-     * cheap (regions are small) and keeps replay allocation-free. */
-    bool fast = cmd->i[0] <= 0;
+    /* D4 fast-path eligibility: square corners, full group opacity (alpha 255),
+     * no clearing MASK_RECT and no BLUR inside (both mutate already-composited
+     * pixels — on the fast path they would erase/blur content BENEATH the region,
+     * not just the region's own ops). A translucent group (alpha < 255) MUST take
+     * the offscreen path so it flattens to ONE image before the opacity is applied
+     * (correct group-opacity, not per-op alpha) — lesson 140. Compile-time constant
+     * per region; the scan is cheap (regions are small), keeps replay alloc-free. */
+    bool fast = cmd->i[0] <= 0 && cmd->i[1] >= 255;
     if (fast) {
         for (uint16_t j = begin + 1; j < after - 1; j++) {
             uint8_t op = dl->cmds[j].op;
@@ -903,11 +906,13 @@ static void clip_region(const compiled_dl *dl, uint16_t begin, uint16_t after,
         lv_draw_mask_rect(sub, &mask);
     }
 
-    /* blend back; LVGL owns the sub-layer from here (freed with the task) */
+    /* blend back; LVGL owns the sub-layer from here (freed with the task).
+     * Group opacity (lesson 140): the flattened region blends at cmd->i[1]. */
     lv_draw_image_dsc_t blend;
     lv_draw_image_dsc_init(&blend);
     blend.src = sub;
-    blend.opa = LV_OPA_COVER;
+    int32_t ga = cmd->i[1];
+    blend.opa = (lv_opa_t)(ga < 0 ? 0 : (ga > 255 ? 255 : ga));
     lv_draw_layer(layer, &blend, &a);
 }
 

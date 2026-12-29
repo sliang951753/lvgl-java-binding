@@ -107,6 +107,7 @@ class DisplayListTest {
         assertEquals(20f, b.getFloat()); assertEquals(20f, b.getFloat());
         assertEquals(60f, b.getFloat()); assertEquals(30f, b.getFloat());
         assertEquals(12, b.getInt());             // radius
+        assertEquals(255, b.getInt());            // default group opacity (lesson 140)
         assertEquals(16, b.get());                // enclosed RECT
         b.position(b.position() + 38);
         assertEquals(11, b.get());                // CLIP_END
@@ -123,8 +124,8 @@ class DisplayListTest {
                 .build().bytes();
         ByteBuffer b = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
         b.getShort(); assertEquals(4, b.getShort());
-        assertEquals(10, b.get()); b.position(b.position() + 20);
-        assertEquals(10, b.get()); b.position(b.position() + 20);
+        assertEquals(10, b.get()); b.position(b.position() + 24);   // 4 f32 + radius + alpha
+        assertEquals(10, b.get()); b.position(b.position() + 24);
         assertEquals(11, b.get());
         assertEquals(11, b.get());
         assertFalse(b.hasRemaining());
@@ -166,6 +167,44 @@ class DisplayListTest {
                 .clipEnd().build();
         assertNotEquals(a, b);
         assertNotEquals(a.contentHash(), b.contentHash());
+    }
+
+    @Test
+    void clipLayerAlphaEncoding() {
+        // explicit group opacity is encoded after radius (lesson 140)
+        byte[] raw = DisplayList.builder()
+                .clipBegin(20, 20, 60, 30, 0, 128)
+                .rect(20, 20, 60, 30, 0, Color.rgb(0xE0, 0x50, 0x38), 0, null, null, 0, false)
+                .clipEnd()
+                .build().bytes();
+        ByteBuffer b = ByteBuffer.wrap(raw).order(ByteOrder.LITTLE_ENDIAN);
+        b.getShort(); assertEquals(3, b.getShort());      // clipBegin, rect, clipEnd
+        assertEquals(10, b.get());                        // CLIP_BEGIN
+        assertEquals(20f, b.getFloat()); assertEquals(20f, b.getFloat());
+        assertEquals(60f, b.getFloat()); assertEquals(30f, b.getFloat());
+        assertEquals(0, b.getInt());                      // radius
+        assertEquals(128, b.getInt());                    // group opacity
+        assertEquals(16, b.get());                        // enclosed RECT
+        b.position(b.position() + 38);
+        assertEquals(11, b.get());                        // CLIP_END
+        assertFalse(b.hasRemaining());
+
+        // alpha out of range rejected
+        assertThrows(IllegalArgumentException.class,
+                () -> DisplayList.builder().clipBegin(0, 0, 10, 10, 0, -1));
+        assertThrows(IllegalArgumentException.class,
+                () -> DisplayList.builder().clipBegin(0, 0, 10, 10, 0, 256));
+
+        // different group opacity -> different display list
+        DisplayList opaque = DisplayList.builder()
+                .clipBegin(0, 0, 60, 30, 0, 255)
+                .rect(0, 0, 60, 30, 0, Color.rgb(1, 2, 3), 0, null, null, 0, false)
+                .clipEnd().build();
+        DisplayList translucent = DisplayList.builder()
+                .clipBegin(0, 0, 60, 30, 0, 128)
+                .rect(0, 0, 60, 30, 0, Color.rgb(1, 2, 3), 0, null, null, 0, false)
+                .clipEnd().build();
+        assertNotEquals(opaque.contentHash(), translucent.contentHash());
     }
 
     // ---- D1e: complete native draw family (ops 21..29) --------------------
