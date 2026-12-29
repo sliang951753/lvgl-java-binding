@@ -4,6 +4,7 @@ import io.lvjb.demo.paint.PaintModel.BlendMode;
 import io.lvjb.demo.paint.PaintModel.DrawingDoc;
 import io.lvjb.demo.paint.PaintModel.FillStyle;
 import io.lvjb.demo.paint.PaintModel.GalleryPreset;
+import io.lvjb.demo.paint.PaintModel.Layer;
 import io.lvjb.demo.paint.PaintModel.PatternType;
 import io.lvjb.demo.paint.PaintModel.ShapeItem;
 import io.lvjb.demo.paint.PaintModel.StrokeStyle;
@@ -108,6 +109,9 @@ public final class PaintStore {
         public final Stroke.Cap strokeCap;
         public final Stroke.Join strokeJoin;
         public final float gradientDeg;   // NaN = auto bbox diagonal
+        /** Ordered layers + active layer id mirrored from the doc (lesson 141). */
+        public final List<Layer> layers;
+        public final int activeLayerId;
 
         public UiState(Tool activeTool, boolean eyedropperActive,
                        int strokeColor, int fillColor, boolean editingStrokeColor,
@@ -122,7 +126,8 @@ public final class PaintStore {
                        int canvasW, int canvasH, int zoomPct, int panX, int panY,
                        int selectedIndex, int selX, int selY, int selW, int selH, int selRot,
                        ActivePopover popover, int shapeCount, boolean canUndo, boolean canRedo,
-                       Stroke.Cap strokeCap, Stroke.Join strokeJoin, float gradientDeg) {
+                       Stroke.Cap strokeCap, Stroke.Join strokeJoin, float gradientDeg,
+                       List<Layer> layers, int activeLayerId) {
             this.activeTool = activeTool;
             this.eyedropperActive = eyedropperActive;
             this.strokeColor = strokeColor;
@@ -171,6 +176,8 @@ public final class PaintStore {
             this.strokeCap = strokeCap != null ? strokeCap : Stroke.Cap.ROUND;
             this.strokeJoin = strokeJoin != null ? strokeJoin : Stroke.Join.ROUND;
             this.gradientDeg = gradientDeg;
+            this.layers = layers != null ? layers : Collections.singletonList(Layer.base());
+            this.activeLayerId = activeLayerId;
         }
 
         public int activePickerColor() { return editingStrokeColor ? strokeColor : fillColor; }
@@ -209,6 +216,8 @@ public final class PaintStore {
         Stroke.Cap strokeCap;
         Stroke.Join strokeJoin;
         float gradientDeg;
+        List<Layer> layers;
+        int activeLayerId;
 
         Builder(UiState s) {
             this.activeTool = s.activeTool; this.eyedropperActive = s.eyedropperActive;
@@ -232,6 +241,7 @@ public final class PaintStore {
             this.popover = s.popover; this.shapeCount = s.shapeCount;
             this.canUndo = s.canUndo; this.canRedo = s.canRedo;
             this.strokeCap = s.strokeCap; this.strokeJoin = s.strokeJoin; this.gradientDeg = s.gradientDeg;
+            this.layers = s.layers; this.activeLayerId = s.activeLayerId;
         }
 
         UiState build() {
@@ -241,7 +251,8 @@ public final class PaintStore {
                     textFontSize, textAlign, textContent, showGrid, darkMode,
                     inspectorOpen, transformOpen, appearanceOpen, fillOpen, strokeOpen,
                     canvasW, canvasH, zoomPct, panX, panY, selectedIndex, selX, selY, selW, selH, selRot,
-                    popover, shapeCount, canUndo, canRedo, strokeCap, strokeJoin, gradientDeg);
+                    popover, shapeCount, canUndo, canRedo, strokeCap, strokeJoin, gradientDeg,
+                    layers, activeLayerId);
         }
     }
 
@@ -308,7 +319,8 @@ public final class PaintStore {
                 PaintModel.DEFAULT_CANVAS_W, PaintModel.DEFAULT_CANVAS_H, 100, 0, 0,
                 -1, 0, 0, 0, 0, 0,
                 ActivePopover.NONE, 0, false, false,
-                Stroke.Cap.ROUND, Stroke.Join.ROUND, Float.NaN));
+                Stroke.Cap.ROUND, Stroke.Join.ROUND, Float.NaN,
+                Collections.singletonList(Layer.base()), 0));
     }
 
     public void attachPump(HostPump pump) { this.pump = pump; }
@@ -809,7 +821,7 @@ public final class PaintStore {
         if (!cur.shapes.isEmpty() || cur.canvasBg != 0xFFFFFFFF) {
             pushUndo(cur);
             doc.set(new DrawingDoc(Collections.emptyList(), null, -1, null, null, null,
-                    0xFFFFFFFF, cur.showGrid, -1, -1, 4, false, cur.revision + 1));
+                    0xFFFFFFFF, cur.showGrid, -1, -1, 4, false, cur.layers, cur.activeLayerId, cur.revision + 1));
         }
         syncFromDoc(ActivePopover.NONE);
         showToast("Canvas cleared");
@@ -843,6 +855,15 @@ public final class PaintStore {
         syncFromDoc(ActivePopover.NONE);
     }
 
+    /** Load a full document snapshot (layer-regression / test helper, lesson 141). */
+    public void loadDoc(DrawingDoc d) {
+        polyCount = 0;
+        arcPhase = ArcPhase.IDLE;
+        pushUndo(doc.peek());
+        doc.set(d);
+        syncFromDoc(ActivePopover.NONE);
+    }
+
     public void newBlankCanvas() {
         polyCount = 0;
         arcPhase = ArcPhase.IDLE;
@@ -850,10 +871,59 @@ public final class PaintStore {
         if (!cur.shapes.isEmpty() || cur.canvasBg != 0xFFFFFFFF) {
             pushUndo(cur);
             doc.set(new DrawingDoc(Collections.emptyList(), null, -1, null, null, null,
-                    0xFFFFFFFF, cur.showGrid, -1, -1, 4, false, cur.revision + 1));
+                    0xFFFFFFFF, cur.showGrid, -1, -1, 4, false, cur.layers, cur.activeLayerId, cur.revision + 1));
         }
         syncFromDoc(ActivePopover.NONE);
         showToast("Created new blank canvas");
+    }
+
+    // ---- layer commands (lesson 141) ----
+    public void addLayer() {
+        pushUndo(doc.peek());
+        doc.set(doc.peek().addLayer());
+        syncFromDoc(uiState.peek().popover);
+        showToast("Layer added");
+    }
+    public void selectLayer(int id) {
+        doc.set(doc.peek().selectLayer(id));
+        syncFromDoc(uiState.peek().popover);
+    }
+    public void deleteLayer(int id) {
+        DrawingDoc cur = doc.peek();
+        if (cur.layers.size() <= 1) { showToast("Cannot delete the only layer"); return; }
+        pushUndo(cur);
+        doc.set(cur.removeLayer(id));
+        syncFromDoc(ActivePopover.NONE);
+        showToast("Layer deleted");
+    }
+    public void toggleLayerVisible(int id) {
+        DrawingDoc cur = doc.peek();
+        Layer l = cur.layerById(id);
+        pushUndo(cur);
+        doc.set(cur.updateLayer(l.withVisible(!l.visible)));
+        syncFromDoc(uiState.peek().popover);
+    }
+    public void setLayerOpacity(int id, int pct) {
+        DrawingDoc cur = doc.peek();
+        doc.set(cur.updateLayer(cur.layerById(id).withOpacity(pct)));
+        syncFromDoc(uiState.peek().popover);
+    }
+    public void moveLayer(int id, int delta) {
+        pushUndo(doc.peek());
+        doc.set(doc.peek().moveLayer(id, delta));
+        syncFromDoc(uiState.peek().popover);
+    }
+    public void moveSelectedToLayer(int layerId) {
+        DrawingDoc cur = doc.peek();
+        if (cur.selectedIndex < 0) { showToast("Select a shape first"); return; }
+        pushUndo(cur);
+        doc.set(cur.moveShapeToLayer(cur.selectedIndex, layerId));
+        syncFromDoc(uiState.peek().popover);
+    }
+    public void renameLayer(int id, String name) {
+        DrawingDoc cur = doc.peek();
+        doc.set(cur.updateLayer(cur.layerById(id).withName(name)));
+        syncFromDoc(uiState.peek().popover);
     }
 
     public void undo() {
@@ -1396,7 +1466,8 @@ public final class PaintStore {
                     s.opacityPct, s.blendMode, 0f, s.polySides, -90f, s.sweepDeg, s.cornerRadius,
                     startX, startY, curX, curY);
         }
-        return item.withCapJoin(s.strokeCap, s.strokeJoin).withGradientDeg(s.gradientDeg);
+        return item.withCapJoin(s.strokeCap, s.strokeJoin).withGradientDeg(s.gradientDeg)
+                .withLayer(doc.peek().activeLayerId);
     }
 
     private void ensurePolyBuf(int neededPts) {
@@ -1426,6 +1497,7 @@ public final class PaintStore {
         b.shapeCount = cur.shapes.size();
         b.canUndo = !undoStack.isEmpty();
         b.canRedo = !redoStack.isEmpty();
+        b.layers = cur.layers; b.activeLayerId = cur.activeLayerId;
         if (cur.selectedIndex >= 0 && cur.selectedIndex < cur.shapes.size()) {
             ShapeItem sel = cur.shapes.get(cur.selectedIndex);
             float[] bounds = sel.bounds();

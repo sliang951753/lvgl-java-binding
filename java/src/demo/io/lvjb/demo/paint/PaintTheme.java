@@ -61,6 +61,11 @@ public final class PaintTheme {
     public static final String IC_SIDEBAR    = "\uF0DB";
     public static final String IC_ROTATE     = "\uF2F9";
     public static final String IC_COPY       = "\uF0C5";
+    public static final String IC_EYE        = "\uF06E";
+    public static final String IC_EYE_OFF    = "\uF070";
+    public static final String IC_UP         = "\uF062";
+    public static final String IC_DOWN       = "\uF063";
+    public static final String IC_LAYERS     = "\uF5FD";
 
     private static volatile boolean ttfLoaded;
     private static volatile String[] fallbackChain = new String[0];

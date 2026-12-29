@@ -155,6 +155,8 @@ public final class PaintModel {
         public final io.lvjb.ui.draw.Stroke.Join join;
         /** Linear-gradient direction in degrees; NaN = auto bbox diagonal (lesson 137). */
         public final float gradientDeg;
+        /** Owning layer id (lesson 141); 0 = default base layer. */
+        public final int layerId;
 
         public ShapeItem(Tool tool, int strokeColor, int fillColor,
                          float strokeWidth, FillStyle fillStyle, PatternType patternType,
@@ -166,7 +168,7 @@ public final class PaintModel {
             this(tool, strokeColor, fillColor, strokeWidth, fillStyle, patternType, strokeStyle,
                     opacityPct, blendMode, rotationDeg, sides, startDeg, sweepDeg, cornerRadius,
                     textContent, fontSize, textAlign, x1, y1, x2, y2, points, pointCount,
-                    io.lvjb.ui.draw.Stroke.Cap.ROUND, io.lvjb.ui.draw.Stroke.Join.ROUND, Float.NaN);
+                    io.lvjb.ui.draw.Stroke.Cap.ROUND, io.lvjb.ui.draw.Stroke.Join.ROUND, Float.NaN, 0);
         }
 
         /** Canonical constructor incl. stroke cap/join + gradient direction (lesson 137).
@@ -179,7 +181,7 @@ public final class PaintModel {
                          float x1, float y1, float x2, float y2,
                          float[] points, int pointCount,
                          io.lvjb.ui.draw.Stroke.Cap cap, io.lvjb.ui.draw.Stroke.Join join,
-                         float gradientDeg) {
+                         float gradientDeg, int layerId) {
             this.tool = tool;
             this.strokeColor = strokeColor;
             this.fillColor = fillColor;
@@ -206,6 +208,7 @@ public final class PaintModel {
             this.cap = cap != null ? cap : io.lvjb.ui.draw.Stroke.Cap.ROUND;
             this.join = join != null ? join : io.lvjb.ui.draw.Stroke.Join.ROUND;
             this.gradientDeg = gradientDeg;
+            this.layerId = layerId;
         }
 
         public static ShapeItem freehand(Tool tool, int color, float width, StrokeStyle strokeStyle,
@@ -283,12 +286,12 @@ public final class PaintModel {
                 }
                 return new ShapeItem(tool, strokeColor, fillColor, strokeWidth, fillStyle, patternType,
                         strokeStyle, opacityPct, blendMode, rotationDeg, sides, startDeg, sweepDeg,
-                        cornerRadius, textContent, fontSize, textAlign, x1, y1, x2, y2, moved, pointCount, cap, join, gradientDeg);
+                        cornerRadius, textContent, fontSize, textAlign, x1, y1, x2, y2, moved, pointCount, cap, join, gradientDeg, layerId);
             }
             return new ShapeItem(tool, strokeColor, fillColor, strokeWidth, fillStyle, patternType,
                     strokeStyle, opacityPct, blendMode, rotationDeg, sides, startDeg, sweepDeg,
                     cornerRadius, textContent, fontSize, textAlign,
-                    x1 + dx, y1 + dy, x2 + dx, y2 + dy, null, 0, cap, join, gradientDeg);
+                    x1 + dx, y1 + dy, x2 + dx, y2 + dy, null, 0, cap, join, gradientDeg, layerId);
         }
 
         public ShapeItem resized(float oldMinX, float oldMinY, float oldMaxX, float oldMaxY,
@@ -308,7 +311,7 @@ public final class PaintModel {
                 }
                 return new ShapeItem(tool, strokeColor, fillColor, strokeWidth, fillStyle, patternType,
                         strokeStyle, opacityPct, blendMode, rotationDeg, sides, startDeg, sweepDeg,
-                        cornerRadius, textContent, fontSize, textAlign, x1, y1, x2, y2, scaled, pointCount, cap, join, gradientDeg);
+                        cornerRadius, textContent, fontSize, textAlign, x1, y1, x2, y2, scaled, pointCount, cap, join, gradientDeg, layerId);
             }
             if (tool == Tool.CIRCLE || tool == Tool.ARC) {
                 float cx = (newMinX + newMaxX) * 0.5f;
@@ -316,7 +319,7 @@ public final class PaintModel {
                 float r = Math.min(newW, newH) * 0.5f;
                 return new ShapeItem(tool, strokeColor, fillColor, strokeWidth, fillStyle, patternType,
                         strokeStyle, opacityPct, blendMode, rotationDeg, sides, startDeg, sweepDeg,
-                        cornerRadius, textContent, fontSize, textAlign, cx - r, cy, cx + r, cy, null, 0, cap, join, gradientDeg);
+                        cornerRadius, textContent, fontSize, textAlign, cx - r, cy, cx + r, cy, null, 0, cap, join, gradientDeg, layerId);
             }
             float tx1 = (x1 - oldMinX) / oldW, ty1 = (y1 - oldMinY) / oldH;
             float tx2 = (x2 - oldMinX) / oldW, ty2 = (y2 - oldMinY) / oldH;
@@ -324,7 +327,7 @@ public final class PaintModel {
                     strokeStyle, opacityPct, blendMode, rotationDeg, sides, startDeg, sweepDeg,
                     cornerRadius, textContent, fontSize, textAlign,
                     newMinX + tx1 * newW, newMinY + ty1 * newH,
-                    newMinX + tx2 * newW, newMinY + ty2 * newH, null, 0, cap, join, gradientDeg);
+                    newMinX + tx2 * newW, newMinY + ty2 * newH, null, 0, cap, join, gradientDeg, layerId);
         }
 
         /** Move a single vertex or Bezier control point (Issues #7, #8, #12). */
@@ -335,14 +338,14 @@ public final class PaintModel {
             copy[nodeIdx * 2 + 1] = ny;
             return new ShapeItem(tool, strokeColor, fillColor, strokeWidth, fillStyle, patternType,
                     strokeStyle, opacityPct, blendMode, rotationDeg, sides, startDeg, sweepDeg,
-                    cornerRadius, textContent, fontSize, textAlign, x1, y1, x2, y2, copy, pointCount, cap, join, gradientDeg);
+                    cornerRadius, textContent, fontSize, textAlign, x1, y1, x2, y2, copy, pointCount, cap, join, gradientDeg, layerId);
         }
 
         /** Direct start/sweep angle update for Sector & Arc handles (Issues #9, #11). */
         public ShapeItem withArcAngles(float newStartDeg, float newSweepDeg) {
             return new ShapeItem(tool, strokeColor, fillColor, strokeWidth, fillStyle, patternType,
                     strokeStyle, opacityPct, blendMode, rotationDeg, sides, newStartDeg, newSweepDeg,
-                    cornerRadius, textContent, fontSize, textAlign, x1, y1, x2, y2, points, pointCount, cap, join, gradientDeg);
+                    cornerRadius, textContent, fontSize, textAlign, x1, y1, x2, y2, points, pointCount, cap, join, gradientDeg, layerId);
         }
 
         public ShapeItem withRotation(float deg) {
@@ -350,7 +353,7 @@ public final class PaintModel {
             if (norm > 180f) norm -= 360f;
             return new ShapeItem(tool, strokeColor, fillColor, strokeWidth, fillStyle, patternType,
                     strokeStyle, opacityPct, blendMode, Math.round(norm), sides, startDeg, sweepDeg,
-                    cornerRadius, textContent, fontSize, textAlign, x1, y1, x2, y2, points, pointCount, cap, join, gradientDeg);
+                    cornerRadius, textContent, fontSize, textAlign, x1, y1, x2, y2, points, pointCount, cap, join, gradientDeg, layerId);
         }
 
         /** Stroke cap/join copy (lesson 137). */
@@ -358,7 +361,7 @@ public final class PaintModel {
             return new ShapeItem(tool, strokeColor, fillColor, strokeWidth, fillStyle, patternType,
                     strokeStyle, opacityPct, blendMode, rotationDeg, sides, startDeg, sweepDeg,
                     cornerRadius, textContent, fontSize, textAlign, x1, y1, x2, y2, points, pointCount,
-                    newCap, newJoin, gradientDeg);
+                    newCap, newJoin, gradientDeg, layerId);
         }
 
         /** Linear-gradient direction copy (lesson 137); NaN = auto bbox diagonal. */
@@ -366,7 +369,15 @@ public final class PaintModel {
             return new ShapeItem(tool, strokeColor, fillColor, strokeWidth, fillStyle, patternType,
                     strokeStyle, opacityPct, blendMode, rotationDeg, sides, startDeg, sweepDeg,
                     cornerRadius, textContent, fontSize, textAlign, x1, y1, x2, y2, points, pointCount,
-                    cap, join, deg);
+                    cap, join, deg, layerId);
+        }
+
+        /** Owning-layer copy (lesson 141). */
+        public ShapeItem withLayer(int newLayerId) {
+            return new ShapeItem(tool, strokeColor, fillColor, strokeWidth, fillStyle, patternType,
+                    strokeStyle, opacityPct, blendMode, rotationDeg, sides, startDeg, sweepDeg,
+                    cornerRadius, textContent, fontSize, textAlign, x1, y1, x2, y2, points, pointCount,
+                    cap, join, gradientDeg, newLayerId);
         }
 
         public ShapeItem withStyle(int strokeCol, int fillCol, float width,
@@ -381,11 +392,11 @@ public final class PaintModel {
                 ny2 = minY + Math.max(28f, fSize * 1.35f);
                 return new ShapeItem(tool, strokeCol, fillCol, width, fill, pat, stroke,
                         opacity, blend, rotationDeg, polySides, startDeg, sweep, radius,
-                        safe, fSize, align, minX, minY, nx2, ny2, points, pointCount, cap, join, gradientDeg);
+                        safe, fSize, align, minX, minY, nx2, ny2, points, pointCount, cap, join, gradientDeg, layerId);
             }
             return new ShapeItem(tool, strokeCol, fillCol, width, fill, pat, stroke,
                     opacity, blend, rotationDeg, polySides, startDeg, sweep, radius,
-                    txt, fSize, align, x1, y1, nx2, ny2, points, pointCount, cap, join, gradientDeg);
+                    txt, fSize, align, x1, y1, nx2, ny2, points, pointCount, cap, join, gradientDeg, layerId);
         }
 
         public boolean intersectsRect(float rx1, float ry1, float rx2, float ry2) {
@@ -436,6 +447,28 @@ public final class PaintModel {
         }
     }
 
+    /** Immutable paint layer (lesson 141). Shapes reference a layer via ShapeItem.layerId;
+     *  the ordered layers list defines bottom-to-top compositing order. */
+    public static final class Layer {
+        public final int id;
+        public final String name;
+        public final boolean visible;
+        public final int opacityPct;       // 0..100 group opacity
+        public final BlendMode blendMode;
+        public Layer(int id, String name, boolean visible, int opacityPct, BlendMode blendMode) {
+            this.id = id;
+            this.name = (name == null || name.isEmpty()) ? ("Layer " + (id + 1)) : name;
+            this.visible = visible;
+            this.opacityPct = Math.max(0, Math.min(100, opacityPct));
+            this.blendMode = blendMode != null ? blendMode : BlendMode.NORMAL;
+        }
+        public static Layer base() { return new Layer(0, "Layer 1", true, 100, BlendMode.NORMAL); }
+        public Layer withName(String n) { return new Layer(id, n, visible, opacityPct, blendMode); }
+        public Layer withVisible(boolean v) { return new Layer(id, name, v, opacityPct, blendMode); }
+        public Layer withOpacity(int pct) { return new Layer(id, name, visible, pct, blendMode); }
+        public Layer withBlend(BlendMode b) { return new Layer(id, name, visible, opacityPct, b); }
+    }
+
     /** Immutable document snapshot read inside CanvasEl draw lambda (C4b fast path). */
     public static final class DrawingDoc {
         public final List<ShapeItem> shapes;
@@ -451,11 +484,15 @@ public final class PaintModel {
         public final float cursorRadius;
         public final boolean rotatingLive;
         public final int revision;
+        /** Ordered bottom-to-top layers (lesson 141); never empty (base layer always present). */
+        public final List<Layer> layers;
+        public final int activeLayerId;
 
         public DrawingDoc(List<ShapeItem> shapes, ShapeItem preview, int selectedIndex,
                           int[] multiSelected, float[] marqueeRect, float[] arcGuide,
                           int canvasBg, boolean showGrid, float cursorX, float cursorY,
-                          float cursorRadius, boolean rotatingLive, int revision) {
+                          float cursorRadius, boolean rotatingLive,
+                          List<Layer> layers, int activeLayerId, int revision) {
             this.shapes = Collections.unmodifiableList(shapes);
             this.preview = preview;
             this.selectedIndex = (selectedIndex >= 0 && selectedIndex < shapes.size()) ? selectedIndex : -1;
@@ -468,22 +505,26 @@ public final class PaintModel {
             this.cursorY = cursorY;
             this.cursorRadius = cursorRadius;
             this.rotatingLive = rotatingLive;
+            this.layers = Collections.unmodifiableList(
+                    (layers == null || layers.isEmpty()) ? Collections.singletonList(Layer.base()) : layers);
+            this.activeLayerId = activeLayerId;
             this.revision = revision;
         }
 
         public static DrawingDoc empty() {
             return new DrawingDoc(Collections.emptyList(), null, -1, null, null, null,
-                    0xFFFFFFFF, true, -1, -1, 4, false, 0);
+                    0xFFFFFFFF, true, -1, -1, 4, false,
+                    Collections.singletonList(Layer.base()), 0, 0);
         }
 
         public DrawingDoc withPreview(ShapeItem p, float cx, float cy, float cr) {
             return new DrawingDoc(shapes, p, selectedIndex, null, null, arcGuide,
-                    canvasBg, showGrid, cx, cy, cr, false, revision + 1);
+                    canvasBg, showGrid, cx, cy, cr, false, layers, activeLayerId, revision + 1);
         }
 
         public DrawingDoc withArcGuide(float[] guide, ShapeItem p) {
             return new DrawingDoc(shapes, p, -1, null, null, guide,
-                    canvasBg, showGrid, -1, -1, cursorRadius, false, revision + 1);
+                    canvasBg, showGrid, -1, -1, cursorRadius, false, layers, activeLayerId, revision + 1);
         }
 
         public DrawingDoc commitShape(ShapeItem item) {
@@ -491,23 +532,23 @@ public final class PaintModel {
             next.addAll(shapes);
             next.add(item);
             return new DrawingDoc(next, null, -1, null, null, null,
-                    canvasBg, showGrid, -1, -1, cursorRadius, false, revision + 1);
+                    canvasBg, showGrid, -1, -1, cursorRadius, false, layers, activeLayerId, revision + 1);
         }
 
         public DrawingDoc withShapes(List<ShapeItem> nextShapes, int selIdx) {
             return new DrawingDoc(nextShapes, null, selIdx, null, null, null,
-                    canvasBg, showGrid, -1, -1, cursorRadius, false, revision + 1);
+                    canvasBg, showGrid, -1, -1, cursorRadius, false, layers, activeLayerId, revision + 1);
         }
 
         public DrawingDoc withSelected(int index) {
             return new DrawingDoc(shapes, preview, index, null, null, null,
-                    canvasBg, showGrid, cursorX, cursorY, cursorRadius, false, revision + 1);
+                    canvasBg, showGrid, cursorX, cursorY, cursorRadius, false, layers, activeLayerId, revision + 1);
         }
 
         public DrawingDoc withMarquee(float[] rect, int[] multi) {
             int primary = (multi != null && multi.length > 0) ? multi[multi.length - 1] : -1;
             return new DrawingDoc(shapes, null, primary, multi, rect, null,
-                    canvasBg, showGrid, -1, -1, cursorRadius, false, revision + 1);
+                    canvasBg, showGrid, -1, -1, cursorRadius, false, layers, activeLayerId, revision + 1);
         }
 
         public DrawingDoc replaceShape(int index, ShapeItem updated, boolean rotating) {
@@ -515,12 +556,12 @@ public final class PaintModel {
             List<ShapeItem> next = new ArrayList<>(shapes);
             next.set(index, updated);
             return new DrawingDoc(next, null, index, null, null, null,
-                    canvasBg, showGrid, -1, -1, cursorRadius, rotating, revision + 1);
+                    canvasBg, showGrid, -1, -1, cursorRadius, rotating, layers, activeLayerId, revision + 1);
         }
 
         public DrawingDoc replaceShapes(List<ShapeItem> nextShapes, int selIdx, int[] multi) {
             return new DrawingDoc(nextShapes, null, selIdx, multi, null, null,
-                    canvasBg, showGrid, -1, -1, cursorRadius, false, revision + 1);
+                    canvasBg, showGrid, -1, -1, cursorRadius, false, layers, activeLayerId, revision + 1);
         }
 
         public DrawingDoc removeShape(int index) {
@@ -528,17 +569,69 @@ public final class PaintModel {
             List<ShapeItem> next = new ArrayList<>(shapes);
             next.remove(index);
             return new DrawingDoc(next, null, -1, null, null, null,
-                    canvasBg, showGrid, -1, -1, cursorRadius, false, revision + 1);
+                    canvasBg, showGrid, -1, -1, cursorRadius, false, layers, activeLayerId, revision + 1);
         }
 
         public DrawingDoc withCanvasBg(int argb) {
             return new DrawingDoc(shapes, preview, selectedIndex, multiSelected, marqueeRect, arcGuide,
-                    argb, showGrid, cursorX, cursorY, cursorRadius, false, revision + 1);
+                    argb, showGrid, cursorX, cursorY, cursorRadius, false, layers, activeLayerId, revision + 1);
         }
 
         public DrawingDoc withShowGrid(boolean grid) {
             return new DrawingDoc(shapes, preview, selectedIndex, multiSelected, marqueeRect, arcGuide,
-                    canvasBg, grid, cursorX, cursorY, cursorRadius, false, revision + 1);
+                    canvasBg, grid, cursorX, cursorY, cursorRadius, false, layers, activeLayerId, revision + 1);
+        }
+
+        // ---- layer management (lesson 141) ----
+        public DrawingDoc withLayers(List<Layer> next, int active) {
+            return new DrawingDoc(shapes, preview, selectedIndex, multiSelected, marqueeRect, arcGuide,
+                    canvasBg, showGrid, cursorX, cursorY, cursorRadius, false, next, active, revision + 1);
+        }
+        private int maxLayerId() {
+            int m = 0; for (Layer l : layers) if (l.id > m) m = l.id; return m;
+        }
+        public DrawingDoc addLayer() {
+            int id = maxLayerId() + 1;
+            List<Layer> next = new ArrayList<>(layers);
+            next.add(new Layer(id, "Layer " + (next.size() + 1), true, 100, BlendMode.NORMAL));
+            return withLayers(next, id);
+        }
+        public DrawingDoc selectLayer(int id) { return withLayers(layers, id); }
+        public DrawingDoc updateLayer(Layer updated) {
+            List<Layer> next = new ArrayList<>(layers.size());
+            for (Layer l : layers) next.add(l.id == updated.id ? updated : l);
+            return withLayers(next, activeLayerId);
+        }
+        public DrawingDoc moveLayer(int id, int delta) {
+            int idx = -1;
+            for (int i = 0; i < layers.size(); i++) if (layers.get(i).id == id) { idx = i; break; }
+            int j = idx + delta;
+            if (idx < 0 || j < 0 || j >= layers.size()) return this;
+            List<Layer> next = new ArrayList<>(layers);
+            Layer tmp = next.get(idx); next.set(idx, next.get(j)); next.set(j, tmp);
+            return withLayers(next, activeLayerId);
+        }
+        public DrawingDoc removeLayer(int id) {
+            if (layers.size() <= 1) return this;
+            List<Layer> next = new ArrayList<>();
+            for (Layer l : layers) if (l.id != id) next.add(l);
+            int baseId = next.get(0).id;                 // reassign orphans to bottom layer
+            List<ShapeItem> ns = new ArrayList<>(shapes.size());
+            for (ShapeItem s : shapes) ns.add(s.layerId == id ? s.withLayer(baseId) : s);
+            int active = activeLayerId == id ? baseId : activeLayerId;
+            return new DrawingDoc(ns, null, selectedIndex, null, null, null,
+                    canvasBg, showGrid, -1, -1, cursorRadius, false, next, active, revision + 1);
+        }
+        public DrawingDoc moveShapeToLayer(int shapeIndex, int layerId) {
+            if (shapeIndex < 0 || shapeIndex >= shapes.size()) return this;
+            List<ShapeItem> ns = new ArrayList<>(shapes);
+            ns.set(shapeIndex, ns.get(shapeIndex).withLayer(layerId));
+            return new DrawingDoc(ns, null, shapeIndex, null, null, null,
+                    canvasBg, showGrid, -1, -1, cursorRadius, false, layers, activeLayerId, revision + 1);
+        }
+        public Layer layerById(int id) {
+            for (Layer l : layers) if (l.id == id) return l;
+            return layers.get(0);
         }
 
         public int hitTestShape(float x, float y) {

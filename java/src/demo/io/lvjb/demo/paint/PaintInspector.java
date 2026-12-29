@@ -53,7 +53,9 @@ public final class PaintInspector {
                         hDiv(t),
                         fillSection(s, store, t, anchors),
                         hDiv(t),
-                        strokeSection(s, store, t, anchors));
+                        strokeSection(s, store, t, anchors),
+                        hDiv(t),
+                        layersSection(s, store, t));
 
         return El.row(0).key("paint-inspector")
                 .width(INSPECTOR_W).fillMaxHeight()
@@ -451,6 +453,65 @@ public final class PaintInspector {
                 .pressedOpa(185).clickable(true).scrollable(false).scrollbarMode(0)
                 .onClicked(onClick)
                 .children(text(label, 10, active ? onAccent(t) : t.text).align(LvAlign.CENTER));
+    }
+
+    // --- Layers Section (lesson 141): Fluent layer stack ---------------------
+
+    private static El layersSection(UiState s, PaintStore store, Theme t) {
+        El addBtn = iconBtn(IC_PLUS, false, false, 26, 26, t, store::addLayer);
+        java.util.List<PaintModel.Layer> layers = s.layers;
+        El[] cards = new El[layers.size()];
+        for (int i = 0; i < layers.size(); i++) {
+            PaintModel.Layer l = layers.get(layers.size() - 1 - i);   // display top-first
+            cards[i] = layerCard(l, l.id == s.activeLayerId, layers.size() > 1, s, store, t);
+        }
+        El body = El.column(6).fillMaxWidth().wrapContentHeight()
+                .pad(0, 12, 12, 12).borderWidth(0).bgColor(0x00000000)
+                .children(cards);
+        return El.column(0).fillMaxWidth().wrapContentHeight()
+                .padAll(0).borderWidth(0).bgColor(0x00000000)
+                .children(sectionHeader("Layers", true, addBtn, t, () -> {}), body);
+    }
+
+    private static El layerCard(PaintModel.Layer l, boolean active, boolean canDelete,
+                                UiState s, PaintStore store, Theme t) {
+        El eye = iconBtn(l.visible ? IC_EYE : IC_EYE_OFF, false, false, 26, 26, t,
+                () -> store.toggleLayerVisible(l.id));
+        El name = boldText(l.name, 12, active ? t.accent : t.text);
+        El topRow = El.row(6).fillMaxWidth().height(28)
+                .padAll(0).borderWidth(0).bgColor(0x00000000)
+                .crossAlign(LvFlexAlign.ALIGN_CENTER).trackAlign(LvFlexAlign.ALIGN_CENTER)
+                .children(eye, name,
+                        El.box().flexGrow(1).height(1).padAll(0).borderWidth(0).bgColor(0x00000000),
+                        active ? icon(IC_CHECK, 11, t.accent) : null);
+
+        El moveSel = El.box().height(24).wrapContentWidth().padAll(0).padHorizontal(8).radius(4)
+                .bgColor(subtleBg(t)).borderWidth(1).borderColor(borderCol(t))
+                .opa(s.selectedIndex >= 0 ? 255 : 120)
+                .pressedOpa(185).clickable(s.selectedIndex >= 0).scrollable(false).scrollbarMode(0)
+                .onClicked(() -> store.moveSelectedToLayer(l.id))
+                .children(text("Move here", 10, mutedText(t)));
+        El controls = El.row(4).fillMaxWidth().height(26)
+                .padAll(0).borderWidth(0).bgColor(0x00000000)
+                .crossAlign(LvFlexAlign.ALIGN_CENTER).trackAlign(LvFlexAlign.ALIGN_CENTER)
+                .children(
+                        iconBtn(IC_UP, false, false, 24, 24, t, () -> store.moveLayer(l.id, +1)),
+                        iconBtn(IC_DOWN, false, false, 24, 24, t, () -> store.moveLayer(l.id, -1)),
+                        iconBtn(IC_TRASH, false, !canDelete, 24, 24, t, () -> store.deleteLayer(l.id)),
+                        El.box().flexGrow(1).height(1).padAll(0).borderWidth(0).bgColor(0x00000000),
+                        moveSel);
+
+        El opacity = compactStepper("Opacity", l.opacityPct + "%", t,
+                () -> store.setLayerOpacity(l.id, l.opacityPct - 5),
+                () -> store.setLayerOpacity(l.id, l.opacityPct + 5));
+
+        return El.column(5).fillMaxWidth().wrapContentHeight()
+                .padAll(8).radius(6)
+                .bgColor(active ? activeTint(t) : subtleBg(t))
+                .borderWidth(1).borderColor(active ? t.accent : borderCol(t))
+                .pressedOpa(200).clickable(true).scrollable(false).scrollbarMode(0)
+                .onClicked(() -> store.selectLayer(l.id))
+                .children(topRow, controls, opacity);
     }
 
     private static El hDiv(Theme t) {

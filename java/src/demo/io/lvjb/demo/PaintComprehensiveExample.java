@@ -2,6 +2,7 @@ package io.lvjb.demo;
 
 import io.lvjb.demo.paint.PaintCanvasView;
 import io.lvjb.demo.paint.PaintModel.BlendMode;
+import io.lvjb.demo.paint.PaintModel.DrawingDoc;
 import io.lvjb.demo.paint.PaintModel.FillStyle;
 import io.lvjb.demo.paint.PaintModel.PatternType;
 import io.lvjb.demo.paint.PaintModel.ShapeItem;
@@ -243,6 +244,45 @@ public final class PaintComprehensiveExample {
             sweepAngles.add(render(store, 1f).contentHash());
         }
         check(sweepAngles.size() == 3, "sweep start angles 0/90/180 must differ");
+
+        // ---- Phase 13: layers (lesson 141) ----
+        ShapeItem ra = geo(Tool.RECT, FillStyle.SOLID, PatternType.UP_DIAGONAL, StrokeStyle.SOLID, 0, 100, BlendMode.NORMAL);
+        ShapeItem ca = geo(Tool.CIRCLE, FillStyle.SOLID, PatternType.UP_DIAGONAL, StrokeStyle.SOLID, 0, 100, BlendMode.NORMAL);
+        store.loadShapes(List.of(ra, ca));
+        check(store.doc().get().layers.size() == 1, "doc starts with one base layer");
+        DisplayList single = render(store, 1f);
+
+        ShapeItem l7 = ra.withLayer(7);
+        check(l7.translated(5, 5).layerId == 7 && l7.withRotation(20).layerId == 7
+                && l7.resized(0, 0, 100, 100, 0, 0, 200, 200).layerId == 7,
+                "translate/rotate/resize must preserve layerId");
+
+        DrawingDoc d2 = store.doc().get().addLayer();
+        int top = d2.activeLayerId;
+        check(top != 0 && d2.layers.size() == 2, "addLayer creates an active top layer");
+        d2 = d2.moveShapeToLayer(1, top);
+        d2 = d2.updateLayer(d2.layerById(top).withOpacity(50));
+        store.loadDoc(d2);
+        DisplayList twoLayer = render(store, 1f);
+        check(twoLayer.contentHash() != single.contentHash(), "translucent 2-layer doc differs from single layer");
+        check(cmdCount(twoLayer) > cmdCount(single), "translucent layer adds clip-region commands");
+
+        store.loadDoc(d2.updateLayer(d2.layerById(top).withVisible(false)));
+        check(render(store, 1f).contentHash() != twoLayer.contentHash(), "hiding a layer changes output");
+
+        Set<Integer> layerOp = new HashSet<>();
+        for (int op : new int[]{30, 60, 100}) {
+            store.loadDoc(d2.updateLayer(d2.layerById(top).withOpacity(op)));
+            layerOp.add(render(store, 1f).contentHash());
+        }
+        check(layerOp.size() == 3, "layer opacity 30/60/100 must differ");
+
+        store.loadDoc(d2.moveLayer(top, -1));
+        check(render(store, 1f).contentHash() != twoLayer.contentHash(), "reordering layers changes output");
+
+        DrawingDoc d3 = d2.removeLayer(top);
+        check(d3.layers.size() == 1, "removeLayer leaves a single layer");
+        check(d3.shapes.get(1).layerId == d3.layers.get(0).id, "orphan shape reassigned to base layer");
 
         // ---- Phase 7: native end-to-end render of a full matrix document ----
         NativeBridge.loadLibrary();

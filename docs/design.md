@@ -1732,5 +1732,26 @@ wire IDs; per-type C vtable; facades stay state-only).
     Thread.sleep(2) + re-arm retry (assertions unchanged — not masking). Gate: Java 381/381,
     base-only OK, ALL EXAMPLES OK, ctest 3/3.
 
+141. Paint layers — model + Fluent panel + grouped rendering (batch 2 of layers):
+    PaintModel.Layer (id/name/visible/opacityPct/blendMode, immutable with* copies);
+    ShapeItem gains layerId (27th canonical param, 23/26-arg delegates default 0; ALL copy
+    methods propagate it; withLayer copy). DrawingDoc gains ordered layers (bottom-to-top,
+    never empty — base layer always present) + activeLayerId, propagated through every copy
+    method; layer ops addLayer/selectLayer/updateLayer/moveLayer/removeLayer (orphans reassigned
+    to base)/moveShapeToLayer/layerById. PaintStore.UiState mirrors layers+activeLayerId;
+    commands add/select/delete/toggleVisible/setOpacity/move/moveSelectedToLayer/rename;
+    buildShape stamps new shapes with the active layer; loadDoc test entry. PaintCanvasView
+    renders shapes grouped by layer bottom-to-top: each visible layer wraps its shapes in
+    DrawScope.withLayer(alpha,blend,bbox) where bbox = union of rotation-safe shape bounds
+    (center ± half-diagonal) clamped to canvas — NOT the whole canvas (perf); opaque normal
+    layers skip the offscreen path (zero-copy). Fluent Layers section in the Inspector
+    (layer cards: eye visibility, active accent border+check, up/down reorder, trash,
+    'Move here', Opacity stepper; '+' add in header; new IC_EYE/EYE_OFF/UP/DOWN/LAYERS
+    FontAwesome glyphs). Regression: PaintComprehensiveExample Phase 13 (layerId survives
+    translate/rotate/resize; 2-layer translucent doc differs + adds clip cmds; visibility,
+    opacity 30/60/100, reorder all change output; removeLayer reassigns orphans) — RED by
+    forcing alpha=255. 71 checks. GUI verified: Fluent panel renders, addLayer adds active
+    Layer 2, gallery loads. Gate: Java 381/381, base-only OK, ALL EXAMPLES OK, ctest 3/3.
+
 
 

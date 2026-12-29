@@ -61,8 +61,26 @@ public final class PaintCanvasView {
                                 g.drawLine(0, y, logicalW, y, gridStroke);
                             }
                         }
-                        for (ShapeItem item : d.shapes) {
-                            renderShapeTransformed(g, item);
+                        // Render shapes grouped by layer, bottom-to-top (lesson 141).
+                        // Each visible layer composites as a group at its opacity; the
+                        // clip rect is the layer's content bbox (rotation-safe), NOT the
+                        // whole canvas, to keep the offscreen buffer small. Opaque normal
+                        // layers skip the offscreen path entirely (zero-copy fast path).
+                        for (PaintModel.Layer layer : d.layers) {
+                            if (!layer.visible) continue;
+                            float[] lb = layerBounds(d, layer.id, logicalW, logicalH);
+                            if (lb == null) continue;
+                            int alpha = Math.round(layer.opacityPct * 255f / 100f);
+                            Runnable layerBody = () -> {
+                                for (ShapeItem item : d.shapes)
+                                    if (item.layerId == layer.id) renderShapeTransformed(g, item);
+                            };
+                            if (alpha >= 255 && layer.blendMode == BlendMode.NORMAL) {
+                                layerBody.run();
+                            } else {
+                                g.withLayer(alpha, lvBlend(layer.blendMode),
+                                        lb[0], lb[1], lb[2] - lb[0], lb[3] - lb[1], layerBody);
+                            }
                         }
                         if (d.arcGuide != null && d.arcGuide.length >= 4) {
                             renderArcGuideCircle(g, d.arcGuide, zoom);
@@ -115,6 +133,38 @@ public final class PaintCanvasView {
             g.withTransform(ts -> ts.rotate(s.rotationDeg, cx, cy), body);
         } else {
             body.run();
+        }
+    }
+
+    /** Union of a layer's shape bounds, expanded to be rotation-safe (center ± half
+     *  diagonal) and clamped to the canvas; null if the layer has no shapes (lesson 141). */
+    private static float[] layerBounds(DrawingDoc d, int layerId, float cw, float ch) {
+        float minX = Float.MAX_VALUE, minY = Float.MAX_VALUE;
+        float maxX = -Float.MAX_VALUE, maxY = -Float.MAX_VALUE;
+        boolean any = false;
+        for (ShapeItem s : d.shapes) {
+            if (s.layerId != layerId) continue;
+            any = true;
+            float[] b = s.bounds();
+            float cx = (b[0] + b[2]) * 0.5f, cy = (b[1] + b[3]) * 0.5f;
+            float hd = (float) Math.hypot(b[2] - b[0], b[3] - b[1]) * 0.5f + 2f;
+            minX = Math.min(minX, cx - hd); minY = Math.min(minY, cy - hd);
+            maxX = Math.max(maxX, cx + hd); maxY = Math.max(maxY, cy + hd);
+        }
+        if (!any) return null;
+        minX = Math.max(0, minX - 1); minY = Math.max(0, minY - 1);
+        maxX = Math.min(cw, maxX + 1); maxY = Math.min(ch, maxY + 1);
+        if (maxX <= minX || maxY <= minY) return null;
+        return new float[]{ minX, minY, maxX, maxY };
+    }
+
+    private static int lvBlend(BlendMode m) {
+        switch (m) {
+            case MULTIPLY: return LvVectorBlend.MULTIPLY;
+            case SCREEN: return LvVectorBlend.SCREEN;
+            case ADDITIVE: return LvVectorBlend.ADDITIVE;
+            case SUBTRACTIVE: return LvVectorBlend.SUBTRACTIVE;
+            default: return 0;   // SRC_OVER
         }
     }
 
