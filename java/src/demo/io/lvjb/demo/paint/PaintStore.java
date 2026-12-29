@@ -569,7 +569,8 @@ public final class PaintStore {
         UiState s = uiState.peek();
         String svg = doc.peek().toSvg(s.canvasW, s.canvasH);
         try {
-            Path out = Paths.get(System.getProperty("java.io.tmpdir"), "paint-vector-studio-export.svg");
+            // Termux /tmp (java.io.tmpdir) is not writable; export under user.home like prefFile().
+            Path out = Paths.get(System.getProperty("user.home", "."), "paint-vector-studio-export.svg");
             Files.write(out, svg.getBytes(StandardCharsets.UTF_8));
             dismissPopover();
             showToast("Exported SVG: " + out.getFileName());

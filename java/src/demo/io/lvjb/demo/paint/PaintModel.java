@@ -99,7 +99,9 @@ public final class PaintModel {
     public enum BlendMode {
         NORMAL("Normal"),
         MULTIPLY("Multiply"),
-        SCREEN("Screen");
+        SCREEN("Screen"),
+        ADDITIVE("Additive"),
+        SUBTRACTIVE("Subtractive");
 
         public final String label;
         BlendMode(String label) { this.label = label; }

@@ -1653,5 +1653,19 @@ wire IDs; per-type C vtable; facades stay state-only).
     Gate: Java 369/369, base-only OK, examples ALL OK (incl. PaintComprehensiveExample),
     ctest 3/3.
 
+136. Paint vector fidelity + correctness (Batch A): (1) TRUE-CURVE ellipse/sector —
+    replace the 36/32-gon polygon approximation with native SVG elliptical arcs
+    (DrawScope.PathBuilder.arcTo): ellipse = two semicircle arcs, sector = center ->
+    arc start -> elliptical arc (largeArc = sweep>180) -> center. Smooth at any zoom,
+    far fewer draw commands. Regression: PaintComprehensiveExample Phase 8 asserts
+    ellipse/sector cmd_count < 25 (a 36-gon emits 48; red with polygon, green with arcs).
+    (2) exportSvg writes under user.home, not java.io.tmpdir (Termux /tmp unwritable).
+    (3) BlendMode expanded 3 -> 5 (ADDITIVE/SUBTRACTIVE) mapping to the framework's
+    LvVectorBlend (which has 9; Paint still subsets). (4) CJK font subset regenerated
+    from full NotoSansSC (variable -> instantiate wght=400 -> subset): 71 -> 3777 glyphs
+    (GB2312 level-1 common + demo chars + drawing vocab), ~1.1MB; fixes tofu for 矢量 etc.
+    Removed dead buildEllipsePoly/buildSectorPoly/buildCirclePoly. Gate: Java 369/369,
+    base-only OK, examples ALL OK (51 checks), ctest 3/3.
+
 
 

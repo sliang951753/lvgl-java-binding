@@ -187,6 +187,16 @@ public final class PaintComprehensiveExample {
         }
         check(opHashes.size() == 3, "opacity 25/50/100 must differ");
 
+        // ---- Phase 8: true-curve ellipse/sector (arcTo, NOT polygon facets) ----
+        // A 36/32-gon approximation emits ~36/32 lineTo ops; a true arc path emits only
+        // a handful of commands. Assert the command count stays well below a polygon's.
+        store.loadShapes(List.of(geo(Tool.ELLIPSE, FillStyle.SOLID, PatternType.UP_DIAGONAL, StrokeStyle.SOLID, 0, 100, BlendMode.NORMAL)));
+        int ellCmds = cmdCount(render(store, 1f));
+        check(ellCmds < 25, "ellipse must use true arcs, not a 36-gon (cmds=" + ellCmds + ")");
+        store.loadShapes(List.of(geo(Tool.SECTOR, FillStyle.SOLID, PatternType.UP_DIAGONAL, StrokeStyle.SOLID, 0, 100, BlendMode.NORMAL)));
+        int secCmds = cmdCount(render(store, 1f));
+        check(secCmds < 25, "sector must use a true arc, not a 32-gon (cmds=" + secCmds + ")");
+
         // ---- Phase 7: native end-to-end render of a full matrix document ----
         NativeBridge.loadLibrary();
         NativeBridge.start(CW, CH, "paint-comprehensive");

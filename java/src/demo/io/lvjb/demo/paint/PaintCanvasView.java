@@ -124,6 +124,10 @@ public final class PaintCanvasView {
             g.withBlendMode(LvVectorBlend.MULTIPLY, drawBody);
         } else if (s.blendMode == BlendMode.SCREEN) {
             g.withBlendMode(LvVectorBlend.SCREEN, drawBody);
+        } else if (s.blendMode == BlendMode.ADDITIVE) {
+            g.withBlendMode(LvVectorBlend.ADDITIVE, drawBody);
+        } else if (s.blendMode == BlendMode.SUBTRACTIVE) {
+            g.withBlendMode(LvVectorBlend.SUBTRACTIVE, drawBody);
         } else {
             drawBody.run();
         }
@@ -163,10 +167,10 @@ public final class PaintCanvasView {
                 renderCircle(g, s, strokeCol);
                 break;
             case ELLIPSE:
-                renderPolygonShape(g, s, buildEllipsePoly(s, 36), strokeCol);
+                renderEllipse(g, s, strokeCol);
                 break;
             case SECTOR:
-                renderPolygonShape(g, s, buildSectorPoly(s, 32), strokeCol);
+                renderSector(g, s, strokeCol);
                 break;
             case TRIANGLE:
                 renderPolygonShape(g, s, buildTrianglePoly(s), strokeCol);
@@ -308,6 +312,42 @@ public final class PaintCanvasView {
         }
     }
 
+    /** True elliptical outline via two SVG elliptical arcs — no polygon facets (lesson 136). */
+    private static void renderEllipse(DrawScope g, ShapeItem s, int strokeCol) {
+        float cx = (s.x1 + s.x2) * 0.5f, cy = (s.y1 + s.y2) * 0.5f;
+        float rx = Math.max(4f, Math.abs(s.x2 - s.x1) * 0.5f);
+        float ry = Math.max(4f, Math.abs(s.y2 - s.y1) * 0.5f);
+        Brush fill = makeFill(s, cx - rx, cy - ry, cx + rx, cy + ry);
+        Stroke stroke = s.strokeStyle != StrokeStyle.NONE ? makeStroke(s, strokeCol) : null;
+        if (fill == null && stroke == null) return;
+        g.drawPath(p -> {
+            p.moveTo(cx + rx, cy);
+            p.arcTo(rx, ry, 0, false, true, cx - rx, cy);   // lower half
+            p.arcTo(rx, ry, 0, false, true, cx + rx, cy);   // upper half
+        }, fill, stroke);
+    }
+
+    /** True pie sector: center -> arc start -> elliptical arc -> center (lesson 136). */
+    private static void renderSector(DrawScope g, ShapeItem s, int strokeCol) {
+        float cx = (s.x1 + s.x2) * 0.5f, cy = (s.y1 + s.y2) * 0.5f;
+        float rx = Math.max(8f, Math.abs(s.x2 - s.x1) * 0.5f);
+        float ry = Math.max(8f, Math.abs(s.y2 - s.y1) * 0.5f);
+        double a0 = Math.toRadians(s.startDeg);
+        double a1 = Math.toRadians(s.startDeg + s.sweepDeg);
+        float sx = cx + (float) (Math.cos(a0) * rx), sy = cy + (float) (Math.sin(a0) * ry);
+        float ex = cx + (float) (Math.cos(a1) * rx), ey = cy + (float) (Math.sin(a1) * ry);
+        boolean largeArc = s.sweepDeg > 180f;
+        Brush fill = makeFill(s, cx - rx, cy - ry, cx + rx, cy + ry);
+        Stroke stroke = s.strokeStyle != StrokeStyle.NONE ? makeStroke(s, strokeCol) : null;
+        if (fill == null && stroke == null) return;
+        g.drawPath(p -> {
+            p.moveTo(cx, cy);
+            p.lineTo(sx, sy);
+            p.arcTo(rx, ry, 0, largeArc, true, ex, ey);
+            p.lineTo(cx, cy);
+        }, fill, stroke);
+    }
+
     private static void renderPolygonShape(DrawScope g, ShapeItem s, float[] poly, int strokeCol) {
         if (poly.length < 6) return;
         float minX = poly[0], maxX = poly[0], minY = poly[1], maxY = poly[1];
@@ -380,43 +420,6 @@ public final class PaintCanvasView {
             float mult = (i % 2 == 0) ? 1f : 0.42f;
             pts[i * 2] = cx + (float) (Math.cos(a) * rx * mult);
             pts[i * 2 + 1] = cy + (float) (Math.sin(a) * ry * mult);
-        }
-        return pts;
-    }
-
-    private static float[] buildEllipsePoly(ShapeItem s, int segs) {
-        float cx = (s.x1 + s.x2) * 0.5f, cy = (s.y1 + s.y2) * 0.5f;
-        float rx = Math.max(4f, Math.abs(s.x2 - s.x1) * 0.5f);
-        float ry = Math.max(4f, Math.abs(s.y2 - s.y1) * 0.5f);
-        float[] pts = new float[segs * 2];
-        for (int i = 0; i < segs; i++) {
-            double a = i * (Math.PI * 2.0 / segs);
-            pts[i * 2] = cx + (float) (Math.cos(a) * rx);
-            pts[i * 2 + 1] = cy + (float) (Math.sin(a) * ry);
-        }
-        return pts;
-    }
-
-    private static float[] buildCirclePoly(float cx, float cy, float r, int segs) {
-        float[] pts = new float[segs * 2];
-        for (int i = 0; i < segs; i++) {
-            double a = i * (Math.PI * 2.0 / segs);
-            pts[i * 2] = cx + (float) (Math.cos(a) * r);
-            pts[i * 2 + 1] = cy + (float) (Math.sin(a) * r);
-        }
-        return pts;
-    }
-
-    private static float[] buildSectorPoly(ShapeItem s, int segs) {
-        float cx = (s.x1 + s.x2) * 0.5f, cy = (s.y1 + s.y2) * 0.5f;
-        float rx = Math.max(8f, Math.abs(s.x2 - s.x1) * 0.5f);
-        float ry = Math.max(8f, Math.abs(s.y2 - s.y1) * 0.5f);
-        float[] pts = new float[(segs + 2) * 2];
-        pts[0] = cx; pts[1] = cy;
-        for (int i = 0; i <= segs; i++) {
-            double a = Math.toRadians(s.startDeg + i * (s.sweepDeg / segs));
-            pts[(i + 1) * 2] = cx + (float) (Math.cos(a) * rx);
-            pts[(i + 1) * 2 + 1] = cy + (float) (Math.sin(a) * ry);
         }
         return pts;
     }
