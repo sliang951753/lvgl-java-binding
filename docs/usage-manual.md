@@ -611,6 +611,56 @@ Source: `TrendApp` (realtime ring + 200000-sample historical, query/pan/zoom/cur
 cursor style + pixel-drag pan + configurable/dual-unit labeled axes); `DecimatorTest`.
 See lessons 126–130.
 
+## 6m. Widget transforms, anchored popovers & controlled text (framework upgrade)
+
+Visual transforms (preserve layout, like Compose `offset`/`graphicsLayer`):
+
+```java
+El.box().key("card").x(100).y(200)
+    .translate(10, -20)        // visual offset; layout X/Y unchanged (161/162)
+    .rotate(45.5f)             // 0.1-degree units (163)
+    .scale(1.5f, 2.0f)         // 256 = 1.0x (164/165)
+    .pivot(50, 50)             // transform pivot (166/167)
+    .enterAnimation(AnimTimeline.fadeSlideY(-12, 160)); // slides TRANSLATE_Y, not Y
+```
+
+Controlled single-line text field (Compose/SwiftUI `TextField`):
+
+```java
+State<String> name = State.of("");
+El.textField(name)             // textArea().oneLine(true).focusable().onTextChanged(name::set)
+```
+
+Two-way binding is **C1 sync, zero echo**: a native `VALUE_CHANGED` reaches Java via
+`pollEvents`; the Host adopts native truth (`NativeBridge.getText` — a Java→C **pull**,
+lv_lock-guarded, the 5th JNI method, NOT an upcall) *before* the user callback, and an
+accepted edit emits no redundant UPDATE batch. `textField` joins the active focus group
+(`focusDefault` when none), so it works with the OS keyboard/IME. For tests, inject the
+native text via `host.setTextReader(id -> "...")`.
+
+Anchored popover (Compose `Popup` / SwiftUI `.popover`):
+
+```java
+final Node[] btn = new Node[1];
+El.button().key("btn").ref(n -> btn[0] = n).pointerLocal(true);
+// open ? scrim + anchored card : null
+El.popover(open.get(), btn[0], LvAlign.OUT_BOTTOM_LEFT, 0, 4,
+        () -> open.set(false), () -> El.column().key("menu").size(160, 120));
+```
+
+`El.alignTo(anchorNode, lvAlign, ofsX, ofsY, clamp)` emits `ALIGN_TO(168)`; C **defers
+it to batch end** (after every node is created/laid out) so the anchor exists — you can
+align to a sibling declared later in the same frame. `El.pointerLocal(true)`
+(`POINTER_LOCAL` 169) reports pointer events in widget-local coords (canvas hit-testing).
+
+Draw upgrades: `Brush.pattern(Brush.Pattern.DIAG_DOWN, scale, fg, bg)` pattern brush;
+`TextStyle.ttf(sizePx, argb, "sans", "cjk")` vs `TextStyle.builtin(sizeId, argb)`;
+`DrawScope.drawText/withTransform/withBlendMode` stay stateless (a solid stroke after a
+dashed one auto-emits `strokeExt(0)` to clear the dash).
+
+Source: `FrameworkUpgradeTest`, `Win11PaintApp` (transforms + pattern brush + local
+pointer + popovers). See lesson 132.
+
 ## 7. Quick checklist
 
 | Situation | Rule |

@@ -135,3 +135,28 @@ Before merging any new screen or demo:
 - [ ] Zero `java.nio.file` or I/O calls inside View builders.
 - [ ] Every user interaction dispatches a named `Intent` or `ViewModel` command.
 - [ ] Core state transitions and invariants have pure JUnit 5 unit tests (no native library required).
+
+---
+
+## 6. Applicability & Migration (scope of this guideline)
+
+This standard is **mandatory for new screens/apps** and for any screen being
+substantially rewritten. It is **not retroactively enforced** on already-shipped
+demos, which predate the guideline and are grandfathered until migrated:
+
+- **Legacy patterns still present** (do not copy into new code): `TrendApp` exposes
+  public mutable `State<T>` mutated from the pane and uses a manual `panRev` bump
+  counter to force recomposition after a non-`State` field change (drag release).
+  Several `Win11*` demos likewise mutate store fields from view helpers. These work
+  but violate Rules 1 and 4; they are tracked for migration, not blockers.
+- **Why `panRev` exists**: recomposition fires only on `State` changes; a plain field
+  (`dragMode`) mutated during a gesture does not re-render, so a `State` bump is the
+  current escape hatch. The idiomatic replacement is an immutable `UiState` snapshot
+  (Rule 4) whose every relevant field — including gesture/viewport state — is part of
+  the snapshot, so no manual bump is needed.
+- **Migration path**: when touching a legacy screen, move its mutable `State` into a
+  `Store`/`ViewModel`, expose `ReadState<T>`, replace `*Version`/`bump()` counters with
+  immutable `withX(...)` snapshots, and route interactions through `dispatch(Intent)`.
+
+The anti-pattern gate in §5 applies to **new/rewritten** code reviews; grandfathered
+demos are exempt until their migration batch.

@@ -188,7 +188,7 @@ ordered fallback chains — and never sees engine types.
 - **M1 (done):** codegen extracts enums/constants from pinned LVGL v9.6.1 → generated Java compiles.
 - **M2 (done):** C decoder + registry + applier + widget vtables render
   batches on a real headless LVGL display; CTest green on Termux aarch64.
-- **M3 (done, headless track):** JNI bridge (4 methods) + render thread +
+- **M3 (done, headless track):** JNI bridge (4 methods then; 5 since getText — lesson 132) + render thread +
   SPSC event ring + batch queue; Java RuntimePump; cross-language wire test
   (Java-written batch applied by C, LVGL getters assert); HeadlessDemo
   end-to-end green on Termux aarch64.
@@ -1115,7 +1115,7 @@ wire IDs; per-type C vtable; facades stay state-only).
     atomic g_ev_waiting gate lets an idle consumer sleep. emit_event locks
     the mutex ONLY when a consumer waits. The wait loop re-checks emptiness
     UNDER the mutex after arming the flag and uses timedwait, so no lost
-    wakeup can deadlock. JNI pollEvents (still 4 methods, same signature)
+    wakeup can deadlock. JNI pollEvents (5 methods total since getText — lesson 132, same signature)
     calls the wait variant with a 16ms timeout → ~0% idle CPU, unchanged
     interactive latency (events wake at once). The plain C poll_events stays
     non-blocking for unit tests. RGB565 canvas option remains deferred: the
@@ -1576,6 +1576,32 @@ wire IDs; per-type C vtable; facades stay state-only).
     scrollToIndex(5001) deltas from 0 and over-scrolls to the bottom (window jumps to
     [9986,9999]). Fix: track commandedY (the absolute offset last commanded), use it for
     the delta, and resync it from SCROLL events + bindView reset. Gate: Java 359/359,
+    base-only OK, examples ALL OK, ctest 3/3.
+
+132. Framework upgrade (07c2c69 + follow-ups): transforms, controlled textField,
+    anchored popovers, local pointer, pattern brush, TTF drawText — all within the
+    red lines (zero upcalls, append-only wire 161–169, public LVGL API, JNI < 10).
+    (a) WIDGET TRANSFORMS: El.translate/translateX/translateY (TRANSLATE_X/Y 161/162,
+    visual offset that PRESERVES layout X/Y — Compose offset), El.rotate (163, 0.1-deg
+    units), El.scale (164/165, 256=1.0x), El.pivot (166/167). AnimTimeline.fadeSlideY
+    targets TRANSLATE_Y, not Y, so a slide does not clobber the layout position.
+    (b) CONTROLLED textField: El.textField(State<String>) = textArea().oneLine(true)
+    .focusable().onTextChanged(text::set); joins the active focus group (focusDefault
+    when none). Two-way sync is C1: native VALUE_CHANGED arrives via pollEvents, Host
+    adopts native truth (NativeBridge.getText pull, lv_lock-guarded) BEFORE the user
+    callback, and an accepted edit produces ZERO echo UPDATE batch. getText is the 5th
+    JNI method (Java→C pull, NOT an upcall); JNI surface target is < 10 (design §3).
+    (c) ANCHORED POPOVER / ALIGN_TO: El.alignTo(anchorNode, lvAlign, ofsX, ofsY, clamp)
+    emits ALIGN_TO(168) 16B blob; C DEFERS it to the END of lvjb_apply_batch (after all
+    nodes are created/positioned) so the anchor exists and is laid out — bounded
+    g_pending_align queue. El.popover(open, anchor, align, ofs, onDismiss, content)
+    returns null when closed, else a full-screen dismiss scrim + floating card clamped
+    to the viewport (Compose Popup / SwiftUI .popover). (d) POINTER_LOCAL(169):
+    El.pointerLocal(true) reports PRESSED/PRESSING/RELEASED/CLICKED in widget-local
+    coords (Paint canvas hit-testing). (e) DRAW: Brush.pattern(Pattern, scale, fg, bg)
+    pattern brush; TextStyle.ttf(sizePx, argb, fontNames...) vs builtin(sizeId, argb);
+    DrawScope.drawText/withTransform/withBlendMode stay stateless (emit strokeExt(0)
+    to clear dash between strokes). Gate: FrameworkUpgradeTest + Java 359/359,
     base-only OK, examples ALL OK, ctest 3/3.
 
 

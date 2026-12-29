@@ -204,7 +204,7 @@ LVGL's `lv_style_t` maps to the CSS-class idea:
 ### 3.3 STYLE_EXT growth (append-only, same batch)
 - Extend binding style ids 16+: OUTLINE_WIDTH/OPA/COLOR/PAD, ARC_WIDTH/
   COLOR/OPA, LINE_WIDTH/COLOR/OPA/ROUND, IMAGE_RECOLOR(+OPA), TRANSLATE_X/Y,
-  TRANSFORM_ROTATION/ZOOM (i32 units pinned), BG_OPA already=2, MARGIN via
+  TRANSFORM_ROTATION/SCALE_X/SCALE_Y (i32 units pinned; shipped as SCALE_X/Y, not ZOOM — lesson 132), BG_OPA already=2, MARGIN via
   translate? NO — margin is layout, stays out.
 - value_type 3 = pointer-token (font id into FontRegistry, img src node id)
   only where a stable token space already exists; otherwise defer.
