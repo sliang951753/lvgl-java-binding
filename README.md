@@ -2,6 +2,10 @@
 
 Java ↔ LVGL binding with a **state-managed architecture** (NOT a 1:1 API mirror).
 
+> **AI agents / contributors: read [`docs/agent-rules.md`](docs/agent-rules.md) FIRST.**
+> It is the operating contract — hard red lines, the mandatory pre-push gate (never push
+> red), batch + doc-sync discipline, test hygiene, and the Termux/termux-x11 environment.
+
 ## Core principles
 
 1. **Java owns state.** The widget tree, properties, layout intent and
