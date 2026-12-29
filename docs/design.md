@@ -1624,5 +1624,19 @@ wire IDs; per-type C vtable; facades stay state-only).
     estimate 30→130 converged, bounded mounted 17/8); Java 369/369, base-only OK,
     examples ALL OK, ctest 3/3.
 
+134. ALIGN_TO popup position must be committed (fix): lv_obj_align_to() only sets
+    style_align + pos and marks layout dirty — it does NOT recompute obj->coords.
+    apply_align_to_now now calls lv_obj_update_layout(obj) UNCONDITIONALLY after
+    lv_obj_align_to so the popup renders beside its anchor, not at the container origin.
+    The clamp path already updated layout, but only when clamp != 0; clamp == 0 popups
+    were left with stale coords (origin). Symptom in Paint: Blend Mode / dropdown flyouts
+    pinned to the top-left instead of the Inspector anchor. NOTE: the first observed
+    occurrence was a STALE build/cm-sdl .so predating the batch-end ALIGN_TO deferral
+    (2982083) — after a framework pull, rebuild BOTH C trees before judging a positioning
+    regression (agent-rules gate). Regression: test_batch.c
+    test_align_to_positions_popup_beside_anchor (clamp=0, no extra screen layout pass;
+    red without the fix, green with it). Gate: ctest 3/3, Java 369/369, base-only OK,
+    examples ALL OK.
+
 
 

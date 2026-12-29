@@ -58,6 +58,11 @@ static void bb_str(bb *b, uint16_t prop, const char *s)
     put16(b, prop); put8(b, LVJB_VT_STR); put16(b, n);
     memcpy(b->buf + b->len, s, n); b->len += n;
 }
+static void bb_blob(bb *b, uint16_t prop, const uint8_t *data, uint32_t n)
+{
+    put16(b, prop); put8(b, LVJB_VT_BLOB); put32(b, n);
+    memcpy(b->buf + b->len, data, n); b->len += n;
+}
 static void bb_delete(bb *b, uint32_t id)
 {
     put8(b, LVJB_OP_DELETE); put32(b, id); b->ops++;
@@ -239,6 +244,52 @@ static void test_render_smoke(void)
     CHECK(lvjb_registry_get(60) != NULL);
 }
 
+/* lesson 134 regression: ALIGN_TO must commit the popup's position with an explicit
+ * lv_obj_update_layout after lv_obj_align_to. Without it obj->coords stay stale and
+ * the popup renders at the container origin instead of beside its anchor. */
+static void test_align_to_positions_popup_beside_anchor(void)
+{
+    bb b; bb_init(&b);
+    bb_create(&b, 70, LVJB_PARENT_SCREEN, LVJB_WIDGET_OBJ, 0);   /* anchor button */
+    bb_update_hdr(&b, 70, 4);
+    bb_i32(&b, LVJB_PROP_X, 200);
+    bb_i32(&b, LVJB_PROP_Y, 100);
+    bb_i32(&b, LVJB_PROP_WIDTH, 80);
+    bb_i32(&b, LVJB_PROP_HEIGHT, 30);
+    bb_create(&b, 71, LVJB_PARENT_SCREEN, LVJB_WIDGET_OBJ, 0);   /* full-screen scrim */
+    bb_update_hdr(&b, 71, 2);
+    bb_i32(&b, LVJB_PROP_WIDTH, 320);
+    bb_i32(&b, LVJB_PROP_HEIGHT, 240);
+    bb_create(&b, 72, 71, LVJB_WIDGET_OBJ, 0);                   /* popup card */
+    bb_update_hdr(&b, 72, 3);
+    bb_i32(&b, LVJB_PROP_WIDTH, 60);
+    bb_i32(&b, LVJB_PROP_HEIGHT, 40);
+    uint8_t blob[16];
+    uint32_t anchor_id = 70; memcpy(blob, &anchor_id, 4);
+    blob[4] = 15;                       /* LV_ALIGN_OUT_BOTTOM_RIGHT */
+    blob[5] = 0;                        /* clamp OFF: exercises the unconditional layout commit */
+    blob[6] = blob[7] = 0;              /* pad */
+    int32_t ofs_x = 0, ofs_y = 4;
+    memcpy(blob + 8, &ofs_x, 4);
+    memcpy(blob + 12, &ofs_y, 4);
+    bb_blob(&b, LVJB_PROP_ALIGN_TO, blob, 16);
+    CHECK(bb_apply(&b, 30) == 0);
+
+    lv_obj_t *anchor = lvjb_registry_get(70);
+    lv_obj_t *popup = lvjb_registry_get(72);
+    CHECK(anchor != NULL && popup != NULL);
+    /* No extra screen layout pass: apply_align_to_now must itself commit the popup
+     * coords (the fix). Reading stale coords here is exactly the origin bug. */
+    lv_area_t ac, pc;
+    lv_obj_get_coords(anchor, &ac);
+    lv_obj_get_coords(popup, &pc);
+    /* popup must sit beside/below the anchor, NOT at the container origin */
+    CHECK(pc.x1 > 100);                 /* regression: was ~0 */
+    CHECK(pc.y1 > 80);                  /* regression: was ~-8 */
+    CHECK(pc.x1 >= ac.x1);              /* aligned into the anchor's right region */
+    CHECK(pc.y1 >= ac.y2 - 2);          /* just below the anchor's bottom edge */
+}
+
 int main(void)
 {
     const lvjb_port *port = lvjb_port_get();
@@ -254,6 +305,7 @@ int main(void)
     RUN(test_reparent);
     RUN(test_malformed_batches);
     RUN(test_render_smoke);
+    RUN(test_align_to_positions_popup_beside_anchor);
 
     lvjb_core_deinit();
     port->deinit();

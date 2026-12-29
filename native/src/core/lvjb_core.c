@@ -351,6 +351,12 @@ static void apply_align_to_now(const pending_align_t *pa)
     lv_obj_update_layout(anchor);
     lv_obj_update_layout(obj);
     lv_obj_align_to(obj, anchor, (lv_align_t)pa->align, pa->ofs_x, pa->ofs_y);
+    /* lv_obj_align_to only sets style_align + pos (it marks layout dirty but does not
+     * recompute obj->coords). Commit the new position with an explicit layout pass —
+     * otherwise the coords stay stale and the popup renders at the container origin
+     * instead of beside its anchor. The clamp path below also updates layout, but only
+     * when clamp != 0; this unconditional pass covers clamp == 0 popups too (lesson 134). */
+    lv_obj_update_layout(obj);
     if (pa->clamp) {
         lv_obj_update_layout(obj);
         lv_display_t *disp = lv_display_get_default();
