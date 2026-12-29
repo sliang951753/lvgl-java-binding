@@ -270,10 +270,27 @@ public final class PaintInspector {
                                 text("Pattern: " + s.patternType.label, 10, mutedText(t)));
             }
 
+            // Gradient direction stepper (lesson 137): rotate the linear-gradient angle.
+            El gradientBlock = null;
+            if (s.fillEnabled && s.fillStyle == FillStyle.GRADIENT) {
+                String degStr = Float.isNaN(s.gradientDeg) ? "Auto" : (Math.round(s.gradientDeg) + "°");
+                gradientBlock = El.row(8).fillMaxWidth().height(28)
+                        .padAll(0).borderWidth(0).bgColor(0x00000000)
+                        .crossAlign(LvFlexAlign.ALIGN_CENTER).trackAlign(LvFlexAlign.ALIGN_CENTER)
+                        .children(
+                                El.box().flexGrow(1).wrapContentHeight().padAll(0).borderWidth(0).bgColor(0x00000000)
+                                        .children(text("Gradient Angle", 11, mutedText(t))),
+                                iconBtn(IC_MINUS, false, false, 24, 28, t, () -> store.adjustGradientDeg(-15f)),
+                                El.box().width(56).height(28).padAll(0).radius(4)
+                                        .bgColor(subtleBg(t)).borderWidth(1).borderColor(borderCol(t))
+                                        .children(boldText(degStr, 11, t.text).align(LvAlign.CENTER)),
+                                iconBtn(IC_PLUS, false, false, 24, 28, t, () -> store.adjustGradientDeg(15f)));
+            }
+
             body = El.column(8).fillMaxWidth().wrapContentHeight()
                     .pad(0, 14, 12, 14).borderWidth(0).bgColor(0x00000000)
                     .opa(s.fillEnabled ? 255 : 130)
-                    .children(colorRow, segBar, patternBlock);
+                    .children(colorRow, segBar, patternBlock, gradientBlock);
         }
 
         return El.column(0).fillMaxWidth().wrapContentHeight()
@@ -320,10 +337,22 @@ public final class PaintInspector {
                                     () -> store.togglePopover(ActivePopover.LINE_STYLE_MENU))
                                     .ref(n -> anchors.lineStyleBtn = n));
 
+            // Cap / Join cycling fields (lesson 137): click cycles through enum values.
+            El capJoinRow = El.row(8).fillMaxWidth().height(28)
+                    .padAll(0).borderWidth(0).bgColor(0x00000000)
+                    .crossAlign(LvFlexAlign.ALIGN_CENTER).trackAlign(LvFlexAlign.ALIGN_CENTER)
+                    .children(
+                            El.box().width(70).wrapContentHeight().padAll(0).borderWidth(0).bgColor(0x00000000)
+                                    .children(text("Cap / Join", 11, mutedText(t))),
+                            dropdownField(s.strokeCap.name(), false, t,
+                                    () -> store.selectStrokeCap(nextCap(s.strokeCap))),
+                            dropdownField(s.strokeJoin.name(), false, t,
+                                    () -> store.selectStrokeJoin(nextJoin(s.strokeJoin))));
+
             body = El.column(8).fillMaxWidth().wrapContentHeight()
                     .pad(0, 14, 14, 14).borderWidth(0).bgColor(0x00000000)
                     .opa(s.strokeEnabled ? 255 : 130)
-                    .children(colorAndWidth, lineStyleRow);
+                    .children(colorAndWidth, lineStyleRow, capJoinRow);
         }
 
         return El.column(0).fillMaxWidth().wrapContentHeight()
@@ -401,6 +430,16 @@ public final class PaintInspector {
                 .children(
                         text(value, 12, open ? t.accent : t.text),
                         icon(IC_CHEVRON_DN, 9, mutedText(t)));
+    }
+
+    private static Stroke.Cap nextCap(Stroke.Cap c) {
+        Stroke.Cap[] v = Stroke.Cap.values();
+        return v[(c.ordinal() + 1) % v.length];
+    }
+
+    private static Stroke.Join nextJoin(Stroke.Join j) {
+        Stroke.Join[] v = Stroke.Join.values();
+        return v[(j.ordinal() + 1) % v.length];
     }
 
     private static El alignChip(String label, boolean active, Theme t, El.Handler onClick) {

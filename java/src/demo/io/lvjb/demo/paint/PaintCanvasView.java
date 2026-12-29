@@ -520,7 +520,15 @@ public final class PaintCanvasView {
         if (s.fillStyle == FillStyle.SOLID) return Brush.solid(applyOpacity(s.fillColor, s.opacityPct));
         if (s.fillStyle == FillStyle.PATTERN) return makePatternBrush(s);
         if (s.fillStyle == FillStyle.GRADIENT) {
-            return Brush.linear(x1, y1, x2, y2,
+            float gx1 = x1, gy1 = y1, gx2 = x2, gy2 = y2;
+            if (!Float.isNaN(s.gradientDeg)) {           // explicit direction (lesson 137)
+                float cx = (x1 + x2) * 0.5f, cy = (y1 + y2) * 0.5f;
+                float half = Math.max(x2 - x1, y2 - y1) * 0.5f;
+                double rad = Math.toRadians(s.gradientDeg);
+                float dx = (float) (Math.cos(rad) * half), dy = (float) (Math.sin(rad) * half);
+                gx1 = cx - dx; gy1 = cy - dy; gx2 = cx + dx; gy2 = cy + dy;
+            }
+            return Brush.linear(gx1, gy1, gx2, gy2,
                     Brush.stop(applyOpacity(s.strokeColor, s.opacityPct), 0),
                     Brush.stop(applyOpacity(s.fillColor, s.opacityPct), 255));
         }
@@ -530,7 +538,7 @@ public final class PaintCanvasView {
     /** Issue #1: Width-proportional dash & dot patterns so widths > 3px never merge into solid lines! */
     private static Stroke makeStroke(ShapeItem s, int color) {
         float w = Math.max(0.5f, s.strokeWidth);
-        Stroke st = new Stroke(w, color).cap(Stroke.Cap.ROUND).join(Stroke.Join.ROUND);
+        Stroke st = new Stroke(w, color).cap(s.cap).join(s.join);
         if (s.strokeStyle == StrokeStyle.DASHED) {
             float dash = Math.max(10f, w * 2.8f);
             float gap = Math.max(6f, w * 2.0f);

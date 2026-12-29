@@ -18,6 +18,7 @@ import io.lvjb.ui.CanvasEl;
 import io.lvjb.ui.El;
 import io.lvjb.ui.Host;
 import io.lvjb.ui.draw.DrawScope;
+import io.lvjb.ui.draw.Stroke;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -196,6 +197,38 @@ public final class PaintComprehensiveExample {
         store.loadShapes(List.of(geo(Tool.SECTOR, FillStyle.SOLID, PatternType.UP_DIAGONAL, StrokeStyle.SOLID, 0, 100, BlendMode.NORMAL)));
         int secCmds = cmdCount(render(store, 1f));
         check(secCmds < 25, "sector must use a true arc, not a 32-gon (cmds=" + secCmds + ")");
+
+        // ---- Phase 9: stroke cap/join selectable (lesson 137) ----
+        Set<Integer> capHashes = new HashSet<>();
+        for (Stroke.Cap c : Stroke.Cap.values()) {
+            store.loadShapes(List.of(geo(Tool.RECT, FillStyle.SOLID, PatternType.UP_DIAGONAL, StrokeStyle.SOLID, 0, 100, BlendMode.NORMAL)
+                    .withCapJoin(c, Stroke.Join.ROUND)));
+            capHashes.add(render(store, 1f).contentHash());
+        }
+        check(capHashes.size() == Stroke.Cap.values().length, "stroke caps must produce distinct output");
+        Set<Integer> joinHashes = new HashSet<>();
+        for (Stroke.Join j : Stroke.Join.values()) {
+            store.loadShapes(List.of(geo(Tool.RECT, FillStyle.SOLID, PatternType.UP_DIAGONAL, StrokeStyle.SOLID, 0, 100, BlendMode.NORMAL)
+                    .withCapJoin(Stroke.Cap.ROUND, j)));
+            joinHashes.add(render(store, 1f).contentHash());
+        }
+        check(joinHashes.size() == Stroke.Join.values().length, "stroke joins must produce distinct output");
+
+        // ---- Phase 10: gradient direction (lesson 137) ----
+        Set<Integer> gradHashes = new HashSet<>();
+        for (float deg : new float[]{0f, 45f, 90f, 135f}) {
+            store.loadShapes(List.of(geo(Tool.RECT, FillStyle.GRADIENT, PatternType.UP_DIAGONAL, StrokeStyle.NONE, 0, 100, BlendMode.NORMAL)
+                    .withGradientDeg(deg)));
+            gradHashes.add(render(store, 1f).contentHash());
+        }
+        check(gradHashes.size() == 4, "gradient directions 0/45/90/135 must differ");
+
+        // ---- Phase 11: cap/join/gradient survive transform copies (lesson 137) ----
+        ShapeItem styled = geo(Tool.RECT, FillStyle.GRADIENT, PatternType.UP_DIAGONAL, StrokeStyle.SOLID, 0, 100, BlendMode.NORMAL)
+                .withCapJoin(Stroke.Cap.SQUARE, Stroke.Join.BEVEL).withGradientDeg(60f);
+        check(styled.translated(10, 10).cap == Stroke.Cap.SQUARE, "translated must preserve cap");
+        check(styled.withRotation(30).join == Stroke.Join.BEVEL, "rotated must preserve join");
+        check(styled.resized(0, 0, 100, 100, 0, 0, 200, 200).gradientDeg == 60f, "resized must preserve gradientDeg");
 
         // ---- Phase 7: native end-to-end render of a full matrix document ----
         NativeBridge.loadLibrary();

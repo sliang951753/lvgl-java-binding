@@ -13,6 +13,7 @@ import io.lvjb.ui.KeyCode;
 import io.lvjb.ui.ReadState;
 import io.lvjb.ui.SnackbarHost;
 import io.lvjb.ui.State;
+import io.lvjb.ui.draw.Stroke;
 
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -103,6 +104,10 @@ public final class PaintStore {
         public final ActivePopover popover;
         public final int shapeCount;
         public final boolean canUndo, canRedo;
+        /** Current stroke cap/join + gradient direction (lesson 137). */
+        public final Stroke.Cap strokeCap;
+        public final Stroke.Join strokeJoin;
+        public final float gradientDeg;   // NaN = auto bbox diagonal
 
         public UiState(Tool activeTool, boolean eyedropperActive,
                        int strokeColor, int fillColor, boolean editingStrokeColor,
@@ -116,7 +121,8 @@ public final class PaintStore {
                        boolean fillOpen, boolean strokeOpen,
                        int canvasW, int canvasH, int zoomPct, int panX, int panY,
                        int selectedIndex, int selX, int selY, int selW, int selH, int selRot,
-                       ActivePopover popover, int shapeCount, boolean canUndo, boolean canRedo) {
+                       ActivePopover popover, int shapeCount, boolean canUndo, boolean canRedo,
+                       Stroke.Cap strokeCap, Stroke.Join strokeJoin, float gradientDeg) {
             this.activeTool = activeTool;
             this.eyedropperActive = eyedropperActive;
             this.strokeColor = strokeColor;
@@ -162,6 +168,9 @@ public final class PaintStore {
             this.shapeCount = shapeCount;
             this.canUndo = canUndo;
             this.canRedo = canRedo;
+            this.strokeCap = strokeCap != null ? strokeCap : Stroke.Cap.ROUND;
+            this.strokeJoin = strokeJoin != null ? strokeJoin : Stroke.Join.ROUND;
+            this.gradientDeg = gradientDeg;
         }
 
         public int activePickerColor() { return editingStrokeColor ? strokeColor : fillColor; }
@@ -197,6 +206,9 @@ public final class PaintStore {
         ActivePopover popover;
         int shapeCount;
         boolean canUndo, canRedo;
+        Stroke.Cap strokeCap;
+        Stroke.Join strokeJoin;
+        float gradientDeg;
 
         Builder(UiState s) {
             this.activeTool = s.activeTool; this.eyedropperActive = s.eyedropperActive;
@@ -219,6 +231,7 @@ public final class PaintStore {
             this.selX = s.selX; this.selY = s.selY; this.selW = s.selW; this.selH = s.selH; this.selRot = s.selRot;
             this.popover = s.popover; this.shapeCount = s.shapeCount;
             this.canUndo = s.canUndo; this.canRedo = s.canRedo;
+            this.strokeCap = s.strokeCap; this.strokeJoin = s.strokeJoin; this.gradientDeg = s.gradientDeg;
         }
 
         UiState build() {
@@ -228,7 +241,7 @@ public final class PaintStore {
                     textFontSize, textAlign, textContent, showGrid, darkMode,
                     inspectorOpen, transformOpen, appearanceOpen, fillOpen, strokeOpen,
                     canvasW, canvasH, zoomPct, panX, panY, selectedIndex, selX, selY, selW, selH, selRot,
-                    popover, shapeCount, canUndo, canRedo);
+                    popover, shapeCount, canUndo, canRedo, strokeCap, strokeJoin, gradientDeg);
         }
     }
 
@@ -294,7 +307,8 @@ public final class PaintStore {
                 true, true, true, true, true,
                 PaintModel.DEFAULT_CANVAS_W, PaintModel.DEFAULT_CANVAS_H, 100, 0, 0,
                 -1, 0, 0, 0, 0, 0,
-                ActivePopover.NONE, 0, false, false));
+                ActivePopover.NONE, 0, false, false,
+                Stroke.Cap.ROUND, Stroke.Join.ROUND, Float.NaN));
     }
 
     public void attachPump(HostPump pump) { this.pump = pump; }
@@ -529,6 +543,31 @@ public final class PaintStore {
         uiState.set(b.build());
     }
 
+    /** Stroke end-cap (lesson 137). */
+    public void selectStrokeCap(Stroke.Cap cap) {
+        Builder b = uiState.peek().toBuilder();
+        b.strokeCap = cap;
+        applyBuilderStyleToSelected(b, true);
+        uiState.set(b.build());
+    }
+
+    /** Stroke corner-join (lesson 137). */
+    public void selectStrokeJoin(Stroke.Join join) {
+        Builder b = uiState.peek().toBuilder();
+        b.strokeJoin = join;
+        applyBuilderStyleToSelected(b, true);
+        uiState.set(b.build());
+    }
+
+    /** Rotate the linear-gradient direction; NaN starts at 45deg (lesson 137). */
+    public void adjustGradientDeg(float delta) {
+        Builder b = uiState.peek().toBuilder();
+        float cur = Float.isNaN(b.gradientDeg) ? 45f : b.gradientDeg;
+        b.gradientDeg = ((cur + delta) % 360f + 360f) % 360f;
+        applyBuilderStyleToSelected(b, true);
+        uiState.set(b.build());
+    }
+
     public void adjustPolySides(int delta) {
         Builder b = uiState.peek().toBuilder();
         b.polySides = Math.max(3, Math.min(12, b.polySides + delta));
@@ -626,7 +665,8 @@ public final class PaintStore {
         StrokeStyle effStroke = b.strokeEnabled ? b.strokeStyle : StrokeStyle.NONE;
         ShapeItem updated = orig.withStyle(b.strokeColor, b.fillColor, b.strokeWidth,
                 effFill, b.patternType, effStroke, b.opacityPct, b.blendMode,
-                b.polySides, b.sweepDeg, b.cornerRadius, b.textContent, b.textFontSize, b.textAlign);
+                b.polySides, b.sweepDeg, b.cornerRadius, b.textContent, b.textFontSize, b.textAlign)
+                .withCapJoin(b.strokeCap, b.strokeJoin).withGradientDeg(b.gradientDeg);
         if (pushHistory) pushUndo(cur);
         doc.set(cur.replaceShape(cur.selectedIndex, updated, false));
         b.shapeCount = doc.peek().shapes.size();
@@ -1031,7 +1071,8 @@ public final class PaintStore {
         StrokeStyle st = s.effectiveStrokeStyle();
         if (s.activeTool != Tool.POLYGON && st == StrokeStyle.NONE) st = StrokeStyle.SOLID;
         return ShapeItem.nodePath(s.activeTool, s.strokeColor, s.fillColor, s.strokeWidth,
-                fs, s.patternType, st, s.opacityPct, s.blendMode, pts, polyCount);
+                fs, s.patternType, st, s.opacityPct, s.blendMode, pts, polyCount)
+                .withCapJoin(s.strokeCap, s.strokeJoin).withGradientDeg(s.gradientDeg);
     }
 
     private void handleSelectMoveResizeRotate(UiState s, float screenX, float screenY,
@@ -1341,18 +1382,21 @@ public final class PaintStore {
     }
 
     private ShapeItem buildShape(UiState s, float curX, float curY) {
+        ShapeItem item;
         if (isFreehand(s.activeTool)) {
             int col = s.strokeColor;
             float w = s.activeTool == Tool.MARKER ? s.strokeWidth * 3.5f : s.strokeWidth;
             StrokeStyle st = (s.activeTool == Tool.BRUSH && s.effectiveStrokeStyle() != StrokeStyle.NONE)
                     ? s.effectiveStrokeStyle() : StrokeStyle.SOLID;
             float[] copy = Arrays.copyOf(strokeBuf, strokePts * 2);
-            return ShapeItem.freehand(s.activeTool, col, w, st, s.opacityPct, copy, strokePts);
+            item = ShapeItem.freehand(s.activeTool, col, w, st, s.opacityPct, copy, strokePts);
+        } else {
+            item = ShapeItem.geometry(s.activeTool, s.strokeColor, s.fillColor,
+                    s.strokeWidth, s.effectiveFillStyle(), s.patternType, s.effectiveStrokeStyle(),
+                    s.opacityPct, s.blendMode, 0f, s.polySides, -90f, s.sweepDeg, s.cornerRadius,
+                    startX, startY, curX, curY);
         }
-        return ShapeItem.geometry(s.activeTool, s.strokeColor, s.fillColor,
-                s.strokeWidth, s.effectiveFillStyle(), s.patternType, s.effectiveStrokeStyle(),
-                s.opacityPct, s.blendMode, 0f, s.polySides, -90f, s.sweepDeg, s.cornerRadius,
-                startX, startY, curX, curY);
+        return item.withCapJoin(s.strokeCap, s.strokeJoin).withGradientDeg(s.gradientDeg);
     }
 
     private void ensurePolyBuf(int neededPts) {
@@ -1395,6 +1439,7 @@ public final class PaintStore {
             b.strokeEnabled = sel.strokeStyle != StrokeStyle.NONE;
             b.opacityPct = sel.opacityPct; b.blendMode = sel.blendMode;
             b.polySides = sel.sides; b.sweepDeg = sel.sweepDeg; b.cornerRadius = sel.cornerRadius;
+            b.strokeCap = sel.cap; b.strokeJoin = sel.join; b.gradientDeg = sel.gradientDeg;
             b.textFontSize = sel.fontSize; b.textAlign = sel.textAlign; b.textContent = sel.textContent;
             int activeCol = b.editingStrokeColor ? b.strokeColor : b.fillColor;
             float[] hsva = PaintTheme.argbToHsva(activeCol);

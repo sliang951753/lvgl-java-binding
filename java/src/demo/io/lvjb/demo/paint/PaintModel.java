@@ -149,6 +149,11 @@ public final class PaintModel {
         /** For BRUSH / MARKER / POLYLINE / POLYGON / BEZIER: interleaved [x0, y0, ...]. */
         public final float[] points;
         public final int pointCount;
+        /** Stroke end-cap / corner-join (lesson 137); default ROUND. */
+        public final io.lvjb.ui.draw.Stroke.Cap cap;
+        public final io.lvjb.ui.draw.Stroke.Join join;
+        /** Linear-gradient direction in degrees; NaN = auto bbox diagonal (lesson 137). */
+        public final float gradientDeg;
 
         public ShapeItem(Tool tool, int strokeColor, int fillColor,
                          float strokeWidth, FillStyle fillStyle, PatternType patternType,
@@ -157,6 +162,23 @@ public final class PaintModel {
                          float cornerRadius, String textContent, int fontSize, int textAlign,
                          float x1, float y1, float x2, float y2,
                          float[] points, int pointCount) {
+            this(tool, strokeColor, fillColor, strokeWidth, fillStyle, patternType, strokeStyle,
+                    opacityPct, blendMode, rotationDeg, sides, startDeg, sweepDeg, cornerRadius,
+                    textContent, fontSize, textAlign, x1, y1, x2, y2, points, pointCount,
+                    io.lvjb.ui.draw.Stroke.Cap.ROUND, io.lvjb.ui.draw.Stroke.Join.ROUND, Float.NaN);
+        }
+
+        /** Canonical constructor incl. stroke cap/join + gradient direction (lesson 137).
+         *  gradientDeg NaN = auto bbox-diagonal linear gradient. */
+        public ShapeItem(Tool tool, int strokeColor, int fillColor,
+                         float strokeWidth, FillStyle fillStyle, PatternType patternType,
+                         StrokeStyle strokeStyle, int opacityPct, BlendMode blendMode,
+                         float rotationDeg, int sides, float startDeg, float sweepDeg,
+                         float cornerRadius, String textContent, int fontSize, int textAlign,
+                         float x1, float y1, float x2, float y2,
+                         float[] points, int pointCount,
+                         io.lvjb.ui.draw.Stroke.Cap cap, io.lvjb.ui.draw.Stroke.Join join,
+                         float gradientDeg) {
             this.tool = tool;
             this.strokeColor = strokeColor;
             this.fillColor = fillColor;
@@ -180,6 +202,9 @@ public final class PaintModel {
             this.y2 = y2;
             this.points = points;
             this.pointCount = pointCount;
+            this.cap = cap != null ? cap : io.lvjb.ui.draw.Stroke.Cap.ROUND;
+            this.join = join != null ? join : io.lvjb.ui.draw.Stroke.Join.ROUND;
+            this.gradientDeg = gradientDeg;
         }
 
         public static ShapeItem freehand(Tool tool, int color, float width, StrokeStyle strokeStyle,
@@ -257,12 +282,12 @@ public final class PaintModel {
                 }
                 return new ShapeItem(tool, strokeColor, fillColor, strokeWidth, fillStyle, patternType,
                         strokeStyle, opacityPct, blendMode, rotationDeg, sides, startDeg, sweepDeg,
-                        cornerRadius, textContent, fontSize, textAlign, x1, y1, x2, y2, moved, pointCount);
+                        cornerRadius, textContent, fontSize, textAlign, x1, y1, x2, y2, moved, pointCount, cap, join, gradientDeg);
             }
             return new ShapeItem(tool, strokeColor, fillColor, strokeWidth, fillStyle, patternType,
                     strokeStyle, opacityPct, blendMode, rotationDeg, sides, startDeg, sweepDeg,
                     cornerRadius, textContent, fontSize, textAlign,
-                    x1 + dx, y1 + dy, x2 + dx, y2 + dy, null, 0);
+                    x1 + dx, y1 + dy, x2 + dx, y2 + dy, null, 0, cap, join, gradientDeg);
         }
 
         public ShapeItem resized(float oldMinX, float oldMinY, float oldMaxX, float oldMaxY,
@@ -282,7 +307,7 @@ public final class PaintModel {
                 }
                 return new ShapeItem(tool, strokeColor, fillColor, strokeWidth, fillStyle, patternType,
                         strokeStyle, opacityPct, blendMode, rotationDeg, sides, startDeg, sweepDeg,
-                        cornerRadius, textContent, fontSize, textAlign, x1, y1, x2, y2, scaled, pointCount);
+                        cornerRadius, textContent, fontSize, textAlign, x1, y1, x2, y2, scaled, pointCount, cap, join, gradientDeg);
             }
             if (tool == Tool.CIRCLE || tool == Tool.ARC) {
                 float cx = (newMinX + newMaxX) * 0.5f;
@@ -290,7 +315,7 @@ public final class PaintModel {
                 float r = Math.min(newW, newH) * 0.5f;
                 return new ShapeItem(tool, strokeColor, fillColor, strokeWidth, fillStyle, patternType,
                         strokeStyle, opacityPct, blendMode, rotationDeg, sides, startDeg, sweepDeg,
-                        cornerRadius, textContent, fontSize, textAlign, cx - r, cy, cx + r, cy, null, 0);
+                        cornerRadius, textContent, fontSize, textAlign, cx - r, cy, cx + r, cy, null, 0, cap, join, gradientDeg);
             }
             float tx1 = (x1 - oldMinX) / oldW, ty1 = (y1 - oldMinY) / oldH;
             float tx2 = (x2 - oldMinX) / oldW, ty2 = (y2 - oldMinY) / oldH;
@@ -298,7 +323,7 @@ public final class PaintModel {
                     strokeStyle, opacityPct, blendMode, rotationDeg, sides, startDeg, sweepDeg,
                     cornerRadius, textContent, fontSize, textAlign,
                     newMinX + tx1 * newW, newMinY + ty1 * newH,
-                    newMinX + tx2 * newW, newMinY + ty2 * newH, null, 0);
+                    newMinX + tx2 * newW, newMinY + ty2 * newH, null, 0, cap, join, gradientDeg);
         }
 
         /** Move a single vertex or Bezier control point (Issues #7, #8, #12). */
@@ -309,14 +334,14 @@ public final class PaintModel {
             copy[nodeIdx * 2 + 1] = ny;
             return new ShapeItem(tool, strokeColor, fillColor, strokeWidth, fillStyle, patternType,
                     strokeStyle, opacityPct, blendMode, rotationDeg, sides, startDeg, sweepDeg,
-                    cornerRadius, textContent, fontSize, textAlign, x1, y1, x2, y2, copy, pointCount);
+                    cornerRadius, textContent, fontSize, textAlign, x1, y1, x2, y2, copy, pointCount, cap, join, gradientDeg);
         }
 
         /** Direct start/sweep angle update for Sector & Arc handles (Issues #9, #11). */
         public ShapeItem withArcAngles(float newStartDeg, float newSweepDeg) {
             return new ShapeItem(tool, strokeColor, fillColor, strokeWidth, fillStyle, patternType,
                     strokeStyle, opacityPct, blendMode, rotationDeg, sides, newStartDeg, newSweepDeg,
-                    cornerRadius, textContent, fontSize, textAlign, x1, y1, x2, y2, points, pointCount);
+                    cornerRadius, textContent, fontSize, textAlign, x1, y1, x2, y2, points, pointCount, cap, join, gradientDeg);
         }
 
         public ShapeItem withRotation(float deg) {
@@ -324,7 +349,23 @@ public final class PaintModel {
             if (norm > 180f) norm -= 360f;
             return new ShapeItem(tool, strokeColor, fillColor, strokeWidth, fillStyle, patternType,
                     strokeStyle, opacityPct, blendMode, Math.round(norm), sides, startDeg, sweepDeg,
-                    cornerRadius, textContent, fontSize, textAlign, x1, y1, x2, y2, points, pointCount);
+                    cornerRadius, textContent, fontSize, textAlign, x1, y1, x2, y2, points, pointCount, cap, join, gradientDeg);
+        }
+
+        /** Stroke cap/join copy (lesson 137). */
+        public ShapeItem withCapJoin(io.lvjb.ui.draw.Stroke.Cap newCap, io.lvjb.ui.draw.Stroke.Join newJoin) {
+            return new ShapeItem(tool, strokeColor, fillColor, strokeWidth, fillStyle, patternType,
+                    strokeStyle, opacityPct, blendMode, rotationDeg, sides, startDeg, sweepDeg,
+                    cornerRadius, textContent, fontSize, textAlign, x1, y1, x2, y2, points, pointCount,
+                    newCap, newJoin, gradientDeg);
+        }
+
+        /** Linear-gradient direction copy (lesson 137); NaN = auto bbox diagonal. */
+        public ShapeItem withGradientDeg(float deg) {
+            return new ShapeItem(tool, strokeColor, fillColor, strokeWidth, fillStyle, patternType,
+                    strokeStyle, opacityPct, blendMode, rotationDeg, sides, startDeg, sweepDeg,
+                    cornerRadius, textContent, fontSize, textAlign, x1, y1, x2, y2, points, pointCount,
+                    cap, join, deg);
         }
 
         public ShapeItem withStyle(int strokeCol, int fillCol, float width,
@@ -339,11 +380,11 @@ public final class PaintModel {
                 ny2 = minY + Math.max(28f, fSize * 1.35f);
                 return new ShapeItem(tool, strokeCol, fillCol, width, fill, pat, stroke,
                         opacity, blend, rotationDeg, polySides, startDeg, sweep, radius,
-                        safe, fSize, align, minX, minY, nx2, ny2, points, pointCount);
+                        safe, fSize, align, minX, minY, nx2, ny2, points, pointCount, cap, join, gradientDeg);
             }
             return new ShapeItem(tool, strokeCol, fillCol, width, fill, pat, stroke,
                     opacity, blend, rotationDeg, polySides, startDeg, sweep, radius,
-                    txt, fSize, align, x1, y1, nx2, ny2, points, pointCount);
+                    txt, fSize, align, x1, y1, nx2, ny2, points, pointCount, cap, join, gradientDeg);
         }
 
         public boolean intersectsRect(float rx1, float ry1, float rx2, float ry2) {

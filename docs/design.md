@@ -1667,5 +1667,20 @@ wire IDs; per-type C vtable; facades stay state-only).
     Removed dead buildEllipsePoly/buildSectorPoly/buildCirclePoly. Gate: Java 369/369,
     base-only OK, examples ALL OK (51 checks), ctest 3/3.
 
+137. Paint stroke cap/join + gradient direction selectable (Batch B): ShapeItem gains
+    immutable cap (Stroke.Cap), join (Stroke.Join), gradientDeg (NaN = auto bbox diagonal)
+    via a 26-arg canonical constructor (the 23-arg one delegates with ROUND/ROUND/NaN, so
+    all existing factories/presets keep working). ALL copy methods (translated/resized/
+    withNodeMoved/withArcAngles/withRotation/withStyle) propagate the three fields, plus new
+    withCapJoin/withGradientDeg. makeStroke uses s.cap/s.join (was hardcoded ROUND); makeFill
+    rotates the linear gradient by gradientDeg. UiState + Builder + syncFromDoc carry
+    strokeCap/strokeJoin/gradientDeg; new Store commands selectStrokeCap/selectStrokeJoin/
+    adjustGradientDeg apply to the selected shape; buildShape + nodePath apply them to new
+    shapes. Inspector: a Cap/Join cycling row (Stroke) + a Gradient Angle stepper (Fill,
+    shown for GRADIENT). Regression: PaintComprehensiveExample Phases 9-11 (cap/join hashes
+    differ — red with hardcoded ROUND; gradient 0/45/90/135 differ; cap/join/gradient survive
+    translate/rotate/resize). Gate: Java 369/369, base-only OK, examples ALL OK (57 checks),
+    ctest 3/3.
+
 
 
