@@ -26,11 +26,15 @@ public final class LazyListController {
     int itemHeight = 1;
     int count;
     int overscan;
-    HeightIndex heights;   // Batch 4.1: prefix-sum height index (set by LazyList.column)
+    HeightMap heights;   // Batch 4.1 exact prefix-sum / 4.2 estimated (set by LazyList.column)
 
     final State<Integer> viewportW = State.of(0);
     final State<Integer> viewportH = State.of(0);
     final State<int[]> window = State.of(new int[]{0, -1});
+    /** Batch 4.2: bumped when a row reports a measured height so the estimated index's
+     *  new estimate/totalHeight re-renders the spacers (plain-field mutation alone would
+     *  not recompose — same lesson as TrendApp panRev). */
+    final State<Integer> measureRev = State.of(0);
     private Object viewKey;
 
     /** Bind this controller to a logical view (e.g. a directory). When the key
@@ -96,6 +100,9 @@ public final class LazyListController {
 
     /** Current render window [firstIndex,lastIndex] (inclusive; {0,-1} if empty). */
     public int[] windowRange() { return window.get(); }
+
+    /** The active height map (exact {@link HeightIndex} or {@link EstimatedHeightIndex}). */
+    public HeightMap heightMap() { return heights; }
 
     /** Compose-style anchor: index of the item at the top of the viewport. */
     public int firstVisibleIndex() {

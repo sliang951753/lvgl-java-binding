@@ -15,7 +15,7 @@ package io.lvjb.ui;
  * cannot overflow int. Heights are assumed static for the life of the index
  * (data-driven); rebuild the index if the height function changes.
  */
-public final class HeightIndex {
+public final class HeightIndex implements HeightMap {
     static final int BLOCK = 256;
 
     private final HeightModel model;

@@ -1604,5 +1604,25 @@ wire IDs; per-type C vtable; facades stay state-only).
     to clear dash between strokes). Gate: FrameworkUpgradeTest + Java 359/359,
     base-only OK, examples ALL OK, ctest 3/3.
 
+133. Variable-height ESTIMATED route (Batch 4.2): unknown row heights, measure-and-
+    converge (Compose LazyColumn / SwiftUI List), complementing the exact route (4.1).
+    HeightModel.estimated(initialEstimate[, contentTypeFn]) selects EstimatedHeightIndex,
+    which implements the new HeightMap interface alongside the exact HeightIndex (so
+    LazyList / LazyListController work identically for both). Mechanism: a bounded LRU
+    LinkedHashMap<index,height> (DEFAULT_CAPACITY 64, O(viewport) memory, NOT O(n)) plus a
+    running mean over ALL measurements seeds the estimate for unmeasured rows;
+    totalHeight = cachedSum + (count-cached)*estimate; prefixHeight(i) = i*estimate +
+    Σ_{cached h<i}(measured[h]-estimate); indexAtOffset ≈ y/estimate refined against cached
+    heights. Measurement is PURE JAVA via per-row EventMask.SIZE_CHANGED (no new JNI pull,
+    no upcall): LazyList.column attaches a SIZE_CHANGED handler to each estimated row that
+    calls recordMeasurement and bumps a measureRev State — a plain-field mutation alone
+    would not recompose the spacers (same lesson as TrendApp panRev / lesson 131).
+    contentType keeps a per-type running mean (faster convergence) + estimateForType. The
+    scrollbar approximates then converges (the accepted Compose/SwiftUI trade-off: no O(n)
+    full measurement for a "perfect" scrollbar). Gate: EstimatedHeightIndexTest 6/6 +
+    LazyEstimatedHeightTest 4/4 + LazyEstimatedHeightExample (5000 unknown-height rows,
+    estimate 30→130 converged, bounded mounted 17/8); Java 369/369, base-only OK,
+    examples ALL OK, ctest 3/3.
+
 
 

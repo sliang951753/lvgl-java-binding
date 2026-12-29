@@ -66,10 +66,14 @@ public final class LazyList {
         ctl.count = count;
         ctl.overscan = overscan;
         ctl.itemHeight = model.isUniform() ? model.uniformHeight : 0;
-        ctl.heights = new HeightIndex(model, count);
-        final HeightIndex hi = ctl.heights;
+        ctl.heights = model.isEstimated()
+                ? new EstimatedHeightIndex(model, count)
+                : new HeightIndex(model, count);
+        final HeightMap hi = ctl.heights;
+        final EstimatedHeightIndex ehi = model.isEstimated() ? (EstimatedHeightIndex) hi : null;
         final int n = count, over = overscan;
         return El.scope(() -> {
+            if (ehi != null) ctl.measureRev.get();   // subscribe: re-render spacers on measurement
             int vh = ctl.viewportH.get();
             int[] w = ctl.window.get();
             int first = w[0], last = w[1];
@@ -89,7 +93,17 @@ public final class LazyList {
                 final int idx = i;
                 Object k = keyFn.apply(idx);
                 Object dep = depFn.apply(idx);
-                kids.add(El.scope("lazy-item-" + k, dep, () -> itemBuilder.apply(idx)));
+                kids.add(El.scope("lazy-item-" + k, dep, () -> {
+                    El row = itemBuilder.apply(idx);
+                    if (ehi != null) {
+                        // Measure the laid-out row height -> converge the estimate.
+                        row = row.onValue(EventMask.SIZE_CHANGED, (rw, rh) -> {
+                            ehi.recordMeasurement(idx, rh);
+                            ctl.measureRev.set(ctl.measureRev.get() + 1);
+                        });
+                    }
+                    return row;
+                }));
             }
             long bottomH = hi.totalHeight() - hi.prefixHeight(last + 1);
             kids.add(neutral(El.box().key("lazy-bottom").width(Layout.pct(100))
@@ -136,7 +150,7 @@ public final class LazyList {
         ctl.overscan = overscan;
         ctl.itemHeight = itemWidthPx;
         ctl.heights = new HeightIndex(HeightModel.fixed(itemWidthPx), count);
-        final HeightIndex wi = ctl.heights;
+        final HeightMap wi = ctl.heights;
         final int n = count, over = overscan;
         return El.scope(() -> {
             int vw = ctl.viewportW.get();

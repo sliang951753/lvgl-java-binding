@@ -17,10 +17,21 @@ import java.util.function.IntFunction;
 public final class HeightModel {
     final IntFunction<Integer> heightFn;
     final int uniformHeight;   // >0 for a constant model, else 0
+    final boolean estimated;   // true: heights unknown until measured (Batch 4.2)
+    final int initialEstimate; // starting estimate for the estimated route
+    final IntFunction<Object> contentTypeFn;  // nullable; per-type mean + reuse
 
     private HeightModel(IntFunction<Integer> fn, int uniform) {
+        this(fn, uniform, false, 0, null);
+    }
+
+    private HeightModel(IntFunction<Integer> fn, int uniform, boolean estimated,
+                        int initialEstimate, IntFunction<Object> contentTypeFn) {
         this.heightFn = fn;
         this.uniformHeight = uniform;
+        this.estimated = estimated;
+        this.initialEstimate = initialEstimate;
+        this.contentTypeFn = contentTypeFn;
     }
 
     /** Constant row height (the fixed-height MVP behavior). */
@@ -35,6 +46,24 @@ public final class HeightModel {
         if (heightFn == null) throw new IllegalArgumentException("heightFn != null");
         return new HeightModel(heightFn, 0);
     }
+
+    /** Batch 4.2 estimate-and-converge route: row heights are UNKNOWN until measured.
+     *  {@code initialEstimate} seeds the running mean; as rows report their real height
+     *  (via SIZE_CHANGED) the estimate converges and the scrollbar approximates then
+     *  settles (Compose LazyColumn / SwiftUI List style). Memory is O(viewport). */
+    public static HeightModel estimated(int initialEstimate) {
+        return estimated(initialEstimate, null);
+    }
+
+    /** Estimated route with a {@code contentTypeFn}: rows of the same content type share
+     *  a per-type running mean (faster convergence) and reuse同类子树. */
+    public static HeightModel estimated(int initialEstimate, IntFunction<Object> contentTypeFn) {
+        if (initialEstimate <= 0) throw new IllegalArgumentException("initialEstimate > 0");
+        return new HeightModel(i -> initialEstimate, 0, true, initialEstimate, contentTypeFn);
+    }
+
+    /** True if heights are unknown until measured (estimated route). */
+    public boolean isEstimated() { return estimated; }
 
     /** Row {@code index}'s height in pixels. */
     public int height(int index) {

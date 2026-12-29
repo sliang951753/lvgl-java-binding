@@ -458,6 +458,36 @@ Source: `LazyVariableHeightExample` (5000 rows, 30/50/70px, bounded nodes, exact
 anchor + scrollToIndex far/back); `HeightIndexTest`, `LazyVariableHeightTest`.
 See lesson 125.
 
+## 6i-3. Variable-height ESTIMATED route (Batch 4.2 — unknown row heights)
+
+When row heights are **unknown until laid out** (text wrap, expandable rows, mixed
+cards), use the estimate-and-converge route — the Compose `LazyColumn` / SwiftUI
+`List` analog (vs the exact data-driven route in 6i-2):
+
+```java
+El.lazyColumn(count, HeightModel.estimated(48), overscan, keyFn, itemBuilder);
+// optional contentType: per-type mean (faster convergence) + reuse
+El.lazyColumn(count, HeightModel.estimated(48, i -> rows[i].type), overscan, keyFn, itemBuilder);
+```
+
+- `EstimatedHeightIndex` keeps a **bounded LRU measured cache** (O(viewport), NOT O(n))
+  plus a **running-mean estimate** for unmeasured rows. Total height / scrollbar are
+  approximate until enough rows are measured, then **converge** — the accepted
+  Compose/SwiftUI trade-off (no O(n) full measurement for a "perfect" scrollbar).
+- **Measurement is pure Java**: each mounted row reports its real height via
+  `SIZE_CHANGED` once LVGL lays it out; `LazyList` writes it back and bumps a `measureRev`
+  State so the spacers re-render. **No new JNI method, no upcall.**
+- `scrollToIndex(i)` locates unmeasured rows by estimate, then refines the landing after
+  measurement. `contentType` keeps a per-type running mean (`estimateForType`).
+- Same virtualization budget + memo-skip + keepAlive guarantees as 6i / 6i-2.
+
+Choose the route by scenario: **exact** (6i-2) when heights are computable from data and
+you need a precise scrollbar / `scrollToIndex`; **estimated** (6i-3) when heights are
+genuinely unknown and O(viewport) memory matters.
+
+Source: `LazyEstimatedHeightExample` (5000 unknown-height rows, estimate converges,
+bounded nodes); `EstimatedHeightIndexTest`, `LazyEstimatedHeightTest`. See lesson 133.
+
 ## 6j. Input focus groups: FocusGroupScope
 
 State-driven keypad / encoder / external-keyboard focus — the industrial-HMI

@@ -1,7 +1,7 @@
 # Plan v2 Roadmap — 缺陷加固 + 调试/路由/虚拟化/焦点组
 
 按依赖关系与投入产出比排成 4 阶段 7 批次。严格遵守仓库红线:
-**纯 `java.base`** · **4 方法 JNI** · **零 C→Java upcall** · **Public-API-Only LVGL** ·
+**纯 `java.base`** · **JNI <10 方法(现 5,含 getText)** · **零 C→Java upcall** · **Public-API-Only LVGL** ·
 **append-only Wire ID** · 单批单 commit · 先红后绿 · 先核实再修。
 
 ## 实施状态(已完成)
@@ -136,7 +136,7 @@ CHART_AREA_FILL=152 后顺序追加(复用 OP_UPDATE):
 | 批次 | 内容 | 状态 | 门禁 |
 |---|---|---|---|
 | 4.1 | 不定高精确路线:HeightModel + HeightIndex(分块前缀和)+ Compose 式锚点 | ✅ 完成 | HeightIndexTest 5/5 + LazyVariableHeightTest 4/4 + LazyVariableHeightExample;Java 330/330 |
-| 4.2 | 不定高估算路线(未知行高,实测收敛)+ contentType 复用 | 待做 | — |
+| 4.2 | 不定高估算路线(未知行高,实测收敛)+ contentType 复用 | ✅ 完成 | EstimatedHeightIndexTest 6/6 + LazyEstimatedHeightTest 4/4 + LazyEstimatedHeightExample;lesson 133 |
 | 4.3 | 趋势 C 侧:cursor 懒创建/回收 + update-mode + props 156–158 | 延后(现有 151 已够光标取值) | — |
 | 4.4 | TrendDataSource + min/max 降采样 + ViewportState | ✅ 完成 | DecimatorTest 7/7(minMax+lttb,sourceIndex 回溯) |
 | 4.5 | TrendApp demo(实时 + 历史)+ selftest + SDL 视觉 | ✅ 完成 | selftest 4 分辨率 + SDL 视觉(光标/查询/平移缩放);Java 337/337 |
