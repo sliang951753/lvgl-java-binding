@@ -12,20 +12,40 @@ import io.lvjb.ui.draw.Brush;
 import io.lvjb.ui.draw.DrawScope;
 import io.lvjb.ui.draw.Stroke;
 import io.lvjb.ui.draw.TextStyle;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Supplier;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 class FrameworkUpgradeTest {
 
+    private final List<Host> hosts = new ArrayList<>();
+
+    private Host host(StateStore s, EventDispatcher d, Supplier<El> fn) {
+        Host h = new Host(s, d, fn);
+        hosts.add(h);
+        return h;
+    }
+
+    @AfterEach
+    void tearDown() {
+        // Dispose every host so focus-group DisposableEffect cleanups run; a
+        // standalone textField is focusable and would otherwise leak ACTIVE.
+        for (Host h : hosts) h.dispose();
+        hosts.clear();
+    }
+
     @Test
     void layoutContainersDefaultNonClickableUnlessPointerHandlerAdded() {
         StateStore store = new StateStore();
         EventDispatcher disp = new EventDispatcher();
-        Host host = new Host(store, disp, () -> El.column().key("root").children(
+        Host host = host(store, disp, () -> El.column().key("root").children(
                 El.row().key("plainRow"),
                 El.row().key("clickRow").onClicked(() -> {}),
                 El.column().key("explicitRow").clickable(true)
@@ -40,7 +60,7 @@ class FrameworkUpgradeTest {
     void widgetTransformsAndNonClobberingSlideTimeline() {
         StateStore store = new StateStore();
         EventDispatcher disp = new EventDispatcher();
-        Host host = new Host(store, disp, () -> El.box().key("card")
+        Host host = host(store, disp, () -> El.box().key("card")
                 .x(100).y(200)
                 .translate(10, -20)
                 .rotate(45.5f)
@@ -72,7 +92,7 @@ class FrameworkUpgradeTest {
         StateStore store = new StateStore();
         EventDispatcher disp = new EventDispatcher();
         State<String> text = State.of("Hello");
-        Host host = new Host(store, disp, () -> El.textField(text).key("tf"));
+        Host host = host(store, disp, () -> El.textField(text).key("tf"));
         host.setTextReader(id -> "Hello 世界");
         host.frame();
         Node tf = host.node("tf");
@@ -111,7 +131,7 @@ class FrameworkUpgradeTest {
         EventDispatcher disp = new EventDispatcher();
         final Node[] anchorRef = new Node[1];
         State<Boolean> open = State.of(false);
-        Host host = new Host(store, disp, () -> El.stack().key("root").children(
+        Host host = host(store, disp, () -> El.stack().key("root").children(
                 El.button().key("btn").ref(n -> anchorRef[0] = n).pointerLocal(true),
                 open.get() ? El.popover(true, anchorRef[0], LvAlign.OUT_BOTTOM_LEFT, 0, 4,
                         () -> open.set(false),

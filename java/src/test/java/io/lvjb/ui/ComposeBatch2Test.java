@@ -118,6 +118,9 @@ class ComposeBatch2Test {
         open.set(false);
         host.frame();
         assertEquals(1, FocusGroupScope.activeGroup(), "base focus group restored");
+        // Tear down so the base group's DisposableEffect cleanup restores ACTIVE=0;
+        // otherwise the still-mounted group 1 leaks into later test classes.
+        host.dispose();
     }
 
     @Test

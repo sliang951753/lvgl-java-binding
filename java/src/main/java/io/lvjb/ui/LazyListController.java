@@ -19,6 +19,10 @@ public final class LazyListController {
     Node viewport;
     int scrollX;
     int scrollY;
+    /** Absolute Y offset last commanded by scrollToIndex (resynced from SCROLL
+     *  feedback). Used for relative deltas so consecutive scrollToIndex calls stay
+     *  correct even when native SCROLL feedback lags (first scroll after mount). */
+    int commandedY;
     int itemHeight = 1;
     int count;
     int overscan;
@@ -41,6 +45,7 @@ public final class LazyListController {
             viewKey = key;
             scrollX = 0;
             scrollY = 0;
+            commandedY = 0;
             window.set(new int[]{0, -1});
             if (viewport != null && (prevX != 0 || prevY != 0)) {
                 ByteBuffer b = ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN);
@@ -67,8 +72,12 @@ public final class LazyListController {
                             clamp(idx + vh / Math.max(itemHeight, 1) + overscan, 0, count - 1)};
         int[] cur = window.get();
         if (cur[0] != r[0] || cur[1] != r[1]) window.set(r);
+        // Relative delta from the COMMANDED offset, not the async scrollY feedback:
+        // the first scroll after mount fires before the viewport SCROLL handler is
+        // wired, so scrollY stays stale and a feedback-based delta over-scrolls.
+        int delta = (int) (commandedY - target); // lv_obj_scroll_by: positive = scroll up, negative = scroll down
+        commandedY = (int) target;
         if (viewport != null) {
-            int delta = (int) (scrollY - target); // lv_obj_scroll_by: positive = scroll up, negative = scroll down
             if (delta != 0) {
                 ByteBuffer b = ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN);
                 b.putInt(0);          // x

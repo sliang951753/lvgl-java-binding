@@ -1561,5 +1561,22 @@ wire IDs; per-type C vtable; facades stay state-only).
     337/337, base-only OK, examples ALL OK; SDL verified two series + left C / right
     kPa labels + full time X labels + cursor readout in both units + Y:Auto/Fix.
 
+131. Two post-upgrade regressions: focus-group test isolation + lazy-scroll commanded
+    offset. (a) FOCUS-GROUP ORDER DEPENDENCE: FocusGroupScope.ACTIVE/STACK are global
+    static State; provide() pushes on mount and pops via DisposableEffect cleanup on
+    UNMOUNT. A test that abandons its Host without dispose() leaves the group mounted,
+    leaking ACTIVE into later tests — FocusGroupTest.focusableWithoutScope (asserts
+    activeGroup()==0) passed isolated but failed in the full scan after ComposeBatch2Test's
+    dialog left group 1 active. Fix: dispose hosts (@AfterEach in FocusGroupTest /
+    FrameworkUpgradeTest; host.dispose() at the end of the dialog test) so the cleanups
+    run — NOT weakening the assertion. A standalone textField is focusable (ed86293) and
+    leaks too if undisposed. (b) LAZY ONE-ROW SCROLL: scrollToIndex computed its relative
+    scroll_by delta from ctl.scrollY (async SCROLL feedback). The first scroll after mount
+    fires before the viewport SCROLL handler is wired, so scrollY stays 0; the next
+    scrollToIndex(5001) deltas from 0 and over-scrolls to the bottom (window jumps to
+    [9986,9999]). Fix: track commandedY (the absolute offset last commanded), use it for
+    the delta, and resync it from SCROLL events + bindView reset. Gate: Java 359/359,
+    base-only OK, examples ALL OK, ctest 3/3.
+
 
 

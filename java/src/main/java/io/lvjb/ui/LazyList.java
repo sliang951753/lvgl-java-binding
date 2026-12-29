@@ -105,6 +105,7 @@ public final class LazyList {
                     .ref(node -> ctl.viewport = node)
                     .onValue(EventMask.SCROLL, (sx, sy) -> {
                         ctl.scrollY = sy;
+                        ctl.commandedY = sy;   // resync commanded offset with native truth
                         setWindow(ctl, hi.rangeForViewport(sy, ctl.viewportH.get(), over));
                     })
                     .onValue(EventMask.SIZE_CHANGED, (vw, vh2) -> {

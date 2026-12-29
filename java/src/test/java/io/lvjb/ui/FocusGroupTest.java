@@ -4,6 +4,7 @@ import io.lvjb.runtime.EventDispatcher;
 import io.lvjb.runtime.PropId;
 import io.lvjb.runtime.StateStore;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.function.Supplier;
@@ -17,8 +18,19 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class FocusGroupTest {
 
-    private static Host host(Supplier<El> fn) {
-        return new Host(new StateStore(), new EventDispatcher(), fn);
+    private Host last;
+
+    private Host host(Supplier<El> fn) {
+        last = new Host(new StateStore(), new EventDispatcher(), fn);
+        return last;
+    }
+
+    @AfterEach
+    void tearDown() {
+        // FocusGroupScope.ACTIVE/STACK are global static state. Dispose the host so
+        // its DisposableEffect cleanups pop the group stack and restore ACTIVE —
+        // otherwise a mounted scope leaks into later tests (order-dependent failure).
+        if (last != null) { last.dispose(); last = null; }
     }
 
     @Test
