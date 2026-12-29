@@ -90,6 +90,7 @@ bash tools/run-examples.sh         # every example prints EXAMPLE OK
 | Path | Purpose |
 |---|---|
 | `docs/design.md` | Numbered lessons — institutional memory; add one per batch |
+| `docs/repo-map.md` | Repository map — where things live + which file to touch per task |
 | `docs/usage-manual.md` | API usage + the frame/submit contract |
 | `docs/ui-architecture-guideline.md` | App-level UDF/MVI standard + applicability (§6) |
 | `tools/` | `run-java-tests.sh`, `run-examples.sh`, `check-base-only.sh`, `codegen/` |

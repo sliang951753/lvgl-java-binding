@@ -25,6 +25,8 @@ Java ↔ LVGL binding with a **state-managed architecture** (NOT a 1:1 API mirro
 
 ## Repository layout
 
+> Detailed navigation (key files + which file to touch per task): [`docs/repo-map.md`](docs/repo-map.md).
+
 ```
 native/            C implementation (renderer + port layer + JNI bridge)
   include/lvjb/    Public C API of the binding (the ONLY headers codegen reads
@@ -32,7 +34,7 @@ native/            C implementation (renderer + port layer + JNI bridge)
   include/jni/     Vendored OpenJDK JNI headers (jni.h + win32/linux jni_md.h)
                  so native/cross CMake builds never require a JDK
   src/core/        Platform-independent state-diff applier, registry, render loop
-  src/jni/         Platform-independent 4-method JNI bridge + javac -h ABI header
+  src/jni/         Platform-independent 5-method JNI bridge + javac -h ABI header
   src/port/        Platform adapters (headless, SDL2, Win32; OS primitives in src/port/os/)
 cmake/toolchains/  Cross-compilation toolchains (e.g. aarch64-hanguang.cmake)
 java/              Java side: state model, widget tree, generated types, demos
