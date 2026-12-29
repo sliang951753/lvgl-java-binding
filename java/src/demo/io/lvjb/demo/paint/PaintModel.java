@@ -65,7 +65,8 @@ public final class PaintModel {
         NONE("None"),
         SOLID("Solid"),
         GRADIENT("Gradient"),
-        PATTERN("Pattern");
+        PATTERN("Pattern"),
+        SWEEP("Sweep");
 
         public final String label;
         FillStyle(String label) { this.label = label; }

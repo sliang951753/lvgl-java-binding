@@ -58,11 +58,14 @@ public final class TransitionExample {
         return n;
     }
 
-    /** Pump the Java side for ms of wall time (blocking poll paces idle). */
+    /** Pump the Java side for ms of wall time. A short sleep yields CPU to the
+     *  native lv_tick/animation timer thread — a tight busy-spin starves it and
+     *  loses ANIM_READY/ANIM_CANCEL events (lesson 139). */
     private static void run(RuntimePump pump, int ms) throws InterruptedException {
         long deadline = System.nanoTime() + (long) ms * 1_000_000L;
         while (System.nanoTime() < deadline) {
             pump.tick();
+            Thread.sleep(2);
         }
     }
 

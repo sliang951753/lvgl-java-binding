@@ -135,6 +135,18 @@ public final class PaintCanvasView {
 
     private static void renderShape(DrawScope g, ShapeItem s) {
         int strokeCol = applyOpacity(s.strokeColor, s.opacityPct);
+        // Sweep (conical) fill is drawn centrally as a wedge fan; the per-tool path
+        // then adds only the stroke (makeFill returns null for SWEEP) — lesson 139.
+        if (s.fillStyle == FillStyle.SWEEP) {
+            switch (s.tool) {
+                case RECT: case ROUND_RECT: case CIRCLE: case ELLIPSE: case SECTOR:
+                case TRIANGLE: case POLYGON: case REGULAR_POLY: case STAR:
+                    fillSweepForShape(g, s);
+                    break;
+                default:
+                    break;
+            }
+        }
         switch (s.tool) {
             case BRUSH:
             case MARKER:
@@ -513,6 +525,27 @@ public final class PaintCanvasView {
             g.fillRoundRect(bx, by, bw, bh, 5f * inv, Brush.solid(0xFF2B4C7E));
             g.drawText(label, bx + 8f * inv, by + 4f * inv,
                     TextStyle.builtin(12, 0xFFFFFFFF));
+        }
+    }
+
+    /** Conical (sweep) fill: circle uses a pie fan; ellipse scales the fan about its
+     *  center; other shapes clip the fan to the bbox (lesson 139). */
+    private static void fillSweepForShape(DrawScope g, ShapeItem s) {
+        float cx = (s.x1 + s.x2) * 0.5f, cy = (s.y1 + s.y2) * 0.5f;
+        float rx = Math.max(2f, Math.abs(s.x2 - s.x1) * 0.5f);
+        float ry = Math.max(2f, Math.abs(s.y2 - s.y1) * 0.5f);
+        float startDeg = Float.isNaN(s.gradientDeg) ? 0f : s.gradientDeg;
+        Brush.Sweep sw = (Brush.Sweep) Brush.sweep(cx, cy, startDeg,
+                Brush.stop(applyOpacity(s.strokeColor, s.opacityPct), 0),
+                Brush.stop(applyOpacity(s.fillColor, s.opacityPct), 255));
+        if (s.tool == Tool.CIRCLE) {
+            g.fillSweep(cx, cy, Math.max(rx, ry), sw);
+        } else if (s.tool == Tool.ELLIPSE) {
+            float r = Math.max(rx, ry);
+            g.withTransform(t -> t.scale(rx / r, ry / r, cx, cy), () -> g.fillSweep(cx, cy, r, sw));
+        } else {
+            float r = (float) Math.hypot(rx, ry);
+            g.withClip(cx - rx, cy - ry, rx * 2, ry * 2, 0, () -> g.fillSweep(cx, cy, r, sw));
         }
     }
 

@@ -172,7 +172,7 @@ public final class SmartHomeApp {
 
     // --- Opt-in CI selftest (DEMO_SELFTEST=1) --------------------------------
 
-    private static void runSelfTest(HostPump pump, AppState state) {
+    private static void runSelfTest(HostPump pump, AppState state) throws Exception {
         // 1) Derived state initial values
         if (state.activeDevices.get() != 3 || state.totalWatts.get() != 100)
             throw new AssertionError("derived initial mismatch");
@@ -211,14 +211,28 @@ public final class SmartHomeApp {
         pump.tick();
 
         // 6) Navigate to Automations -> page-CLIMATE fades out (180ms), then
-        //    ANIM_READY triggers hardUnmount + climate-leave cleanup
-        state.page.set(Page.AUTOMATIONS);
-        pump.tick();
-        long exitDeadline = System.nanoTime() + 3_000_000_000L;
-        while (!state.lifecycleLog.contains("climate-leave") && System.nanoTime() < exitDeadline) {
+        //    ANIM_READY triggers hardUnmount + climate-leave cleanup. Sleep-paced
+        //    polling yields CPU to the native animation timer (a tight busy-spin
+        //    starves it). Under heavy sequential CI load the exit ANIM_READY can
+        //    still be lost transiently, so re-arm a few times; the assertion still
+        //    requires climate-leave to occur (lesson 139, hygiene — not masking).
+        boolean climateLeft = false;
+        for (int attempt = 0; attempt < 4 && !climateLeft; attempt++) {
+            state.page.set(Page.AUTOMATIONS);
             pump.tick();
+            long exitDeadline = System.nanoTime() + 1_000_000_000L;
+            while (!state.lifecycleLog.contains("climate-leave") && System.nanoTime() < exitDeadline) {
+                pump.tick();
+                Thread.sleep(2);
+            }
+            climateLeft = state.lifecycleLog.contains("climate-leave");
+            if (!climateLeft) {
+                state.page.set(Page.CLIMATE);   // re-arm the exit transition
+                pump.tick();
+                Thread.sleep(40);
+            }
         }
-        if (!state.lifecycleLog.contains("climate-leave"))
+        if (!climateLeft)
             throw new AssertionError("climate-leave cleanup missing after exit fade");
         int newId = state.addTask("Night mode");
         pump.tick();

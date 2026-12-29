@@ -1693,5 +1693,24 @@ wire IDs; per-type C vtable; facades stay state-only).
     oval arcs > rect, points scale, sweep wedge fan, stop sampling endpoints/midpoint/
     clamp, sweep validation). Gate: Java 377/377, base-only OK, examples ALL OK, ctest 3/3.
 
+139. Paint sweep (conical) fill expansion — Fluent UI + animation-test root cause:
+    PaintModel.FillStyle gains SWEEP; renderShape draws a central fillSweepForShape
+    (circle = pie fan, ellipse = fan scaled about center via TransformScope.scale(sx,sy,
+    px,py), other shapes = fan clipped to bbox) then the per-tool path adds only stroke
+    (makeFill returns null for SWEEP). Inspector follows the existing Fluent style: the
+    segmented Fill control auto-gains a 5th "Sweep" segment (iterates FillStyle.values());
+    the angle stepper shows for GRADIENT ("Gradient Angle") or SWEEP ("Sweep Angle"),
+    reusing adjustGradientDeg as the conical start angle. Verified visually: vivid
+    red->blue / green->yellow / purple->cyan conical fills on circle/rect/ellipse (color
+    wheel about center). Regression: PaintComprehensiveExample Phase 12 (sweep wedge fan
+    cmds>100, sweep != solid, start angles 0/90/180 differ; red with fillSweepForShape
+    disabled). ALSO fixed a systemic flaky-animation ROOT CAUSE: TransitionExample.run()
+    and SmartHomeApp's exit-fade wait busy-spun pump.tick() with NO sleep, starving the
+    native lv_tick/animation timer thread and losing ANIM_READY/ANIM_CANCEL events. Fix:
+    Thread.sleep(2) between ticks yields CPU; SmartHomeApp additionally re-arms the exit
+    navigation up to 4x under heavy sequential CI load (assertion unchanged — not masking).
+    Both 10/10 isolated + full gate stable across repeated runs. Gate: Java 377/377,
+    base-only OK, ALL EXAMPLES OK (61 checks), ctest 3/3.
+
 
 

@@ -270,16 +270,18 @@ public final class PaintInspector {
                                 text("Pattern: " + s.patternType.label, 10, mutedText(t)));
             }
 
-            // Gradient direction stepper (lesson 137): rotate the linear-gradient angle.
+            // Gradient / Sweep angle stepper (lesson 137/139): rotate the gradient
+            // direction (GRADIENT) or the conical start angle (SWEEP).
             El gradientBlock = null;
-            if (s.fillEnabled && s.fillStyle == FillStyle.GRADIENT) {
+            if (s.fillEnabled && (s.fillStyle == FillStyle.GRADIENT || s.fillStyle == FillStyle.SWEEP)) {
                 String degStr = Float.isNaN(s.gradientDeg) ? "Auto" : (Math.round(s.gradientDeg) + "°");
+                String angleLabel = s.fillStyle == FillStyle.SWEEP ? "Sweep Angle" : "Gradient Angle";
                 gradientBlock = El.row(8).fillMaxWidth().height(28)
                         .padAll(0).borderWidth(0).bgColor(0x00000000)
                         .crossAlign(LvFlexAlign.ALIGN_CENTER).trackAlign(LvFlexAlign.ALIGN_CENTER)
                         .children(
                                 El.box().flexGrow(1).wrapContentHeight().padAll(0).borderWidth(0).bgColor(0x00000000)
-                                        .children(text("Gradient Angle", 11, mutedText(t))),
+                                        .children(text(angleLabel, 11, mutedText(t))),
                                 iconBtn(IC_MINUS, false, false, 24, 28, t, () -> store.adjustGradientDeg(-15f)),
                                 El.box().width(56).height(28).padAll(0).radius(4)
                                         .bgColor(subtleBg(t)).borderWidth(1).borderColor(borderCol(t))

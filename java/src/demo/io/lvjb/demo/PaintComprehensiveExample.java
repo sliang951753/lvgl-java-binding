@@ -230,6 +230,20 @@ public final class PaintComprehensiveExample {
         check(styled.withRotation(30).join == Stroke.Join.BEVEL, "rotated must preserve join");
         check(styled.resized(0, 0, 100, 100, 0, 0, 200, 200).gradientDeg == 60f, "resized must preserve gradientDeg");
 
+        // ---- Phase 12: sweep (conical) fill (lesson 139) ----
+        store.loadShapes(List.of(geo(Tool.CIRCLE, FillStyle.SWEEP, PatternType.UP_DIAGONAL, StrokeStyle.NONE, 0, 100, BlendMode.NORMAL)));
+        DisplayList sweepDl = render(store, 1f);
+        check(cmdCount(sweepDl) > 100, "sweep fill must emit a wedge fan (cmds=" + cmdCount(sweepDl) + ")");
+        store.loadShapes(List.of(geo(Tool.CIRCLE, FillStyle.SOLID, PatternType.UP_DIAGONAL, StrokeStyle.NONE, 0, 100, BlendMode.NORMAL)));
+        check(render(store, 1f).contentHash() != sweepDl.contentHash(), "sweep vs solid fill must differ");
+        Set<Integer> sweepAngles = new HashSet<>();
+        for (float deg : new float[]{0f, 90f, 180f}) {
+            store.loadShapes(List.of(geo(Tool.CIRCLE, FillStyle.SWEEP, PatternType.UP_DIAGONAL, StrokeStyle.NONE, 0, 100, BlendMode.NORMAL)
+                    .withGradientDeg(deg)));
+            sweepAngles.add(render(store, 1f).contentHash());
+        }
+        check(sweepAngles.size() == 3, "sweep start angles 0/90/180 must differ");
+
         // ---- Phase 7: native end-to-end render of a full matrix document ----
         NativeBridge.loadLibrary();
         NativeBridge.start(CW, CH, "paint-comprehensive");
