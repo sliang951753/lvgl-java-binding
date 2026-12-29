@@ -29,10 +29,8 @@ public final class PaintInspector {
 
     private PaintInspector() {}
 
-    public static El render(UiState s, PaintStore store, Theme t, int vw) {
+    public static El render(UiState s, PaintStore store, Theme t, PaintOverlays.Anchors anchors) {
         if (!s.inspectorOpen) return null;
-
-        int panelLeft = vw - INSPECTOR_W;
 
         El header = El.row(8).fillMaxWidth().height(42)
                 .padAll(0).padHorizontal(14).borderWidth(0).bgColor(cardBg(t))
@@ -51,11 +49,11 @@ public final class PaintInspector {
                         hDiv(t),
                         transformSection(s, store, t),
                         hDiv(t),
-                        appearanceSection(s, store, t, panelLeft),
+                        appearanceSection(s, store, t, anchors),
                         hDiv(t),
-                        fillSection(s, store, t),
+                        fillSection(s, store, t, anchors),
                         hDiv(t),
-                        strokeSection(s, store, t));
+                        strokeSection(s, store, t, anchors));
 
         return El.row(0).key("paint-inspector")
                 .width(INSPECTOR_W).fillMaxHeight()
@@ -155,17 +153,17 @@ public final class PaintInspector {
 
     // --- #11 Appearance Section (Opacity slider + Blend Mode) ----------------
 
-    private static El appearanceSection(UiState s, PaintStore store, Theme t, int panelLeft) {
+    private static El appearanceSection(UiState s, PaintStore store, Theme t, PaintOverlays.Anchors anchors) {
         El body = null;
         if (s.appearanceOpen) {
             final int sliderW = 114;
-            final int sliderOriginX = panelLeft + 14 + 52 + 8;
 
             El opacitySlider = El.canvas()
                     .width(sliderW).height(20)
                     .prop(PropId.CLICKABLE, 1).prop(PropId.SCROLLABLE, 0)
-                    .onValue(EventMask.PRESSING, (px, py) -> {
-                        float frac = Math.max(0f, Math.min(1f, (px - sliderOriginX) / (float) sliderW));
+                    .pointerLocal(true)
+                    .onValue(EventMask.PRESSING, (lx, ly) -> {
+                        float frac = Math.max(0f, Math.min(1f, lx / (float) sliderW));
                         store.setOpacityPct(Math.round(frac * 100f));
                     })
                     .onReleased(store::releaseOpacityDrag)
@@ -198,7 +196,8 @@ public final class PaintInspector {
                             El.box().width(76).wrapContentHeight().padAll(0).borderWidth(0).bgColor(0x00000000)
                                     .children(text("Blend Mode", 11, mutedText(t))),
                             dropdownField(s.blendMode.label, blendOpen, t,
-                                    () -> store.togglePopover(ActivePopover.BLEND_MENU)));
+                                    () -> store.togglePopover(ActivePopover.BLEND_MENU))
+                                    .ref(n -> anchors.blendBtn = n));
 
             body = El.column(8).fillMaxWidth().wrapContentHeight()
                     .pad(0, 14, 12, 14).borderWidth(0).bgColor(0x00000000)
@@ -212,7 +211,7 @@ public final class PaintInspector {
 
     // --- #12 Fill Section (Toggle, Color/HEX/Eyedropper, 4-way Fill, 5 Patterns)
 
-    private static El fillSection(UiState s, PaintStore store, Theme t) {
+    private static El fillSection(UiState s, PaintStore store, Theme t, PaintOverlays.Anchors anchors) {
         El toggle = togglePill(s.fillEnabled, t, store::toggleFillEnabled);
 
         El body = null;
@@ -222,7 +221,8 @@ public final class PaintInspector {
                     .padAll(0).borderWidth(0).bgColor(0x00000000)
                     .crossAlign(LvFlexAlign.ALIGN_CENTER).trackAlign(LvFlexAlign.ALIGN_CENTER)
                     .children(
-                            colorSwatchBtn(s.fillColor, pickerForFill, t, () -> store.openColorPicker(false)),
+                            colorSwatchBtn(s.fillColor, pickerForFill, t, () -> store.openColorPicker(false))
+                                    .ref(n -> anchors.fillSwatchBtn = n),
                             El.box().flexGrow(1).height(28).padAll(0).padHorizontal(8).radius(4)
                                     .bgColor(subtleBg(t)).borderWidth(1).borderColor(borderCol(t))
                                     .pressedOpa(190).clickable(true).scrollable(false).scrollbarMode(0)
@@ -283,7 +283,7 @@ public final class PaintInspector {
 
     // --- #13 Stroke Section (Toggle, Color/HEX, Width Stepper, Line Style) ---
 
-    private static El strokeSection(UiState s, PaintStore store, Theme t) {
+    private static El strokeSection(UiState s, PaintStore store, Theme t, PaintOverlays.Anchors anchors) {
         El toggle = togglePill(s.strokeEnabled, t, store::toggleStrokeEnabled);
 
         El body = null;
@@ -296,7 +296,8 @@ public final class PaintInspector {
                     .padAll(0).borderWidth(0).bgColor(0x00000000)
                     .crossAlign(LvFlexAlign.ALIGN_CENTER).trackAlign(LvFlexAlign.ALIGN_CENTER)
                     .children(
-                            colorSwatchBtn(s.strokeColor, pickerForStroke, t, () -> store.openColorPicker(true)),
+                            colorSwatchBtn(s.strokeColor, pickerForStroke, t, () -> store.openColorPicker(true))
+                                    .ref(n -> anchors.strokeSwatchBtn = n),
                             El.box().flexGrow(1).height(28).padAll(0).padHorizontal(6).radius(4)
                                     .bgColor(subtleBg(t)).borderWidth(1).borderColor(borderCol(t))
                                     .pressedOpa(190).clickable(true).scrollable(false).scrollbarMode(0)
@@ -316,7 +317,8 @@ public final class PaintInspector {
                             El.box().width(70).wrapContentHeight().padAll(0).borderWidth(0).bgColor(0x00000000)
                                     .children(text("Line Style", 11, mutedText(t))),
                             dropdownField(s.strokeStyle.label, styleOpen, t,
-                                    () -> store.togglePopover(ActivePopover.LINE_STYLE_MENU)));
+                                    () -> store.togglePopover(ActivePopover.LINE_STYLE_MENU))
+                                    .ref(n -> anchors.lineStyleBtn = n));
 
             body = El.column(8).fillMaxWidth().wrapContentHeight()
                     .pad(0, 14, 14, 14).borderWidth(0).bgColor(0x00000000)

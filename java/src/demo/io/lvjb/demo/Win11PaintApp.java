@@ -10,7 +10,7 @@ import io.lvjb.demo.paint.PaintModel.ShapeItem;
 import io.lvjb.demo.paint.PaintModel.StrokeStyle;
 import io.lvjb.demo.paint.PaintModel.Tool;
 import io.lvjb.demo.paint.PaintOverlays;
-import io.lvjb.demo.paint.PaintOverlays.LayoutGeo;
+import io.lvjb.demo.paint.PaintOverlays.Anchors;
 import io.lvjb.demo.paint.PaintStore;
 import io.lvjb.demo.paint.PaintStore.ActivePopover;
 import io.lvjb.demo.paint.PaintStore.UiState;
@@ -63,6 +63,7 @@ public final class Win11PaintApp {
             PaintTheme.initFonts();
 
             PaintStore paint = new PaintStore();
+            Anchors anchors = new Anchors();
             StateStore renderStore = new StateStore();
             EventDispatcher dispatcher = new EventDispatcher();
             final Host[] hostRef = new Host[1];
@@ -76,8 +77,8 @@ public final class Win11PaintApp {
                 int curW = liveW > 0 ? liveW : vw;
                 int curH = liveH > 0 ? liveH : vh;
 
-                LayoutGeo geo = new LayoutGeo(curW, curH, s.inspectorOpen);
-                int workW = Math.max(240, geo.workRight - RAIL_W);
+                int workRight = s.inspectorOpen ? (curW - INSPECTOR_W) : curW;
+                int workW = Math.max(240, workRight - RAIL_W);
                 int workH = Math.max(200, curH - TOP_H);
 
                 float zoom = s.zoomPct / 100f;
@@ -93,18 +94,18 @@ public final class Win11PaintApp {
                         .bgColor(backdrop(t))
                         .scrollable(false).scrollbarMode(0)
                         .children(
-                                workspace(s, paint, t, originX, originY, localX, localY,
+                                workspace(s, paint, t, anchors, originX, originY, localX, localY,
                                         visW, visH, zoom, workW, workH).flexGrow(1),
-                                PaintInspector.render(s, paint, t, curW));
+                                PaintInspector.render(s, paint, t, anchors));
 
                 return ThemeScope.provide(t, () ->
                         Scaffold.builder()
                                 .background(backdrop(t))
-                                .topBar(topBar(s, paint, t))
-                                .sideBar(toolRail(s, paint, t))
+                                .topBar(topBar(s, paint, t, anchors))
+                                .sideBar(toolRail(s, paint, t, anchors))
                                 .body(centerAndInspector)
                                 .snackbar(SnackbarHost.host(paint.snackbar, LvAlign.TOP_MID, TOP_H + 10))
-                                .dialog(PaintOverlays.render(s, paint, t, geo))
+                                .dialog(PaintOverlays.render(s, paint, t, anchors))
                                 .build());
             }, HostPump.DEFAULT_EVENT_BUF_RECORDS)) {
                 hostRef[0] = pump.host();
@@ -131,7 +132,7 @@ public final class Win11PaintApp {
 
     // --- #1-#2 Top Command Bar (48px) ----------------------------------------
 
-    private static El topBar(UiState s, PaintStore store, Theme t) {
+    private static El topBar(UiState s, PaintStore store, Theme t, Anchors anchors) {
         El brand = El.row(8).wrapContentSize().padAll(0).borderWidth(0).bgColor(0x00000000)
                 .crossAlign(LvFlexAlign.ALIGN_CENTER).trackAlign(LvFlexAlign.ALIGN_CENTER)
                 .children(
@@ -161,6 +162,7 @@ public final class Win11PaintApp {
                 .mainAlign(LvFlexAlign.ALIGN_CENTER)
                 .crossAlign(LvFlexAlign.ALIGN_CENTER).trackAlign(LvFlexAlign.ALIGN_CENTER)
                 .pressedOpa(190).clickable(true).scrollable(false).scrollbarMode(0)
+                .ref(n -> anchors.infoPill = n)
                 .onClicked(() -> store.togglePopover(ActivePopover.RESIZE_FLYOUT))
                 .children(
                         El.scope(() -> {
@@ -216,7 +218,7 @@ public final class Win11PaintApp {
 
     // --- #3-#4 Left Layered Tool Rail (64px) + Curves/Shapes Drawer Triggers -
 
-    private static El toolRail(UiState s, PaintStore store, Theme t) {
+    private static El toolRail(UiState s, PaintStore store, Theme t, Anchors anchors) {
         El[] navTiles = new El[NAV_TOOLS.length];
         for (int i = 0; i < NAV_TOOLS.length; i++) {
             navTiles[i] = toolTile(NAV_TOOLS[i], !s.eyedropperActive && s.activeTool == NAV_TOOLS[i], store, t);
@@ -232,9 +234,11 @@ public final class Win11PaintApp {
         boolean shapeActive = !s.eyedropperActive && s.activeTool.isShape();
 
         El curvesTrigger = drawerTriggerTile("Curves", IC_BEZIER, curveActive || curvesOpen,
-                s.activeTool.isCurve() ? s.activeTool : null, ActivePopover.CURVES_DRAWER, store, t);
+                s.activeTool.isCurve() ? s.activeTool : null, ActivePopover.CURVES_DRAWER, store, t)
+                .ref(n -> anchors.curvesBtn = n);
         El shapesTrigger = drawerTriggerTile("Shapes", IC_SHAPES, shapeActive || shapesOpen,
-                s.activeTool.isShape() ? s.activeTool : null, ActivePopover.SHAPES_DRAWER, store, t);
+                s.activeTool.isShape() ? s.activeTool : null, ActivePopover.SHAPES_DRAWER, store, t)
+                .ref(n -> anchors.shapesBtn = n);
 
         El railContent = El.column(4)
                 .flexGrow(1).fillMaxHeight()
@@ -319,7 +323,7 @@ public final class Win11PaintApp {
 
     // --- #7-#8 Center Workspace + Zoom Capsule + Collapsed Inspector Reopen --
 
-    private static El workspace(UiState s, PaintStore store, Theme t,
+    private static El workspace(UiState s, PaintStore store, Theme t, Anchors anchors,
                                 int originX, int originY, int localX, int localY,
                                 int visW, int visH, float zoom, int workW, int workH) {
         El artboardFrame = El.box().key("paint-artboard")
@@ -353,6 +357,7 @@ public final class Win11PaintApp {
                                 .mainAlign(LvFlexAlign.ALIGN_CENTER)
                                 .crossAlign(LvFlexAlign.ALIGN_CENTER).trackAlign(LvFlexAlign.ALIGN_CENTER)
                                 .pressedOpa(185).clickable(true).scrollable(false).scrollbarMode(0)
+                                .ref(n -> anchors.zoomPctBtn = n)
                                 .onClicked(() -> store.togglePopover(ActivePopover.ZOOM_MENU))
                                 .children(
                                         text(s.zoomPct + "%", 12, zoomMenuOpen ? t.accent : t.text),

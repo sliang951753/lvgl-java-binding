@@ -8,6 +8,7 @@ import io.lvjb.demo.paint.PaintStore.UiState;
 import io.lvjb.generated.LvAlign;
 import io.lvjb.generated.LvFlexAlign;
 import io.lvjb.runtime.EventMask;
+import io.lvjb.runtime.Node;
 import io.lvjb.runtime.PropId;
 import io.lvjb.ui.AnimTimeline;
 import io.lvjb.ui.DialogHost;
@@ -54,44 +55,37 @@ public final class PaintOverlays {
 
     private PaintOverlays() {}
 
-    /** Exact screen coordinates for V2 flyout anchoring across any window size. */
-    public static final class LayoutGeo {
-        public final int vw, vh;
-        public final int workRight;
-        public final int zoomCapsuleTop, zoomPctCenterX;
-        public final int infoPillRight;
-
-        public LayoutGeo(int vw, int vh, boolean inspectorOpen) {
-            this.vw = vw;
-            this.vh = vh;
-            this.workRight = inspectorOpen ? (vw - INSPECTOR_W) : vw;
-            // Zoom capsule at BOTTOM_RIGHT of center workspace: x(-16), y(-16), h=36
-            this.zoomCapsuleTop = vh - 16 - 36;
-            // Items from right of capsule: pad(6) + Fit(36) + gap(2) + sep(1) + gap(2) + plus(28) + gap(2) + pct(68)/2
-            this.zoomPctCenterX = workRight - 16 - (6 + 36 + 2 + 1 + 2 + 28 + 2 + ZOOM_PCT_BTN_W / 2);
-            // Top bar info pill right edge: padRight(12) + themeSwitch(42) + gap(10) = 64px from vw
-            this.infoPillRight = vw - 64;
-        }
+    /** Live runtime {@link Node} refs for every popup/flyout trigger button
+     *  so {@link El#alignTo} positions each popup directly against its anchor. */
+    public static final class Anchors {
+        public Node curvesBtn;
+        public Node shapesBtn;
+        public Node infoPill;
+        public Node zoomPctBtn;
+        public Node blendBtn;
+        public Node lineStyleBtn;
+        public Node fillSwatchBtn;
+        public Node strokeSwatchBtn;
     }
 
-    public static El render(UiState s, PaintStore store, Theme t, LayoutGeo geo) {
+    public static El render(UiState s, PaintStore store, Theme t, Anchors anchors) {
         switch (s.popover) {
             case CURVES_DRAWER:
-                return lightDismissLayer(store, curvesDrawerFlyout(s, store, t, geo));
+                return lightDismissLayer(store, curvesDrawerFlyout(s, store, t, anchors));
             case SHAPES_DRAWER:
-                return lightDismissLayer(store, shapesDrawerFlyout(s, store, t, geo));
+                return lightDismissLayer(store, shapesDrawerFlyout(s, store, t, anchors));
             case COLOR_PICKER:
-                return lightDismissLayer(store, colorPickerFlyout(s, store, t, geo));
+                return lightDismissLayer(store, colorPickerFlyout(s, store, t, anchors));
             case TEXT_EDITOR:
                 return textEditorModal(s, store, t);
             case BLEND_MENU:
-                return lightDismissLayer(store, blendMenuFlyout(s, store, t, geo));
+                return lightDismissLayer(store, blendMenuFlyout(s, store, t, anchors));
             case LINE_STYLE_MENU:
-                return lightDismissLayer(store, lineStyleMenuFlyout(s, store, t, geo));
+                return lightDismissLayer(store, lineStyleMenuFlyout(s, store, t, anchors));
             case ZOOM_MENU:
-                return lightDismissLayer(store, zoomMenuFlyout(s, store, t, geo));
+                return lightDismissLayer(store, zoomMenuFlyout(s, store, t, anchors));
             case RESIZE_FLYOUT:
-                return lightDismissLayer(store, resizeCanvasFlyout(s, store, t, geo));
+                return lightDismissLayer(store, resizeCanvasFlyout(s, store, t, anchors));
             case GALLERY_MODAL:
                 return galleryModal(s, store, t);
             case CONFIRM_CLEAR:
@@ -116,14 +110,10 @@ public final class PaintOverlays {
 
     // --- Issue #6: Separated Curves Popup & Shapes Popup ---------------------
 
-    private static El curvesDrawerFlyout(UiState s, PaintStore store, Theme t, LayoutGeo geo) {
-        int cardW = 252;
-        int cardX = RAIL_W + 8;
-        int cardY = Math.max(TOP_H + 12, geo.vh - 310);
-
+    private static El curvesDrawerFlyout(UiState s, PaintStore store, Theme t, Anchors anchors) {
         return El.column(10).key("paint-curves-drawer")
-                .x(cardX).y(cardY).width(cardW).wrapContentHeight()
-                .align(LvAlign.TOP_LEFT)
+                .width(252).wrapContentHeight()
+                .alignTo(anchors.curvesBtn, LvAlign.OUT_RIGHT_TOP, 8, -4, true)
                 .padAll(14).radius(8)
                 .bgColor(cardBg(t))
                 .borderWidth(1).borderColor(borderCol(t))
@@ -141,14 +131,10 @@ public final class PaintOverlays {
                         drawerCategory("Curves (stroke auto-enabled)", CURVE_TOOLS, s, store, t));
     }
 
-    private static El shapesDrawerFlyout(UiState s, PaintStore store, Theme t, LayoutGeo geo) {
-        int cardW = 308;
-        int cardX = RAIL_W + 8;
-        int cardY = Math.max(TOP_H + 12, geo.vh - 280);
-
+    private static El shapesDrawerFlyout(UiState s, PaintStore store, Theme t, Anchors anchors) {
         return El.column(10).key("paint-shapes-drawer")
-                .x(cardX).y(cardY).width(cardW).wrapContentHeight()
-                .align(LvAlign.TOP_LEFT)
+                .width(308).wrapContentHeight()
+                .alignTo(anchors.shapesBtn, LvAlign.OUT_RIGHT_TOP, 8, -4, true)
                 .padAll(14).radius(8)
                 .bgColor(cardBg(t))
                 .borderWidth(1).borderColor(borderCol(t))
@@ -247,7 +233,7 @@ public final class PaintOverlays {
 
     // --- Color Picker Flyout (anchored left of Right Inspector) --------------
 
-    private static El colorPickerFlyout(UiState s, PaintStore store, Theme t, LayoutGeo geo) {
+    private static El colorPickerFlyout(UiState s, PaintStore store, Theme t, Anchors anchors) {
         final int cardW = 248;
         final int cardH = 316;
         final int pad = 14;
@@ -255,9 +241,9 @@ public final class PaintOverlays {
         final int svH = 140;
         final int barH = 14;
 
-        int cardX = clampInt(geo.workRight - cardW - 10, RAIL_W + 12, geo.vw - cardW - 12);
-        int cardY = clampInt(s.editingStrokeColor ? geo.vh - cardH - 24 : geo.vh - cardH - 110,
-                TOP_H + 12, geo.vh - cardH - 12);
+        Node swatchAnchor = s.editingStrokeColor ? anchors.strokeSwatchBtn : anchors.fillSwatchBtn;
+        int alignEdge = s.editingStrokeColor ? LvAlign.OUT_LEFT_BOTTOM : LvAlign.OUT_LEFT_MID;
+        int ofsY = 0;
 
         int pureHueArgb = hsvToArgb(s.pickerHue, 1f, 1f, 255);
         int activeArgb = s.activePickerColor();
@@ -355,8 +341,8 @@ public final class PaintOverlays {
                         rgbCell("B", b, 2, store, t));
 
         return El.column(10).key("paint-color-picker")
-                .x(cardX).y(cardY).size(cardW, cardH)
-                .align(LvAlign.TOP_LEFT)
+                .size(cardW, cardH)
+                .alignTo(swatchAnchor, alignEdge, -22, ofsY, true)
                 .padAll(pad).radius(8)
                 .bgColor(cardBg(t))
                 .borderWidth(1).borderColor(borderCol(t))
@@ -396,24 +382,18 @@ public final class PaintOverlays {
 
     // --- #11 Blend Mode & #13 Line Style Dropdowns ---------------------------
 
-    private static El blendMenuFlyout(UiState s, PaintStore store, Theme t, LayoutGeo geo) {
-        int menuW = 146;
-        int menuX = clampInt(geo.vw - 14 - menuW, 12, geo.vw - menuW - 12);
-        int menuY = Math.min(geo.vh - 120, TOP_H + 300);
+    private static El blendMenuFlyout(UiState s, PaintStore store, Theme t, Anchors anchors) {
         BlendMode[] modes = BlendMode.values();
         El[] opts = new El[modes.length];
         for (int i = 0; i < modes.length; i++) {
             BlendMode m = modes[i];
             opts[i] = menuOption(m.label, s.blendMode == m, t, () -> store.selectBlendMode(m));
         }
-        return flyoutMenuCard("paint-blend-menu", menuX, menuY, menuW, t, opts);
+        return flyoutMenuCard("paint-blend-menu", anchors.blendBtn, LvAlign.OUT_BOTTOM_RIGHT, 0, 4, 146, t, opts);
     }
 
-    private static El lineStyleMenuFlyout(UiState s, PaintStore store, Theme t, LayoutGeo geo) {
-        int menuW = 146;
-        int menuX = clampInt(geo.vw - 14 - menuW, 12, geo.vw - menuW - 12);
-        int menuY = Math.max(TOP_H + 12, geo.vh - 156);
-        return flyoutMenuCard("paint-linestyle-menu", menuX, menuY, menuW, t,
+    private static El lineStyleMenuFlyout(UiState s, PaintStore store, Theme t, Anchors anchors) {
+        return flyoutMenuCard("paint-linestyle-menu", anchors.lineStyleBtn, LvAlign.OUT_TOP_RIGHT, 0, -4, 146, t,
                 menuOption("Solid", s.strokeStyle == StrokeStyle.SOLID, t, () -> store.selectStrokeStyle(StrokeStyle.SOLID)),
                 menuOption("Dashed", s.strokeStyle == StrokeStyle.DASHED, t, () -> store.selectStrokeStyle(StrokeStyle.DASHED)),
                 menuOption("Dotted", s.strokeStyle == StrokeStyle.DOTTED, t, () -> store.selectStrokeStyle(StrokeStyle.DOTTED)));
@@ -421,25 +401,20 @@ public final class PaintOverlays {
 
     // --- #8 Zoom Preset Menu -------------------------------------------------
 
-    private static El zoomMenuFlyout(UiState s, PaintStore store, Theme t, LayoutGeo geo) {
-        int menuW = 104;
+    private static El zoomMenuFlyout(UiState s, PaintStore store, Theme t, Anchors anchors) {
         int count = PaintStore.ZOOM_STEPS.length;
-        int menuH = 12 + count * 30 + (count - 1) * 2;
-        int menuX = clampInt(geo.zoomPctCenterX - menuW / 2, RAIL_W + 12, geo.workRight - menuW - 12);
-        int menuY = Math.max(TOP_H + 8, geo.zoomCapsuleTop - menuH - 6);
-
         El[] items = new El[count];
         for (int i = 0; i < count; i++) {
             int pct = PaintStore.ZOOM_STEPS[i];
             items[i] = menuOption(pct + "%", s.zoomPct == pct, t, () -> store.setZoomPct(pct));
         }
-        return flyoutMenuCard("paint-zoom-menu", menuX, menuY, menuW, t, items);
+        return flyoutMenuCard("paint-zoom-menu", anchors.zoomPctBtn, LvAlign.OUT_TOP_MID, 0, -8, 104, t, items);
     }
 
-    private static El flyoutMenuCard(String key, int x, int y, int w, Theme t, El... items) {
+    private static El flyoutMenuCard(String key, Node anchor, int alignEdge, int ofsX, int ofsY, int w, Theme t, El... items) {
         return El.column(2).key(key)
-                .x(x).y(y).width(w).wrapContentHeight()
-                .align(LvAlign.TOP_LEFT)
+                .width(w).wrapContentHeight()
+                .alignTo(anchor, alignEdge, ofsX, ofsY, true)
                 .padAll(6).radius(8)
                 .bgColor(cardBg(t))
                 .borderWidth(1).borderColor(borderCol(t))
@@ -464,10 +439,8 @@ public final class PaintOverlays {
 
     // --- #2 Resize Canvas Flyout ---------------------------------------------
 
-    private static El resizeCanvasFlyout(UiState s, PaintStore store, Theme t, LayoutGeo geo) {
+    private static El resizeCanvasFlyout(UiState s, PaintStore store, Theme t, Anchors anchors) {
         int cardW = 280;
-        int cardX = clampInt(geo.infoPillRight - cardW, 12, geo.vw - cardW - 12);
-        int cardY = TOP_H + 6;
 
         El[] presetChips = new El[CANVAS_PRESETS.length];
         for (int i = 0; i < CANVAS_PRESETS.length; i++) {
@@ -491,8 +464,8 @@ public final class PaintOverlays {
         }
 
         return El.column(10).key("paint-resize-flyout")
-                .x(cardX).y(cardY).width(cardW).wrapContentHeight()
-                .align(LvAlign.TOP_LEFT)
+                .width(cardW).wrapContentHeight()
+                .alignTo(anchors.infoPill, LvAlign.OUT_BOTTOM_RIGHT, 0, 8, true)
                 .padAll(14).radius(8)
                 .bgColor(cardBg(t))
                 .borderWidth(1).borderColor(borderCol(t))

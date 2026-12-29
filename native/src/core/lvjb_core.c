@@ -30,6 +30,10 @@
 #include <stdio.h>
 #include <string.h>
 
+static void queue_align_to(uint32_t node_id, uint32_t anchor_id,
+                           uint8_t align, uint8_t clamp,
+                           int32_t ofs_x, int32_t ofs_y);
+
 /* --- little-endian cursor ------------------------------------------------ */
 
 typedef struct {
@@ -311,31 +315,7 @@ static bool apply_generic_prop(uint32_t id, lv_obj_t *obj, uint16_t prop, const 
             memcpy(&anchor_id, v->blob, 4);
             memcpy(&ofs_x, v->blob + 8, 4);
             memcpy(&ofs_y, v->blob + 12, 4);
-            lv_obj_t *anchor = anchor_id == LVJB_PARENT_SCREEN
-                             ? lv_screen_active() : lvjb_registry_get(anchor_id);
-            if (!anchor) return true;
-            lv_obj_update_layout(anchor);
-            lv_obj_update_layout(obj);
-            lv_obj_align_to(obj, anchor, (lv_align_t)align, ofs_x, ofs_y);
-            if (clamp) {
-                lv_obj_update_layout(obj);
-                lv_display_t *disp = lv_display_get_default();
-                int32_t sw = disp ? lv_display_get_horizontal_resolution(disp) : 0;
-                int32_t sh = disp ? lv_display_get_vertical_resolution(disp) : 0;
-                lv_area_t coords;
-                lv_obj_get_coords(obj, &coords);
-                int32_t dx = 0, dy = 0;
-                if (sw > 0) {
-                    if (coords.x2 > sw - 6) dx = (sw - 6) - coords.x2;
-                    if (coords.x1 + dx < 6) dx = 6 - coords.x1;
-                }
-                if (sh > 0) {
-                    if (coords.y2 > sh - 6) dy = (sh - 6) - coords.y2;
-                    if (coords.y1 + dy < 6) dy = 6 - coords.y1;
-                }
-                if (dx || dy)
-                    lv_obj_set_pos(obj, lv_obj_get_x(obj) + dx, lv_obj_get_y(obj) + dy);
-            }
+            queue_align_to(id, anchor_id, align, clamp, ofs_x, ofs_y);
             return true;
         }
         case LVJB_PROP_POINTER_LOCAL:
@@ -343,6 +323,79 @@ static bool apply_generic_prop(uint32_t id, lv_obj_t *obj, uint16_t prop, const 
             return true;
         default: return false;
     }
+}
+
+/* Deferred ALIGN_TO queue: evaluated at the end of lvjb_apply_batch() after
+ * all child CREATE/UPDATE ops in the same batch have run so wrap-content
+ * popups (OUT_TOP_*, OUT_LEFT_BOTTOM, etc.) are measured at their final size. */
+typedef struct {
+    uint32_t node_id;
+    uint32_t anchor_id;
+    uint8_t  align;
+    uint8_t  clamp;
+    int32_t  ofs_x;
+    int32_t  ofs_y;
+} pending_align_t;
+
+#define MAX_PENDING_ALIGN 32
+static pending_align_t g_pending_align[MAX_PENDING_ALIGN];
+static uint32_t        g_pending_align_count = 0;
+
+static void apply_align_to_now(const pending_align_t *pa)
+{
+    lv_obj_t *obj = lvjb_registry_get(pa->node_id);
+    if (!obj) return;
+    lv_obj_t *anchor = pa->anchor_id == LVJB_PARENT_SCREEN
+                     ? lv_screen_active() : lvjb_registry_get(pa->anchor_id);
+    if (!anchor) return;
+    lv_obj_update_layout(anchor);
+    lv_obj_update_layout(obj);
+    lv_obj_align_to(obj, anchor, (lv_align_t)pa->align, pa->ofs_x, pa->ofs_y);
+    if (pa->clamp) {
+        lv_obj_update_layout(obj);
+        lv_display_t *disp = lv_display_get_default();
+        int32_t sw = disp ? lv_display_get_horizontal_resolution(disp) : 0;
+        int32_t sh = disp ? lv_display_get_vertical_resolution(disp) : 0;
+        lv_area_t coords;
+        lv_obj_get_coords(obj, &coords);
+        int32_t dx = 0, dy = 0;
+        if (sw > 0) {
+            if (coords.x2 > sw - 6) dx = (sw - 6) - coords.x2;
+            if (coords.x1 + dx < 6) dx = 6 - coords.x1;
+        }
+        if (sh > 0) {
+            if (coords.y2 > sh - 6) dy = (sh - 6) - coords.y2;
+            if (coords.y1 + dy < 6) dy = 6 - coords.y1;
+        }
+        if (dx || dy)
+            lv_obj_set_pos(obj, lv_obj_get_x(obj) + dx, lv_obj_get_y(obj) + dy);
+    }
+}
+
+static void queue_align_to(uint32_t node_id, uint32_t anchor_id,
+                           uint8_t align, uint8_t clamp,
+                           int32_t ofs_x, int32_t ofs_y)
+{
+    pending_align_t entry = { node_id, anchor_id, align, clamp, ofs_x, ofs_y };
+    for (uint32_t i = 0; i < g_pending_align_count; i++) {
+        if (g_pending_align[i].node_id == node_id) {
+            g_pending_align[i] = entry;
+            return;
+        }
+    }
+    if (g_pending_align_count < MAX_PENDING_ALIGN) {
+        g_pending_align[g_pending_align_count++] = entry;
+    } else {
+        apply_align_to_now(&entry);
+    }
+}
+
+static void flush_pending_align(void)
+{
+    for (uint32_t i = 0; i < g_pending_align_count; i++) {
+        apply_align_to_now(&g_pending_align[i]);
+    }
+    g_pending_align_count = 0;
 }
 
 /* --- value decoding ------------------------------------------------------- */
@@ -793,9 +846,10 @@ int lvjb_apply_batch(const void *buf, uint32_t len)
                 version, LVJB_BATCH_SCHEMA_VERSION);
         return -3;
     }
+    g_pending_align_count = 0;
     for (uint16_t i = 0; i < op_count; i++) {
         uint8_t op = rd_u8(&c);
-        if (c.bad) return -4;
+        if (c.bad) { g_pending_align_count = 0; return -4; }
         int rc;
         /* Java-originated mutations must not echo events back (feedback
          * loop suppression, design-events-and-vector.md §1.4) */
@@ -812,10 +866,12 @@ int lvjb_apply_batch(const void *buf, uint32_t len)
             default:
                 fprintf(stderr, "lvjb: unknown op %u\n", op);
                 lvjb_events_suppress_pop();
+                g_pending_align_count = 0;
                 return -4;
         }
         lvjb_events_suppress_pop();
-        if (rc != 0) return rc;
+        if (rc != 0) { g_pending_align_count = 0; return rc; }
     }
+    flush_pending_align();
     return 0;
 }
