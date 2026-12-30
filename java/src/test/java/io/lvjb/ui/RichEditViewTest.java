@@ -64,6 +64,8 @@ class RichEditViewTest {
         El smallRe = smallTree.children.get(1).children.get(0);   // full: viewport > RichEdit
         int smallCount = spanCount((byte[]) smallRe.props.get(PropId.SPANS));
         assertTrue(smallCount >= 100, "full render must include all lines, got " + smallCount);
+        // lesson 154: pointer payload must be widget-local (scroll-aware) or tap lands wrong
+        assertEquals(1, smallRe.props.get(PropId.POINTER_LOCAL), "RichEdit needs pointerLocal(true)");
 
         // huge file (> FULL_RENDER_MAX) -> viewport > content > [topSpacer, re, bottomSpacer]
         EditorModel huge = EditorModel.of(lines(2000));
@@ -76,6 +78,16 @@ class RichEditViewTest {
         int hugeCount = spanCount((byte[]) hugeRe.props.get(PropId.SPANS));
         assertTrue(hugeCount < 200, "virtualized render must be bounded, got " + hugeCount);
         assertTrue(hugeCount < smallCount, "huge file renders far fewer spans than the small full doc");
+        assertEquals(1, hugeRe.props.get(PropId.POINTER_LOCAL), "virtualized RichEdit needs pointerLocal(true)");
+    }
+
+    /** lesson 154: scrolled virtualized window — relative pointer maps via renderFirst. */
+    @Test void pointerToPositionVirtualizedScrolled() {
+        EditorModel m = EditorModel.of(lines(2000));
+        RichEditController c = new RichEditController(); c.lineHeight = 24; c.advance = 11;
+        c.scrollLine.set(100);                       // scrolled deep; overscan=max(vc,8)=10 -> renderFirst=90
+        int[] p = RichEditView.pointerToPosition(c, m, 240, 0, 240);  // 10 lines into the rendered window
+        assertEquals(100, p[0]);                     // renderFirst(90) + 240/24(10)
     }
 
     private static String lines(int n) {

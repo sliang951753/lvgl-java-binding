@@ -1974,5 +1974,22 @@ wire IDs; per-type C vtable; facades stay state-only).
     Ln8/Col17; long-press drag -> selection band behind 'private int count = 0;'. Gate: Java
     403, ALL EXAMPLES OK, base-only OK, ctest 3/3.
 
+154. RichEdit B5 — tap-after-scroll landed on the wrong line (user). Root cause: the RichEdit
+    El never set pointerLocal(true), so POINTER_LOCAL(169) was absent and the C trampoline
+    reported ABSOLUTE screen pointer coords (local_coords=0). pointerToPosition then computed
+    line = absolute_y/lineHeight, ignoring both the widget origin and the scroll offset — taps
+    after scrolling landed ~scrollLine lines too high (and on blank lines col clamped to 0,
+    masking the x error). Fix: add .pointerLocal(true) to the RichEdit El so payload = pointer
+    minus obj->coords (which reflect ancestor scroll); the existing renderFirst + y/lh math is
+    then correct in both full and virtualized modes. Verified live: scroll to top15, tap near
+    viewport top -> Ln17 (=top+2). Regression: assert POINTER_LOCAL==1 on the rendered RichEdit
+    (full + virtualized) + pointerToPositionVirtualizedScrolled (renderFirst offset).
+    WORKFLOW LESSON (costly): tools/run-examples.sh only RUNS examples — it does NOT compile.
+    tools/run-java-tests.sh is what compiles main->build/classes, examples->build/example-classes,
+    demos, tests. Editing Java then running only run-examples.sh executes STALE classes; the
+    pointerLocal fix appeared to "not work" purely because it was never compiled. Always run
+    run-java-tests.sh after Java edits before visual verification. Gate: Java 404, ALL EXAMPLES
+    OK, base-only OK, ctest 3/3.
+
 
 

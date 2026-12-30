@@ -130,7 +130,7 @@ public final class RichEditView {
                 .spans(spansBlob)
                 .cursorPos(Display.cursorPos(Math.max(0, curLineArg), m.cursorCol(), curVisible, fontSize))
                 .selectionRects(Display.selectionRects(sel.toArray(new int[0][])))
-                .focusable();
+                .focusable().pointerLocal(true);   // pointer payload relative to obj (scroll-aware), lesson 154
         if (onKey != null) re = re.onKey(onKey);
         if (metricsPull > 0) re = re.fontMetrics(metricsPull);
         // pointer interaction (lesson 153): tap=cursor, long-press+drag=selection
