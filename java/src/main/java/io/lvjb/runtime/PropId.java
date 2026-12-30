@@ -301,6 +301,12 @@ public final class PropId {
     // --- B1 (lesson 142): RichEdit font family (append-only) ---
     /** STR: FontRegistry name/chain for a RichEdit (default "mono"). */
     public static final int FONT_FAMILY        = 175;
+    // --- B2 (lesson 143): incremental span editing (append-only) ---
+    /** BLOB: index u16|argb u32|fontSize u16|flags u16|len u16|utf8. Replace span at
+     *  index (index==count appends). Use {@link Display#spanAt}. */
+    public static final int SPAN_SET_AT        = 176;
+    /** I32 index: delete the span at index (shifts others). */
+    public static final int SPAN_DELETE_AT     = 177;
 
     /** Encode an {@link #ALIGN_TO} descriptor blob. */
     public static byte[] alignTo(int anchorNodeId, int lvAlign, int ofsX, int ofsY, boolean clamp) {

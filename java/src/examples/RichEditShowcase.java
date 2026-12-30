@@ -70,6 +70,18 @@ public final class RichEditShowcase {
             for (int i = 0; i < 100000; i++) Thread.sleep(16);   // SDL screenshot inspection
         }
 
+        // B2 (lesson 143): incremental edits — no full rebuild.
+        // replace span 7 (the "hello" string) in place with a new literal
+        re.set(PropId.SPAN_SET_AT, Display.spanAt(7, 0xFFF9E2AF, 18, 0, "\"world\""));
+        if (!pump.tick()) throw new AssertionError("expected span-set batch");
+        // append a trailing comment span (index == count)
+        re.set(PropId.SPAN_SET_AT, Display.spanAt(11, 0xFF6C7086, 18, 2, " // edited"));
+        if (!pump.tick()) throw new AssertionError("expected span-append batch");
+        // delete span 3 (the "{ " punctuation), shifting the rest
+        re.set(PropId.SPAN_DELETE_AT, 3);
+        if (!pump.tick()) throw new AssertionError("expected span-delete batch");
+        Thread.sleep(150);
+
         // in-place replace: a single bold-italic amber span (old fonts released)
         re.set(PropId.SPANS, Display.spans(
                 new String[]{ "Replaced: bold-italic Maple Mono" },
@@ -83,7 +95,7 @@ public final class RichEditShowcase {
         Thread.sleep(80);
 
         NativeBridge.stop();
-        System.out.println("EXAMPLE OK: RichEditShowcase (spans v2 color/size/bold/italic via Maple Mono)");
+        System.out.println("EXAMPLE OK: RichEditShowcase (spans color/size/bold/italic + incremental edit via Maple Mono)");
     }
 
     private static void submitFontConfig(FontRegistry fonts) {

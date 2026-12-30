@@ -61,8 +61,10 @@ static re_state *re_alloc(lv_obj_t *obj)
 
 static void re_release_fonts(re_state *s)
 {
-    for (uint16_t i = 0; i < s->nfonts; i++)
-        lvjb_fonts_release(s->fonts[i]);
+    for (uint16_t i = 0; i < s->nfonts; i++) {
+        if (s->fonts[i]) lvjb_fonts_release(s->fonts[i]);
+        s->fonts[i] = NULL;
+    }
     s->nfonts = 0;
 }
 
@@ -117,7 +119,23 @@ static lv_font_t *re_acquire_font(const char *base, uint16_t size, uint16_t flag
     return lvjb_fonts_acquire_family(base, size, re_style_from_flags(flags));
 }
 
-/* --- SPANS apply ----------------------------------------------------------- */
+/* --- per-span styling + parallel font tracking ----------------------------- */
+/* fonts[i] is the acquired font for span i (NULL if none); nfonts == span count. */
+
+static void re_style_span(re_state *s, lv_span_t *span, uint16_t index,
+                          uint32_t argb, uint16_t size, uint16_t flags)
+{
+    lv_style_t *st = lv_span_get_style(span);
+    lv_style_set_text_color(st, lv_color_make((argb >> 16) & 0xFF,
+                                              (argb >> 8) & 0xFF, argb & 0xFF));
+    lv_style_set_text_opa(st, (lv_opa_t)((argb >> 24) & 0xFF));
+    lv_style_set_text_decor(st, (flags & 4u) ? LV_TEXT_DECOR_UNDERLINE : LV_TEXT_DECOR_NONE);
+    lv_font_t *font = re_acquire_font(s->family, size, flags);
+    if (font) lv_style_set_text_font(st, font);
+    if (index < RE_MAX_FONTS) s->fonts[index] = font;   /* may be NULL */
+}
+
+/* --- SPANS full replace ---------------------------------------------------- */
 
 static bool re_apply_spans(lv_obj_t *obj, re_state *s, const uint8_t *blob, uint32_t len)
 {
@@ -151,20 +169,63 @@ static bool re_apply_spans(lv_obj_t *obj, re_state *s, const uint8_t *blob, uint
         if (!span) { free(txt); return false; }
         lv_span_set_text(span, txt);        /* LVGL copies */
         free(txt);
+        re_style_span(s, span, i, argb, size, flags);
+    }
+    s->nfonts = lv_spangroup_get_span_count(obj);
+    lv_spangroup_refresh(obj);
+    return true;
+}
 
-        lv_style_t *st = lv_span_get_style(span);
-        lv_style_set_text_color(st, lv_color_make((argb >> 16) & 0xFF,
-                                                  (argb >> 8) & 0xFF, argb & 0xFF));
-        lv_style_set_text_opa(st, (lv_opa_t)((argb >> 24) & 0xFF));
-        if (flags & 4u) lv_style_set_text_decor(st, LV_TEXT_DECOR_UNDERLINE);
+/* --- SPAN_SET_AT: replace/append one span (B2, lesson 143) ----------------- */
 
-        lv_font_t *font = re_acquire_font(s->family, size, flags);
-        if (font) {
-            lv_style_set_text_font(st, font);
-            if (s->nfonts < RE_MAX_FONTS) s->fonts[s->nfonts++] = font;
-            else lvjb_fonts_release(font);  /* tracking full: don't leak */
+static bool re_set_span_at(lv_obj_t *obj, re_state *s, const uint8_t *blob, uint32_t len)
+{
+    if (len < 12) return false;             /* index2+argb4+size2+flags2+len2 */
+    re_cur c = { blob, blob + len, false };
+    uint16_t index = re_u16(&c);
+    uint32_t argb = re_u32(&c);
+    uint16_t size = re_u16(&c);
+    uint16_t flags = re_u16(&c);
+    uint16_t n = re_u16(&c);
+    if (c.bad || c.p + n > c.end) return false;
+    uint16_t count = lv_spangroup_get_span_count(obj);
+    if (index > count) return false;        /* index==count appends; beyond rejects */
+
+    char *txt = malloc((size_t)n + 1);
+    if (!txt) return false;
+    memcpy(txt, c.p, n); txt[n] = '\0';
+
+    lv_span_t *span;
+    if (index == count) {
+        span = lv_spangroup_add_span(obj);              /* append */
+    } else {
+        span = lv_spangroup_get_child(obj, index);      /* replace in place */
+        if (index < s->nfonts && s->fonts[index]) {
+            lvjb_fonts_release(s->fonts[index]);        /* release the old font */
+            s->fonts[index] = NULL;
         }
     }
+    if (!span) { free(txt); return false; }
+    lv_span_set_text(span, txt);
+    free(txt);
+    re_style_span(s, span, index, argb, size, flags);
+    s->nfonts = lv_spangroup_get_span_count(obj);
+    lv_spangroup_refresh(obj);
+    return true;
+}
+
+/* --- SPAN_DELETE_AT: delete one span, shift others (B2, lesson 143) -------- */
+
+static bool re_delete_span_at(lv_obj_t *obj, re_state *s, uint16_t index)
+{
+    uint16_t count = lv_spangroup_get_span_count(obj);
+    if (index >= count) return false;
+    lv_span_t *span = lv_spangroup_get_child(obj, index);
+    if (!span) return false;
+    if (index < s->nfonts && s->fonts[index]) lvjb_fonts_release(s->fonts[index]);
+    for (uint16_t i = index; i + 1 < s->nfonts; i++) s->fonts[i] = s->fonts[i + 1];
+    if (s->nfonts > 0) s->fonts[--s->nfonts] = NULL;    /* clear stale tail */
+    lv_spangroup_delete_span(obj, span);
     lv_spangroup_refresh(obj);
     return true;
 }
@@ -206,6 +267,10 @@ static bool richedit_set(lv_obj_t *obj, uint16_t prop, const lvjb_value_view *v)
     }
     if (prop == LVJB_PROP_SPANS && v->type == LVJB_VT_BLOB)
         return re_apply_spans(obj, s, v->blob, v->blob_len);
+    if (prop == LVJB_PROP_SPAN_SET_AT && v->type == LVJB_VT_BLOB)
+        return re_set_span_at(obj, s, v->blob, v->blob_len);
+    if (prop == LVJB_PROP_SPAN_DELETE_AT && v->type == LVJB_VT_I32)
+        return re_delete_span_at(obj, s, (uint16_t)v->i32);
     return false;
 }
 

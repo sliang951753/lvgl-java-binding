@@ -1,6 +1,6 @@
 # Plan: RichEdit — 继承原生 spangroup 的可编辑富文本(代码编辑器地基)
 
-> 状态:**B1 已实现并提交**(lesson 142);B2–B5 待做。虚拟键盘按用户要求放最后(B3 之后)。
+> 状态:**B1/B2 已实现并提交**(lesson 142/143);B3–B5 待做。虚拟键盘按用户要求放最后(B3 之后)。
 > 方式:**LVGL 公开 API 扩展**(T1 wrap,不改 LVGL 源码、不引 private 头)+ **方案 A**(Java 上层持有业务逻辑与 T2 复合)。
 > 默认字体:**Maple Mono v7.9**(Regular/Bold/Italic/BoldItalic,assets/fonts,应用经 FontRegistry 可替换)。
 > 方法论:单批单 commit · 先红后绿 · 每批 C 断言 + Java 契约 + example + 门禁 + lesson。
@@ -96,8 +96,8 @@
 
 | 批 | 内容 | 关键产物 | 风险 |
 |---|---|---|---|
-| **B1** | C 子类骨架 + SPANS_V2(颜色+字号+字重)+ 字体 | RICHEDIT(41)、SPANS_V2(170)、FONT_FAMILY(175)、内置等宽 TTF | 等宽资产+字体缓存 |
-| **B2** | 增量 span(SPAN_SET_AT/CLEAR) | SPAN_SET_AT(171)、SPAN_CLEAR(172) | LVGL 无 insert-at-index |
+| **B1** ✅ | 富文本控件(原位重构 SPAN)+ 颜色/字号/字重 + 字体 | SPAN(30)、SPANS(85)、FONT_FAMILY(175)、Maple Mono | T1 wrap(非 C 子类) |
+| **B2** ✅ | 增量 span(按 index 替换/追加/删除) | SPAN_SET_AT(176)、SPAN_DELETE_AT(177) | 并行字体追踪;LVGL 无 insert-at-index |
 | **B3** | 输入面(物理+虚拟键盘)+ TYPE_KEY + El.richEdit/onKey | TYPE_KEY=11、KeyHandler、KEYBOARD 路由 | **修饰键/IME/键盘路由(最高)** |
 | **B4** | 光标/选区 overlay + Java 编辑器模型(T2) | CURSOR_RECT(173)、SELECTION_RECTS(174)、EditorModel | 几何对齐、undo |
 | **B5** | 虚拟化 + 滚动 + 行号 + demo 代码编辑器 | RichEdit composable、CodeEditorDemo | spangroup 虚拟化 |
@@ -109,7 +109,10 @@
 
 ## 4. 各批详细
 
-### B1 — C 子类骨架 + SPANS_V2
+### B1 — C 子类骨架 + SPANS_V2 ✅(已实现,见 lesson 142)
+> **实现与原计划的差异**:① 真 C 子类需 private 头(触红线)→ 改纯公开 **T1 wrap**;② 按用户要求
+> **原位重构**复用 **SPAN(30)+SPANS(85)**,不留 RICHEDIT(41)/SPANS_V2(170) 平行定义;③ 内置默认字体
+> 定为 **Maple Mono v7.9**(四变体)。下文为原始规划,实际以 lesson 142 为准。
 **Wire(append-only)**
 - `WidgetType.RICHEDIT = 41`。
 - `PropId.SPANS_V2 = 170`,blob v1:
@@ -139,7 +142,10 @@
 - example:`RichEditShowcase`(多色多字号富文本)。
 - lesson 142。
 
-### B2 — 增量 span
+### B2 — 增量 span ✅(已实现,见 lesson 143)
+> **实际 wire**:`SPAN_SET_AT=176`(blob `index u16|argb u32|fontSize u16|flags u16|len u16|utf8`,
+> index==count 追加,index>count 无操作)、`SPAN_DELETE_AT=177`(i32 index,删除+移位)。未用 SPAN_CLEAR;
+> 字体追踪改并行数组 fonts[i]。下文为原始规划(171/172 已废),实际以 lesson 143 为准。
 **Wire**:`PropId.SPAN_SET_AT=171`(blob:`index u16|argb u32|fontSize u16|flags u16|textLen u16|utf8`),
 `SPAN_CLEAR=172`(i32 保留/清空)。
 **C**:`SPAN_SET_AT` → `lv_spangroup_get_child(group,index)` → `set_span_text` + 改 style → `refresh`。

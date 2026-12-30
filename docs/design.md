@@ -1785,5 +1785,23 @@ wire IDs; per-type C vtable; facades stay state-only).
     snippet) + visual hold; screenshot verified monospace + per-span color/bold/italic, no tofu
     (re-verified after the in-place refactor). Gate: Java 382/382, base-only OK, ALL EXAMPLES OK, ctest 3/3.
 
+143. RichEdit B2 — incremental span editing (no full rebuild): SPAN_SET_AT(176) BLOB
+    index u16|argb u32|fontSize u16|flags u16|len u16|utf8 replaces the span at index in place
+    (index==count appends; index>count is a no-op); SPAN_DELETE_AT(177) I32 index deletes + shifts.
+    KEY: font tracking refactored from a flat append-list to a PARALLEL array fonts[i] per span i
+    (NULL if no font), invariant nfonts==span_count. re_style_span() helper sets color/opa/decor +
+    acquires font into fonts[index]; replace releases fonts[index] before re-acquire; delete releases
+    + shifts the array down + NULLs the stale tail. re_release_fonts now NULL-safe (parallel array
+    has NULL holes). Decor reset to NONE when underline flag cleared (else stale underline persists
+    on replace). Out-of-range ops return false from set_prop → core log-and-skip (apply==0, forward
+    compat) with NO effect; assert count/text unchanged, NOT apply!=0 (only PROP_STYLES fails the
+    batch on rejection). Java Display.spanAt(index,argb,size,flags,text) + El.spanAt()/spanDeleteAt().
+    C test_richedit_incremental (replace/append/delete/shift/no-op + per-span color/font); RED by
+    forcing SET_AT to always append (count/text FAILURES). Java +3 (spanAtBytes/RejectBadIndex/
+    incrementalSpanWireAppended). RichEditShowcase extended with an incremental phase. PITFALL
+    (recurred from B1): after restoring a TEMP-RED fix, rebuild BOTH build/cm AND build/cm-sdl before
+    the final gate — rebuilding only cm-sdl leaves build/cm/test_bridge stale (red binary) and ctest
+    fails spuriously. Gate: Java 385/385, base-only OK, ALL EXAMPLES OK, ctest 3/3.
+
 
 

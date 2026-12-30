@@ -116,6 +116,19 @@ public final class Display {
         return b.array();
     }
 
+    /** B2 (lesson 143): replace/append a single span at {@code index} without a full
+     *  rebuild (index==count appends; index&gt;count is a no-op). Blob:
+     *  index u16|argb u32|fontSize u16|flags u16|len u16|utf8. */
+    public static byte[] spanAt(int index, int argb, int size, int flags, String text) {
+        if (index < 0 || index > 0xFFFF) throw new IllegalArgumentException("index out of range");
+        byte[] utf8 = text.getBytes(StandardCharsets.UTF_8);
+        if (utf8.length > 0xFFFF) throw new IllegalArgumentException("span text too long");
+        ByteBuffer b = ByteBuffer.allocate(12 + utf8.length).order(ByteOrder.LITTLE_ENDIAN);
+        b.putShort((short) index).putInt(argb).putShort((short) size).putShort((short) flags)
+                .putShort((short) utf8.length).put(utf8);
+        return b.array();
+    }
+
     // --- W5: scale content (append-only) ---
 
     /** SCALE_SECTIONS blob v1: ver|pad|count u16|count*(min i32|max i32|argb u32).

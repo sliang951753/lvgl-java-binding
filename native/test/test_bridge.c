@@ -2865,6 +2865,110 @@ static void test_richedit_spans(void)
 #endif
 }
 
+/* B2 (lesson 143): SPAN_SET_AT blob: index u16|argb u32|size u16|flags u16|len u16|utf8 */
+static uint32_t span_at_blob(uint8_t *b, uint16_t index, uint32_t argb,
+                             uint16_t size, uint16_t flags, const char *text)
+{
+    uint16_t n = (uint16_t)strlen(text);
+    b[0]=(uint8_t)index; b[1]=(uint8_t)(index>>8);
+    memcpy(b+2, &argb, 4);
+    b[6]=(uint8_t)size; b[7]=(uint8_t)(size>>8);
+    b[8]=(uint8_t)flags; b[9]=(uint8_t)(flags>>8);
+    b[10]=(uint8_t)n; b[11]=(uint8_t)(n>>8);
+    memcpy(b+12, text, n);
+    return 12 + n;
+}
+
+/* --- B2 (lesson 143): incremental span editing (SPAN_SET_AT / SPAN_DELETE_AT) ---
+ * Replace-at-index, append (index==count), out-of-range no-op, delete-at-index
+ * with shift. Out-of-range ops are log-and-skip (apply==0) with NO effect on the
+ * span list. Font refs released per replaced/deleted span (parallel tracking). */
+static void test_richedit_incremental(void)
+{
+#if LVJB_PORT_HEADLESS
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {320, 240, "richedit-inc"};
+    CHECK(port->init(&cfg) == 0);
+
+    uint8_t u[1024], blob[512];
+    uint32_t n;
+    n = name_blob(blob, 0, "mono", LVJB_TEST_MAPLE_PATH);
+    CHECK(lvjb_apply_batch(u, font_cfg_update(u, LVJB_PROP_FONT_SRC, blob, n)) == 0);
+    n = name_blob(blob, 0, "mono-bold", LVJB_TEST_MAPLE_BOLD_PATH);
+    CHECK(lvjb_apply_batch(u, font_cfg_update(u, LVJB_PROP_FONT_SRC, blob, n)) == 0);
+
+    /* CREATE span id=130 at (10,10) 280x120 */
+    uint8_t b[128] = {0};
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=2;
+    b[16]=LVJB_OP_CREATE; b[17]=130; b[25]=LVJB_WIDGET_SPAN;
+    b[31]=LVJB_OP_UPDATE; b[32]=130; b[36]=4;
+    uint32_t o = 38;
+    b[o++]=LVJB_PROP_X; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=10; o+=3;
+    b[o++]=LVJB_PROP_Y; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=10; o+=3;
+    b[o++]=LVJB_PROP_WIDTH; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=280&0xFF; b[o++]=(280>>8)&0xFF; o+=2;
+    b[o++]=LVJB_PROP_HEIGHT; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=120; o+=3;
+    CHECK(lvjb_apply_batch(b, o) == 0);
+    lv_obj_t *re = lvjb_registry_get(130);
+    CHECK(re != NULL);
+
+    /* full: 3 spans AAA/BBB/CCC */
+    const uint32_t a3[3] = {0xFFE05038, 0xFF30B060, 0xFF3060E0};
+    const uint16_t sz3[3] = {18,18,18}, fl3[3] = {0,0,0};
+    const char *t3[3] = {"AAA ", "BBB ", "CCC"};
+    n = spans_blob(blob, 3, a3, sz3, fl3, t3);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 130, LVJB_PROP_SPANS, blob, n)) == 0);
+    CHECK(lv_spangroup_get_span_count(re) == 3);
+
+    /* SET_AT index 1: replace BBB with NEW (amber, 20px, bold) — others intact */
+    n = span_at_blob(blob, 1, 0xFFFAB387, 20, 1, "NEW ");
+    CHECK(lvjb_apply_batch(u, blob_update(u, 130, LVJB_PROP_SPAN_SET_AT, blob, n)) == 0);
+    CHECK(lv_spangroup_get_span_count(re) == 3);                 /* replace, not append */
+    lv_span_t *s1 = lv_spangroup_get_child(re, 1);
+    CHECK(strcmp(lv_span_get_text(s1), "NEW ") == 0);
+    lv_style_value_t sv;
+    CHECK(lv_style_get_prop(lv_span_get_style(s1), LV_STYLE_TEXT_COLOR, &sv));
+    CHECK(lv_color_eq(sv.color, lv_color_make(0xFA, 0xB3, 0x87)));
+    CHECK(lv_style_get_prop(lv_span_get_style(s1), LV_STYLE_TEXT_FONT, &sv));
+    CHECK(((const lv_font_t *)sv.ptr)->line_height >= 20);       /* new size applied */
+    CHECK(strcmp(lv_span_get_text(lv_spangroup_get_child(re, 0)), "AAA ") == 0);
+    CHECK(strcmp(lv_span_get_text(lv_spangroup_get_child(re, 2)), "CCC") == 0);
+
+    /* SET_AT index 3 (==count): append TAIL */
+    n = span_at_blob(blob, 3, 0xFF30B060, 18, 0, "TAIL");
+    CHECK(lvjb_apply_batch(u, blob_update(u, 130, LVJB_PROP_SPAN_SET_AT, blob, n)) == 0);
+    CHECK(lv_spangroup_get_span_count(re) == 4);
+    CHECK(strcmp(lv_span_get_text(lv_spangroup_get_child(re, 3)), "TAIL") == 0);
+
+    /* SET_AT index 99 (>count): log-and-skip no-op, count unchanged */
+    n = span_at_blob(blob, 99, 0xFFFFFFFF, 18, 0, "NOPE");
+    CHECK(lvjb_apply_batch(u, blob_update(u, 130, LVJB_PROP_SPAN_SET_AT, blob, n)) == 0);
+    CHECK(lv_spangroup_get_span_count(re) == 4);
+
+    /* DELETE_AT index 0: remove AAA, shift others down */
+    CHECK(lvjb_apply_batch(u, i32_update(u, 130, LVJB_PROP_SPAN_DELETE_AT, 0)) == 0);
+    CHECK(lv_spangroup_get_span_count(re) == 3);
+    CHECK(strcmp(lv_span_get_text(lv_spangroup_get_child(re, 0)), "NEW ") == 0);
+    CHECK(strcmp(lv_span_get_text(lv_spangroup_get_child(re, 2)), "TAIL") == 0);
+
+    /* DELETE_AT index 99: no-op, count unchanged */
+    CHECK(lvjb_apply_batch(u, i32_update(u, 130, LVJB_PROP_SPAN_DELETE_AT, 99)) == 0);
+    CHECK(lv_spangroup_get_span_count(re) == 3);
+
+    /* delete object -> remaining fonts released via LV_EVENT_DELETE hook */
+    uint8_t del[32] = {0};
+    del[0]='L'; del[1]='J'; del[2]='B'; del[3]='1'; del[4]=1; del[6]=1;
+    del[16]=LVJB_OP_DELETE; del[17]=130;
+    CHECK(lvjb_apply_batch(del, 21) == 0);
+    lv_refr_now(NULL);
+    CHECK(lvjb_registry_get(130) == NULL);
+    lvjb_core_deinit();
+    port->deinit();
+#else
+    CHECK(1);
+#endif
+}
+
 /* --- D1e: complete native draw family (ops 21..29) ---------------------------
  * Every public lv_draw_* entry point gets a wire op. Assertions: draw-task
  * type counts via DRAW_TASK_ADDED (public getter) + pixel readback. */
@@ -5998,6 +6102,8 @@ int main(int argc, char **argv)
     test_clip_layer_alpha();
     printf("RUN RichEdit SPANS + Maple Mono fonts (lesson 142)\n");
     test_richedit_spans();
+    printf("RUN RichEdit incremental span editing (lesson 143)\n");
+    test_richedit_incremental();
 
     printf("RUN complete draw family (D1e)\n");
     test_draw_family();

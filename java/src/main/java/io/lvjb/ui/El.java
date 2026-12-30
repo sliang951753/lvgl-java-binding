@@ -858,6 +858,10 @@ public final class El {
     public El font(byte[] fontBlob) { return withProp(io.lvjb.runtime.PropId.FONT, fontBlob); }
     /** B1 (lesson 142): RichEdit per-span styled content (Display.spans blob). */
     public El spans(byte[] spansBlob) { return withProp(io.lvjb.runtime.PropId.SPANS, spansBlob); }
+    /** B2 (lesson 143): replace/append one span at index (Display.spanAt blob). */
+    public El spanAt(byte[] spanBlob) { return withProp(io.lvjb.runtime.PropId.SPAN_SET_AT, spanBlob); }
+    /** B2 (lesson 143): delete the span at index (shifts others). */
+    public El spanDeleteAt(int index) { return withProp(io.lvjb.runtime.PropId.SPAN_DELETE_AT, index); }
     /** B1 (lesson 142): RichEdit font family (FontRegistry name/chain; default "mono"). */
     public El fontFamily(String family) { return withProp(io.lvjb.runtime.PropId.FONT_FAMILY, family); }
     public El shadow(int width, int ofsX, int ofsY, int spread, int argb, int opa) {

@@ -404,6 +404,10 @@ enum lvjb_prop_id {
                                         * widget-local (x - coords.x1, y - coords.y1) */
     /* B1 (lesson 142): RichEdit font family (append-only). */
     LVJB_PROP_FONT_FAMILY       = 175, /* STR: FontRegistry name/chain (default "mono") */
+    /* B2 (lesson 143): incremental span editing (append-only). */
+    LVJB_PROP_SPAN_SET_AT       = 176, /* BLOB: index u16|argb u32|fontSize u16|flags u16|
+                                        * len u16|utf8. Replace span at index; index==count appends. */
+    LVJB_PROP_SPAN_DELETE_AT    = 177, /* I32 index: delete span at index (shifts others). */
 };
 
 /** Event mask bits (mirrors EventMask.java). */

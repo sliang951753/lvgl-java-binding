@@ -145,4 +145,29 @@ class DisplayTest {
         assertEquals(85, PropId.SPANS);
         assertEquals(175, PropId.FONT_FAMILY);
     }
+
+    @Test void spanAtBytes() {
+        byte[] s = Display.spanAt(2, 0xFFFAB387, 20, 1, "Hi");
+        assertEquals(12 + 2, s.length);   /* index2+argb4+size2+flags2+len2+text2 */
+        ByteBuffer b = le(s);
+        assertEquals(2, b.getShort());
+        assertEquals(0xFFFAB387, b.getInt());
+        assertEquals(20, b.getShort());
+        assertEquals(1, b.getShort());          /* bold flag */
+        assertEquals(2, b.getShort());
+        byte[] t = new byte[2]; b.get(t);
+        assertEquals("Hi", new String(t, StandardCharsets.UTF_8));
+        assertFalse(b.hasRemaining());
+    }
+
+    @Test void spanAtRejectBadIndex() {
+        assertThrows(IllegalArgumentException.class, () -> Display.spanAt(-1, 0xFFFFFFFF, 16, 0, "x"));
+        assertThrows(IllegalArgumentException.class, () -> Display.spanAt(70000, 0xFFFFFFFF, 16, 0, "x"));
+    }
+
+    @Test void incrementalSpanWireAppended() {
+        /* append-only: 176/177 follow FONT_FAMILY=175 */
+        assertEquals(176, PropId.SPAN_SET_AT);
+        assertEquals(177, PropId.SPAN_DELETE_AT);
+    }
 }
