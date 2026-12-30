@@ -315,6 +315,8 @@ public final class PropId {
     public static final int SELECTION_RECTS    = 179;
     /** B5 (lesson 146): I32 fontSize — pull advance/line_height (TYPE_FONT_METRICS record). */
     public static final int FONT_METRICS       = 180;
+    /** B6 (lesson 155): I32 node id — native keyboard emits KEY events to this editor node. */
+    public static final int KB_TARGET          = 181;
 
     /** Encode an {@link #ALIGN_TO} descriptor blob. */
     public static byte[] alignTo(int anchorNodeId, int lvAlign, int ofsX, int ofsY, boolean clamp) {

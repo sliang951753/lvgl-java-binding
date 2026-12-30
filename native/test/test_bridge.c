@@ -3071,6 +3071,83 @@ static void test_richedit_key(void)
 #endif
 }
 
+/* --- B6 (lesson 155): native keyboard routes button presses to KB_TARGET as KEY ---
+ * lv_keyboard's default cb keeps native mode switching (works with no textarea);
+ * our extra cb emits LVJB_REC_INPUT / LV_EVENT_KEY to the target editor node.
+ * Public API only — no LVGL source edits. */
+static uint32_t kb_btn_by_text(lv_obj_t *kb, const char *text)
+{
+    for (uint32_t i = 0; i < 128; i++) {
+        const char *t = lv_keyboard_get_button_text(kb, i);
+        if (!t) break;
+        if (!strcmp(t, text)) return i;
+    }
+    return LV_BUTTONMATRIX_BUTTON_NONE;
+}
+static void test_keyboard_routing(void)
+{
+#if LVJB_PORT_HEADLESS
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {320, 240, "kb-route"};
+    CHECK(port->init(&cfg) == 0);
+    uint8_t u[256], ev[32 * LVJB_EVENT_SIZE];
+    /* CREATE editor target id=160 (SPAN) + keyboard id=161 (KEYBOARD) */
+    uint8_t b[128] = {0};
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=1;
+    b[16]=LVJB_OP_CREATE; b[17]=160; b[25]=LVJB_WIDGET_SPAN;
+    CHECK(lvjb_apply_batch(b, 31) == 0);
+    uint8_t k[128] = {0};
+    k[0]='L'; k[1]='J'; k[2]='B'; k[3]='1'; k[4]=1; k[6]=1;
+    k[16]=LVJB_OP_CREATE; k[17]=161; k[25]=LVJB_WIDGET_KEYBOARD;
+    CHECK(lvjb_apply_batch(k, 31) == 0);
+    lv_obj_t *kb = lvjb_registry_get(161);
+    CHECK(kb != NULL);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 161, LVJB_PROP_KB_TARGET, 160)) == 0);
+    lv_obj_update_layout(lv_screen_active());
+    uint32_t n;
+    /* 'q' button -> KEY('q') delivered to editor node 160 */
+    uint32_t q = kb_btn_by_text(kb, "q");
+    CHECK(q != LV_BUTTONMATRIX_BUTTON_NONE);
+    lv_buttonmatrix_set_selected_button(kb, q);
+    lv_obj_send_event(kb, LV_EVENT_VALUE_CHANGED, NULL);
+    n = lvjb_bridge_poll_events(ev, 32);
+    CHECK(key_payload(ev, n, 160) == 'q');
+    /* space -> KEY(32) */
+    uint32_t sp = kb_btn_by_text(kb, " ");
+    CHECK(sp != LV_BUTTONMATRIX_BUTTON_NONE);
+    lv_buttonmatrix_set_selected_button(kb, sp);
+    lv_obj_send_event(kb, LV_EVENT_VALUE_CHANGED, NULL);
+    n = lvjb_bridge_poll_events(ev, 32);
+    CHECK(key_payload(ev, n, 160) == 32);
+    /* backspace symbol -> KEY(8) */
+    uint32_t bs = kb_btn_by_text(kb, LV_SYMBOL_BACKSPACE);
+    CHECK(bs != LV_BUTTONMATRIX_BUTTON_NONE);
+    lv_buttonmatrix_set_selected_button(kb, bs);
+    lv_obj_send_event(kb, LV_EVENT_VALUE_CHANGED, NULL);
+    n = lvjb_bridge_poll_events(ev, 32);
+    CHECK(key_payload(ev, n, 160) == 8);
+    /* mode-switch button 'ABC' -> no KEY (default cb switches the layer) */
+    uint32_t abc = kb_btn_by_text(kb, "ABC");
+    CHECK(abc != LV_BUTTONMATRIX_BUTTON_NONE);
+    lv_buttonmatrix_set_selected_button(kb, abc);
+    lv_obj_send_event(kb, LV_EVENT_VALUE_CHANGED, NULL);
+    n = lvjb_bridge_poll_events(ev, 32);
+    CHECK(key_payload(ev, n, 160) == -1);
+    /* now in upper mode: 'Q' button -> KEY('Q') */
+    uint32_t Q = kb_btn_by_text(kb, "Q");
+    CHECK(Q != LV_BUTTONMATRIX_BUTTON_NONE);
+    lv_buttonmatrix_set_selected_button(kb, Q);
+    lv_obj_send_event(kb, LV_EVENT_VALUE_CHANGED, NULL);
+    n = lvjb_bridge_poll_events(ev, 32);
+    CHECK(key_payload(ev, n, 160) == 'Q');
+    lvjb_core_deinit();
+    port->deinit();
+#else
+    CHECK(1);
+#endif
+}
+
 /* B4 (lesson 145): CURSOR_POS / SELECTION_RECTS blob builders */
 static uint32_t cursor_pos_blob(uint8_t *b, uint16_t line, uint16_t col, uint16_t flags, uint16_t size)
 {
@@ -6421,6 +6498,8 @@ int main(int argc, char **argv)
     test_richedit_incremental();
     printf("RUN RichEdit keyboard KEY delivery (lesson 144)\n");
     test_richedit_key();
+    printf("RUN native keyboard routing to editor (lesson 155)\n");
+    test_keyboard_routing();
     printf("RUN RichEdit cursor/selection overlay (lesson 145)\n");
     test_richedit_cursor();
     printf("RUN RichEdit FONT_METRICS pull (lesson 146)\n");

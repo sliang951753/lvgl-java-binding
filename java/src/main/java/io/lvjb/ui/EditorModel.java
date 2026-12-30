@@ -48,6 +48,7 @@ public final class EditorModel {
     private int anchorLine, anchorCol;             // selection anchor (== cursor when collapsed)
     private final Deque<Snapshot> undo = new ArrayDeque<>(), redo = new ArrayDeque<>();
     private boolean coalescing;                    // merge consecutive char edits
+    private boolean readOnly;                      // B6: read-only mode blocks edits, allows navigation
     private final Map<Integer, CachedLine> tokenCache = new HashMap<>();
     private int tokenizeCalls;                     // perf counter (actual tokenizations)
 
@@ -112,7 +113,12 @@ public final class EditorModel {
     }
 
     // --- editing ------------------------------------------------------------
+    /** B6 (lesson 155): read-only mode — edits become no-ops; cursor navigation still works. */
+    public boolean isReadOnly() { return readOnly; }
+    public void setReadOnly(boolean ro) { readOnly = ro; }
+
     public void insertChar(char c) {
+        if (readOnly) return;
         if (c == '\n') { insertNewline(); return; }
         beginEdit();
         lines.get(curLine).insert(curCol, c);
@@ -121,6 +127,7 @@ public final class EditorModel {
     }
 
     public void deleteBackward() {
+        if (readOnly) return;
         if (curCol > 0) {
             beginEdit();
             lines.get(curLine).deleteCharAt(curCol - 1);
@@ -137,6 +144,7 @@ public final class EditorModel {
     }
 
     public void insertNewline() {
+        if (readOnly) return;
         beginEdit();
         StringBuilder cur = lines.get(curLine);
         String tail = cur.substring(curCol);
@@ -148,6 +156,7 @@ public final class EditorModel {
 
     /** Delete the selection (or no-op when collapsed); returns true if it deleted. */
     public boolean deleteSelection() {
+        if (readOnly) return false;
         if (!hasSelection()) return false;
         beginEdit();
         int l0 = curLine, c0 = curCol, l1 = anchorLine, c1 = anchorCol;

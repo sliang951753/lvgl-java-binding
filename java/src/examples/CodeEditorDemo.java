@@ -15,6 +15,7 @@ import io.lvjb.ui.KeyCode;
 import io.lvjb.ui.RichEditController;
 import io.lvjb.ui.RichEditView;
 import io.lvjb.ui.State;
+import io.lvjb.ui.VirtualKeyboard;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -63,10 +64,15 @@ public final class CodeEditorDemo {
         EditorModel model = EditorModel.of(sampleSource(Integer.getInteger("codeeditor.lines", 279)));
 
         RichEditController ctl = new RichEditController();   // lineHeight provisional 24
+        VirtualKeyboard kb = new VirtualKeyboard();          // B6: native keyboard (lesson 155)
+        final int kbHeight = 200;
         State<Integer> rev = State.of(0);
         State<Boolean> pulling = State.of(true);
+        State<Boolean> readOnly = State.of(false);           // B6: read-only / edit mode
+        State<Integer> kbTargetId = State.of(0);             // editor node id (set after mount)
 
         El.IntHandler keyHandler = k -> {
+            if (k == KeyCode.ESC) { kb.visible.set(false); return; }   // native close -> hide tray
             int vc = RichEditView.visibleCount(viewportH, ctl.lineHeight);
             if (k == KeyCode.LEFT) model.moveCursor(0, -1, false);
             else if (k == KeyCode.RIGHT) model.moveCursor(0, 1, false);
@@ -76,7 +82,7 @@ public final class CodeEditorDemo {
             else if (k == KeyCode.ENTER) model.insertNewline();
             else if (k == KeyCode.HOME) model.moveCursor(-model.lineCount(), 0, false);
             else if (k == KeyCode.END) model.moveCursor(model.lineCount(), 0, false);
-            else if (k >= 32 && k < 127) model.insertChar((char) k);
+            else if (k >= 32 && k < 127) model.insertChar((char) k);   // no-op when readOnly
             ctl.scrollToLine(RichEditView.scrollToCursor(ctl.scrollLine(), model.cursorLine(),
                     model.lineCount(), vc));
             rev.set(rev.get() + 1);
@@ -106,30 +112,38 @@ public final class CodeEditorDemo {
 
         Host host = new Host(store, dispatcher, () -> {
             rev.get(); ctl.scrollLineState().get(); pulling.get();
-            int vc = RichEditView.visibleCount(viewportH, ctl.lineHeight);
-            El editor = RichEditView.render(ctl, model, SIZE, viewportH, GUTTER, contentW,
+            readOnly.get(); kbTargetId.get();
+            model.setReadOnly(readOnly.get());
+            boolean kbOn = kb.visible.get();
+            int vpH = kbOn ? viewportH - kbHeight - 20 : viewportH;   // shrink editor for the tray
+            int vc = RichEditView.visibleCount(vpH, ctl.lineHeight);
+            El editor = RichEditView.render(ctl, model, SIZE, vpH, GUTTER, contentW,
                     pulling.get() ? SIZE : 0, keyHandler).x(0).y(24);
             String status = "Ln " + (model.cursorLine() + 1) + ", Col " + (model.cursorCol() + 1)
                     + "  |  top " + (ctl.scrollLine() + 1) + "  |  " + model.lineCount()
-                    + " lines  |  window " + vc;
+                    + " lines  |  window " + vc + (readOnly.get() ? "  |  READ-ONLY" : "");
+            int by = 24 + vpH + 34;
+            java.util.List<El> kids = new java.util.ArrayList<>();
+            kids.add(El.label().x(0).y(0).text("CodeEditorDemo (B6) - scroll + touch + native keyboard + read-only")
+                    .textColor(0xFFCDD6F4));
+            kids.add(editor);
+            kids.add(El.label().x(0).y(24 + vpH + 8).text(status).textColor(0xFFA6ADC8));
+            kids.add(El.button().x(0).y(by).width(70).height(28)
+                    .onClicked(() -> ctl.scrollByLines(-vc)).children(El.label().text("PgUp")));
+            kids.add(El.button().x(78).y(by).width(70).height(28)
+                    .onClicked(() -> ctl.scrollByLines(vc)).children(El.label().text("PgDn")));
+            kids.add(El.button().x(156).y(by).width(70).height(28)
+                    .onClicked(() -> { model.undo(); rev.set(rev.get() + 1); }).children(El.label().text("Undo")));
+            kids.add(El.button().x(234).y(by).width(70).height(28)
+                    .onClicked(() -> { model.redo(); rev.set(rev.get() + 1); }).children(El.label().text("Redo")));
+            kids.add(El.button().x(312).y(by).width(70).height(28)
+                    .onClicked(() -> kb.visible.set(!kb.visible.get())).children(El.label().text("Kbd")));
+            kids.add(El.button().x(390).y(by).width(90).height(28)
+                    .onClicked(() -> readOnly.set(!readOnly.get()))
+                    .children(El.label().text(readOnly.get() ? "Edit mode" : "Read-only")));
+            if (kbOn) kids.add(kb.render(GUTTER + contentW, kbHeight, kbTargetId.get()));
             return El.box().width(W).height(H).bgColor(0xFF1E1E2E).padAll(12)
-                    .children(
-                            El.label().x(0).y(0).text("CodeEditorDemo (B5) - wheel/drag/scrollbar + PgUp/PgDn")
-                                    .textColor(0xFFCDD6F4),
-                            editor,
-                            El.label().x(0).y(24 + viewportH + 8).text(status).textColor(0xFFA6ADC8),
-                            El.button().x(0).y(24 + viewportH + 34).width(70).height(28)
-                                    .onClicked(() -> ctl.scrollByLines(-vc))
-                                    .children(El.label().text("PgUp")),
-                            El.button().x(78).y(24 + viewportH + 34).width(70).height(28)
-                                    .onClicked(() -> ctl.scrollByLines(vc))
-                                    .children(El.label().text("PgDn")),
-                            El.button().x(156).y(24 + viewportH + 34).width(70).height(28)
-                                    .onClicked(() -> { model.undo(); rev.set(rev.get() + 1); })
-                                    .children(El.label().text("Undo")),
-                            El.button().x(234).y(24 + viewportH + 34).width(70).height(28)
-                                    .onClicked(() -> { model.redo(); rev.set(rev.get() + 1); })
-                                    .children(El.label().text("Redo")));
+                    .children(kids.toArray(new El[0]));
         });
 
         ByteBuffer eventBuf = ByteBuffer.allocateDirect(64 * EventRecord.SIZE)
@@ -141,6 +155,7 @@ public final class CodeEditorDemo {
         Node re = model.lineCount() > RichEditView.FULL_RENDER_MAX
                 ? viewport.children().get(0).children().get(1)
                 : viewport.children().get(0);
+        kbTargetId.set(re.id());   // native keyboard routes KEY events to this editor node
         // pollMetrics pumps the mount frame AND reads the FONT_METRICS record (do not
         // pre-pump here — that would consume the metrics record before we read it).
 
@@ -188,6 +203,30 @@ public final class CodeEditorDemo {
         submit(host.frame(new EventRecord[]{ pointerRecord(re.id(), io.lvjb.generated.LvEventCode.PRESSING, 8 * fm.advance, selY) }));
         if (!model.hasSelection()) throw new AssertionError("long-press drag should create a selection");
         submit(host.frame(new EventRecord[]{ pointerRecord(re.id(), io.lvjb.generated.LvEventCode.RELEASED, 8 * fm.advance, selY) }));
+        for (int i = 0; i < 5; i++) { pump(host, eventBuf); Thread.sleep(10); }
+
+        // native keyboard (lesson 155): KEY events route to the editor; read-only blocks edits
+        model.setCursor(0, 0, false);
+        submit(host.frame(new EventRecord[]{ keyRecord(re.id(), 'z') }));   // the KEY path the keyboard emits
+        if (model.cursorCol() != 1 || model.lineText(0).charAt(0) != 'z')
+            throw new AssertionError("KEY path must insert (native keyboard routes through it)");
+        // read-only mode: edits no-op, navigation still works
+        readOnly.set(true); submit(host.frame(null));
+        for (int i = 0; i < 3; i++) { pump(host, eventBuf); Thread.sleep(10); }
+        String roBefore = model.lineText(0);
+        submit(host.frame(new EventRecord[]{ keyRecord(re.id(), 'x') }));            // blocked
+        submit(host.frame(new EventRecord[]{ keyRecord(re.id(), KeyCode.BACKSPACE) })); // blocked
+        if (!model.lineText(0).equals(roBefore)) throw new AssertionError("read-only must block edits");
+        submit(host.frame(new EventRecord[]{ keyRecord(re.id(), KeyCode.RIGHT) }));  // navigation allowed
+        readOnly.set(false); submit(host.frame(null));
+        for (int i = 0; i < 3; i++) { pump(host, eventBuf); Thread.sleep(10); }
+        // optional keyboard: show renders the native tray; ESC (native close) hides it
+        kb.visible.set(true); submit(host.frame(null));
+        for (int i = 0; i < 5; i++) { pump(host, eventBuf); Thread.sleep(10); }
+        if (!kb.visible.get()) throw new AssertionError("keyboard should be visible");
+        submit(host.frame(new EventRecord[]{ keyRecord(re.id(), KeyCode.ESC) }));
+        if (kb.visible.get()) throw new AssertionError("ESC must hide the keyboard");
+        submit(host.frame(null));
         for (int i = 0; i < 5; i++) { pump(host, eventBuf); Thread.sleep(10); }
 
         if (System.getProperty("codeeditor.hold") != null) {

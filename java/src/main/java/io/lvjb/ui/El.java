@@ -870,6 +870,10 @@ public final class El {
     public El fontMetrics(int fontSize) { return withProp(io.lvjb.runtime.PropId.FONT_METRICS, fontSize); }
     /** B1 (lesson 142): RichEdit font family (FontRegistry name/chain; default "mono"). */
     public El fontFamily(String family) { return withProp(io.lvjb.runtime.PropId.FONT_FAMILY, family); }
+    /** B6 (lesson 155): native keyboard routes KEY events to this editor node id. */
+    public El kbTarget(int nodeId) { return withProp(io.lvjb.runtime.PropId.KB_TARGET, nodeId); }
+    /** B6: native keyboard layout mode ({@link io.lvjb.generated.LvKeyboardMode}). */
+    public El kbMode(int mode) { return withProp(io.lvjb.runtime.PropId.KB_MODE, mode); }
     public El shadow(int width, int ofsX, int ofsY, int spread, int argb, int opa) {
         return withProp(io.lvjb.runtime.PropId.SHADOW,
                 io.lvjb.runtime.StyleDescriptor.shadow(width, ofsX, ofsY, spread, io.lvjb.runtime.Color.of(argb), opa));

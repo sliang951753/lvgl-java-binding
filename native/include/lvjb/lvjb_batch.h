@@ -415,6 +415,8 @@ enum lvjb_prop_id {
     LVJB_PROP_SELECTION_RECTS   = 179, /* BLOB: count u16|count*(line u16|colStart u16|colEnd u16) */
     /* B5 (lesson 146): font-metrics pull for Java virtualization (append-only). */
     LVJB_PROP_FONT_METRICS      = 180, /* I32 fontSize: emits REC_FONT_METRICS (advance, line_height) */
+    /* B6 (lesson 155): native keyboard routes keys to this editor node id (append-only). */
+    LVJB_PROP_KB_TARGET         = 181, /* I32 node id: keyboard emits KEY events to this node */
 };
 
 /** Event mask bits (mirrors EventMask.java). */

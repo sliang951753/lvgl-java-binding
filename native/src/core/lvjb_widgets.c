@@ -15,6 +15,8 @@
 #include "lvjb/lvjb_media2.h"
 #include "lvjb/lvjb_canvas.h"
 #include "lvjb/lvjb_richedit.h"
+#include "lvjb/lvjb_bridge.h"
+#include "lvjb/lvjb_event_ring.h"
 /* lv_lottie_class is defined in lv_lottie.c but not declared in any 9.6.1
  * header. PUBLIC-API workaround: create a throwaway instance at vtable
  * init and read its class via lv_obj_get_class — no extern symbol, no
@@ -355,7 +357,74 @@ static bool textarea_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
 }
 static const lvjb_widget_vt vt_textarea = { &lv_textarea_class, textarea_create, textarea_set };
 
-static lv_obj_t *keyboard_create(lv_obj_t *parent) { return lv_keyboard_create(parent); }
+/* B6 (lesson 155): LVGL native keyboard routed to a RichEdit editor node through
+ * the KEY event pipeline (zero C->Java upcall). lv_keyboard's default cb keeps the
+ * native mode switching (lower/upper/special work even with no textarea); we attach
+ * an EXTRA cb that translates the pressed button to a key code and emits
+ * LVJB_REC_INPUT / LV_EVENT_KEY to the KB_TARGET node. Public API only — no LVGL
+ * source edits, no textarea required. */
+#define KB_MAX_INST 16
+typedef struct { lv_obj_t *obj; uint32_t target; } kb_state;
+static kb_state g_kb[KB_MAX_INST];
+
+static kb_state *kb_get(lv_obj_t *obj)
+{
+    for (int i = 0; i < KB_MAX_INST; i++) if (g_kb[i].obj == obj) return &g_kb[i];
+    return NULL;
+}
+static kb_state *kb_alloc(lv_obj_t *obj)
+{
+    for (int i = 0; i < KB_MAX_INST; i++)
+        if (!g_kb[i].obj) { g_kb[i].obj = obj; g_kb[i].target = 0; return &g_kb[i]; }
+    return NULL;
+}
+static void kb_delete_cb(lv_event_t *e)
+{
+    kb_state *s = kb_get(lv_event_get_current_target(e));
+    if (s) { s->obj = NULL; s->target = 0; }
+}
+static void kb_route_cb(lv_event_t *e)
+{
+    if (lv_event_get_code(e) != LV_EVENT_VALUE_CHANGED) return;
+    lv_obj_t *obj = lv_event_get_current_target(e);
+    kb_state *s = kb_get(obj);
+    if (!s || !s->target) return;
+    uint32_t btn = lv_keyboard_get_selected_button(obj);
+    if (btn == LV_BUTTONMATRIX_BUTTON_NONE) return;
+    const char *txt = lv_keyboard_get_button_text(obj, btn);
+    if (!txt || !txt[0]) return;
+    /* mode-switch buttons are handled by the default cb; emit nothing for them */
+    if (!strcmp(txt, "abc") || !strcmp(txt, "ABC") || !strcmp(txt, "1#")) return;
+    int key = -1;
+    if (!strcmp(txt, LV_SYMBOL_BACKSPACE)) key = 8;                       /* BACKSPACE */
+    else if (!strcmp(txt, LV_SYMBOL_NEW_LINE) || !strcmp(txt, "Enter")) key = 10;
+    else if (!strcmp(txt, LV_SYMBOL_LEFT)) key = 20;
+    else if (!strcmp(txt, LV_SYMBOL_RIGHT)) key = 19;
+    else if (!strcmp(txt, LV_SYMBOL_CLOSE) || !strcmp(txt, LV_SYMBOL_KEYBOARD)
+             || !strcmp(txt, LV_SYMBOL_OK)) key = 27;                     /* ESC -> hide */
+    else if (!strcmp(txt, " ")) key = 32;
+    else if ((unsigned char)txt[0] >= 32 && (unsigned char)txt[0] < 127 && txt[1] == '\0')
+        key = (unsigned char)txt[0];
+    if (key < 0) return;
+    lvjb_event_rec rec;
+    memset(&rec, 0, sizeof rec);
+    rec.record_type = LVJB_REC_INPUT;
+    rec.event_code = LV_EVENT_KEY;
+    rec.node_id = s->target;
+    rec.payload0 = key;
+    rec.timestamp_ms = lv_tick_get();
+    lvjb_bridge_emit_event(&rec, false);
+}
+static lv_obj_t *keyboard_create(lv_obj_t *parent)
+{
+    lv_obj_t *o = lv_keyboard_create(parent);
+    if (o) {
+        kb_alloc(o);
+        lv_obj_add_event_cb(o, kb_route_cb, LV_EVENT_VALUE_CHANGED, NULL);
+        lv_obj_add_event_cb(o, kb_delete_cb, LV_EVENT_DELETE, NULL);
+    }
+    return o;
+}
 
 static bool keyboard_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
 {
@@ -368,6 +437,12 @@ static bool keyboard_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
             return true;
         }
         case LVJB_PROP_KB_MODE: lv_keyboard_set_mode(o, (lv_keyboard_mode_t)v->i32); return true;
+        case LVJB_PROP_KB_TARGET: {
+            kb_state *s = kb_get(o);
+            if (!s) s = kb_alloc(o);
+            if (s) s->target = (uint32_t)v->i32;
+            return true;
+        }
         default: return false;
     }
 }

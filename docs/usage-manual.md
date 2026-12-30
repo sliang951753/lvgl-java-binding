@@ -944,3 +944,46 @@ What it demonstrates end-to-end (asserted by `DEMO_SELFTEST=1`):
 `Win11SettingsApp` applies the same FocusGroupScope pattern to its real Fluent
 modals (group 1 shell / group 2 dialog, focusable nav + dialog buttons) — keypad
 input cannot bleed through an open dialog. See lessons 116–124.
+
+### 8.10 RichEdit code editor: native keyboard + read-only (B6)
+
+`CodeEditorDemo` is the reference for the editable RichEdit (lessons 142–155):
+syntax-highlighted spangroup, Java-owned buffer/cursor/undo, virtualized scroll,
+touch tap-to-cursor + long-press selection, and an **optional native keyboard**.
+
+```java
+EditorModel model = EditorModel.of(source);          // Java owns lines/cursor/undo
+RichEditController ctl = new RichEditController();
+VirtualKeyboard kb = new VirtualKeyboard();          // thin El.keyboard() wrapper
+State<Boolean> readOnly = State.of(false);
+State<Integer> kbTargetId = State.of(0);             // editor node id, set after mount
+
+El.IntHandler keyHandler = k -> {                    // physical + virtual share ONE path
+    if (k == KeyCode.ESC) { kb.visible.set(false); return; }   // native close hides tray
+    if (k == KeyCode.BACKSPACE) model.deleteBackward();        // no-op when readOnly
+    else if (k >= 32 && k < 127) model.insertChar((char) k);
+    /* ...navigation... */ rev.set(rev.get() + 1);
+};
+// in render: model.setReadOnly(readOnly.get());
+El editor = RichEditView.render(ctl, model, SIZE, vpH, GUTTER, contentW, 0, keyHandler);
+kbTargetId.set(re.id());                             // route keyboard KEY to this node
+if (kb.visible.get())
+    kids.add(kb.render(width, height, kbTargetId.get()));   // optional tray
+```
+
+**Native keyboard routing (方案 B, lesson 155).** `El.keyboard()` is LVGL's
+`lv_keyboard`; the binding attaches an extra C event cb that maps each pressed
+button to a key code and emits `LV_EVENT_KEY` to the `kbTarget(nodeId)` editor
+node through the normal event pipeline — **no textarea, no C→Java upcall, no LVGL
+source edits**. LVGL keeps native layer switching (lower/upper/special/number).
+
+**Two rendering requirements** (or the tray draws as an empty panel):
+- `.floating(true).align(LvAlign.BOTTOM_MID)` — an absolute x/y child keyboard is
+  not laid out; the floating bottom-mid overlay (as in `WidgetsDemo`) draws keys.
+- `.fontSize(16)` — give the internal buttons a valid inherited font (Montserrat
+  14 is not built; 16 is). `VirtualKeyboard.render` sets both for you.
+
+**Read-only mode.** `model.setReadOnly(true)` makes insert/delete/newline/
+delete-selection no-ops while cursor navigation still works; the demo's
+Read-only/Edit button toggles it and the status bar shows `READ-ONLY`. The
+keyboard is optional (`kb.visible`), independent of read-only.

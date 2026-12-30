@@ -1991,5 +1991,26 @@ wire IDs; per-type C vtable; facades stay state-only).
     run-java-tests.sh after Java edits before visual verification. Gate: Java 404, ALL EXAMPLES
     OK, base-only OK, ctest 3/3.
 
+155. RichEdit B6 — native virtual keyboard (方案 B) + read-only mode + optional keyboard.
+    User chose LVGL's built-in lv_keyboard over a hand-built Java key grid. Implementation
+    (public-API-only, NO LVGL source edits, zero C->Java upcall): lvjb_widgets.c attaches an
+    EXTRA event cb (kb_route_cb) beside lv_keyboard's default cb; on LV_EVENT_VALUE_CHANGED it
+    reads lv_keyboard_get_selected_button + get_button_text, maps to a key code (printable->ASCII,
+    LV_SYMBOL_BACKSPACE->8, NEW_LINE/Enter->10, LEFT/RIGHT->20/19, CLOSE/KEYBOARD/OK->27 ESC,
+    space->32; mode buttons "abc"/"ABC"/"1#" skipped) and emits LVJB_REC_INPUT/LV_EVENT_KEY to the
+    KB_TARGET(181) editor node via lvjb_bridge_emit_event. The default cb keeps native layer
+    switching (lower/upper/special) because it switches mode BEFORE its `if(ta==NULL) return;`,
+    so NO textarea is required. Java VirtualKeyboard is a thin El.keyboard() wrapper (visible +
+    mode States); El.kbTarget/kbMode helpers; EditorModel.setReadOnly blocks insert/delete/newline/
+    deleteSelection but allows navigation; demo has Kbd (optional show/hide) + Read-only/Edit
+    toggles, ESC hides the tray.
+    CRITICAL rendering lesson: a keyboard placed as an absolute x/y child renders an EMPTY panel
+    (buttonmatrix not laid out). It MUST be .floating(true).align(LvAlign.BOTTOM_MID) — the proven
+    WidgetsDemo configuration — to draw its keys. Also give it .fontSize(16) (Montserrat 14 is not
+    built; 16 is) so the internal buttons inherit a valid text font. Verified live: native QWERTY
+    renders 4 rows centered; clicking q/w advanced Col 3->5; Read-only kept Col 5 + showed
+    READ-ONLY. C test_keyboard_routing asserts q/space/backspace->KEY, ABC switches layer with no
+    KEY, upper Q->'Q'. Gate: ctest 3/3, Java 409, ALL EXAMPLES OK, base-only OK.
+
 
 

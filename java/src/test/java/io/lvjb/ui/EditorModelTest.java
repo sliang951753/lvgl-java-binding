@@ -40,6 +40,23 @@ class EditorModelTest {
         assertEquals(0, m.cursorLine());
     }
 
+    @Test void readOnlyBlocksEditsButAllowsNavigation() {
+        EditorModel m = EditorModel.of("hello\nworld");
+        m.setCursor(0, 5, false);
+        m.setReadOnly(true);
+        assertTrue(m.isReadOnly());
+        m.insertChar('x');                 // blocked
+        m.deleteBackward();                // blocked
+        m.insertNewline();                 // blocked
+        assertEquals("hello", m.lineText(0));
+        assertEquals(2, m.lineCount());
+        m.moveCursor(1, 0, false);         // navigation still works
+        assertEquals(1, m.cursorLine());
+        m.setReadOnly(false);
+        m.insertChar('!');                 // editable again
+        assertEquals("world!", m.lineText(1));
+    }
+
     @Test void setCursorAbsoluteAndSelection() {
         EditorModel m = EditorModel.of("hello\nworld\nfoo");
         m.setCursor(1, 3, false);                 // tap places cursor, collapses selection
