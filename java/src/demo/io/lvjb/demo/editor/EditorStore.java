@@ -1,19 +1,19 @@
 package io.lvjb.demo.editor;
 
 import io.lvjb.demo.editor.EditorState.Doc;
-import io.lvjb.syntax.CppHighlighter;
-import io.lvjb.syntax.HtmlHighlighter;
-import io.lvjb.syntax.JavaHighlighter;
-import io.lvjb.syntax.PythonHighlighter;
-import io.lvjb.syntax.ShellHighlighter;
-import io.lvjb.ui.EditorModel;
+import io.lvjb.demo.editor.syntax.CppHighlighter;
+import io.lvjb.demo.editor.syntax.HtmlHighlighter;
+import io.lvjb.demo.editor.syntax.JavaHighlighter;
+import io.lvjb.demo.editor.syntax.PythonHighlighter;
+import io.lvjb.demo.editor.syntax.ShellHighlighter;
+import io.lvjb.demo.editor.EditorModel;
 import io.lvjb.ui.KeyCode;
 import io.lvjb.ui.ReadState;
-import io.lvjb.ui.RichEditController;
-import io.lvjb.ui.RichEditView;
+import io.lvjb.demo.editor.RichEditController;
+import io.lvjb.demo.editor.RichEditView;
 import io.lvjb.ui.State;
 import io.lvjb.ui.Store;
-import io.lvjb.ui.SyntaxHighlighter;
+import io.lvjb.demo.editor.SyntaxHighlighter;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -158,8 +158,8 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
         EditorModel m = EditorModel.of(f.source, f.hl);
         m.setReadOnly(b.readOnly);
         RichEditController ctl = new RichEditController();
-        ctl.bg = io.lvjb.syntax.DarkPlus.EDITOR_BG; ctl.gutterBg = io.lvjb.syntax.DarkPlus.EDITOR_BG;
-        ctl.text = io.lvjb.syntax.DarkPlus.TEXT; ctl.gutterText = io.lvjb.syntax.DarkPlus.LINENUM;
+        ctl.bg = io.lvjb.demo.editor.syntax.DarkPlus.EDITOR_BG; ctl.gutterBg = io.lvjb.demo.editor.syntax.DarkPlus.EDITOR_BG;
+        ctl.text = io.lvjb.demo.editor.syntax.DarkPlus.TEXT; ctl.gutterText = io.lvjb.demo.editor.syntax.DarkPlus.LINENUM;
         ctl.lineHeight = fontLineHeight; ctl.advance = fontAdvance;   // shared metrics (0 until measured)
         b.docs.add(new Doc(f.name, f.lang, f.hl, m, ctl, 0, 0, 0, 0));
         b.active = b.docs.size() - 1;
@@ -229,8 +229,8 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
                 EditorModel m = EditorModel.of("", SyntaxHighlighter.PLAIN);
                 m.setReadOnly(b.readOnly);
                 RichEditController ctl = new RichEditController();
-                ctl.bg = io.lvjb.syntax.DarkPlus.EDITOR_BG; ctl.gutterBg = io.lvjb.syntax.DarkPlus.EDITOR_BG;
-                ctl.text = io.lvjb.syntax.DarkPlus.TEXT; ctl.gutterText = io.lvjb.syntax.DarkPlus.LINENUM;
+                ctl.bg = io.lvjb.demo.editor.syntax.DarkPlus.EDITOR_BG; ctl.gutterBg = io.lvjb.demo.editor.syntax.DarkPlus.EDITOR_BG;
+                ctl.text = io.lvjb.demo.editor.syntax.DarkPlus.TEXT; ctl.gutterText = io.lvjb.demo.editor.syntax.DarkPlus.LINENUM;
         ctl.lineHeight = fontLineHeight; ctl.advance = fontAdvance;   // shared metrics (0 until measured)
                 b.docs.add(new Doc(name, "Plain Text", SyntaxHighlighter.PLAIN, m, ctl, 0, 0, 0, 0));
                 b.active = b.docs.size() - 1;

@@ -33,14 +33,19 @@ build/               Build outputs (git-ignored): cm (headless), cm-sdl (SDL), c
 | `ui/State.java`, `ReadState`, `Remember`, `Effects`, `CompositionLocal` | Reactive primitives |
 | `ui/FocusGroupScope.java`, `ThemeScope.java`, `Navigator.java` | Input groups / theme / screen stack |
 | `ui/LazyList.java`, `LazyListController.java`, `HeightIndex.java` | Virtualized list (+ commandedY scroll) |
-| `ui/EditorModel.java`, `RichEditView.java`, `RichEditController.java`, `VirtualKeyboard.java`, `SyntaxHighlighter.java` | Generic editable RichEdit (language-agnostic; pluggable highlighter, palette, editorNode ref) |
-| `syntax/` | Domain highlighter library ON `SyntaxHighlighter`: `DarkPlus` (VSCode Dark+), `KeywordHighlighter` + Java/C++/Shell/Python/HTML |
+| `ui/VirtualKeyboard.java` | Thin wrapper over the native `El.keyboard` widget (generic capability) |
+| `ui/El.java` `richEdit()` + `spans/cursorPos/selectionRects/fontMetrics` | **Framework rich-text widget capability** (LVGL spangroup); language/editor-agnostic |
+| `demo/editor/EditorModel.java`, `RichEditView.java`, `RichEditController.java`, `SyntaxHighlighter.java` | **Code-editor APP composite** (lesson 161: moved out of the framework): editable buffer/undo, scrolling line-numbered view, pluggable highlighter, palette |
+| `demo/editor/syntax/` | App highlighter library ON `SyntaxHighlighter`: `DarkPlus` (VSCode Dark+), `KeywordHighlighter` + Java/C++/Shell/Python/HTML |
 | `ui/Decimator.java`, `AnimTimeline.java` | Chart LOD / keyframe timelines |
 | `ui/draw/` | `DrawScope`, `Brush` (pattern), `Stroke`, `TextStyle` (ttf/builtin) |
 
 Other Java trees: `java/src/test/java` (JUnit), `java/src/examples` (`io.lvjb.examples`,
-print `EXAMPLE OK`), `java/src/demo` (`io.lvjb.demo`: TrendApp, Win11Paint/Explorer/Settings,
-HmiConsole, SmartHome, `editor/CodeEditorApp` — VSCode-style 5-language editor…).
+print `EXAMPLE OK`; `RichEditShowcase`/`RichEditInputExample` demonstrate the framework
+rich-text widget), `java/src/demo` (`io.lvjb.demo`: TrendApp, Win11Paint/Explorer/Settings,
+HmiConsole, SmartHome, `editor/` — the code-editor APP: `CodeEditorApp` MVI VSCode-style
+5-language editor + `EditorModel`/`RichEditView`/`RichEditController`/`SyntaxHighlighter`
++ `syntax/` highlighters + `CodeEditorExample`/`CodeEditorDemo`).
 
 ## C — `native/`
 | Path | Role |

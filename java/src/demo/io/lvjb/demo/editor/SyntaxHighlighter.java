@@ -1,15 +1,17 @@
-package io.lvjb.ui;
+package io.lvjb.demo.editor;
 
 import java.util.Collections;
 import java.util.List;
 
 /**
- * Lesson 156: a pluggable, language-agnostic syntax highlighter for {@link EditorModel}.
+ * Lesson 156/161: a pluggable, language-agnostic syntax highlighter for {@link EditorModel}.
  *
- * <p>The framework editor owns only the buffer/cursor/selection/undo mechanics; coloring
- * is application/domain policy supplied through this interface (Plan A). Implementations
- * live outside the generic core (e.g. {@code io.lvjb.syntax}) so the editor stays usable
- * for any language — or plain text via {@link #PLAIN}.
+ * <p>Both {@link EditorModel} and this interface are CODE-EDITOR app code
+ * ({@code io.lvjb.demo.editor}), not framework: the {@code io.lvjb.ui} framework provides
+ * only the generic rich-text widget ({@code El.richEdit} + spans/cursor/selection). The
+ * editor owns buffer/cursor/selection/undo mechanics; coloring is domain policy supplied
+ * through this interface (Plan A). Implementations live in {@code io.lvjb.demo.editor.syntax}
+ * so the editor stays usable for any language — or plain text via {@link #PLAIN}.
  *
  * <p>Highlighting is per-line and stateless: {@link #highlight(String)} maps one source
  * line to colored {@link EditorModel.Span} runs. The model caches the result by line

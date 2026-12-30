@@ -1,4 +1,4 @@
-package io.lvjb.syntax;
+package io.lvjb.demo.editor.syntax;
 
 /**
  * Lesson 156: the VSCode "Dark+" theme palette (default dark theme), shared by the

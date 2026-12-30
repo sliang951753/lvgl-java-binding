@@ -1,4 +1,5 @@
-package io.lvjb.ui;
+package io.lvjb.demo.editor;
+import io.lvjb.ui.El;
 
 import io.lvjb.runtime.Display;
 import io.lvjb.runtime.EventMask;

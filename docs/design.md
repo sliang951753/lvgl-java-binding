@@ -2141,5 +2141,28 @@ wire IDs; per-type C vtable; facades stay state-only).
     ctest 3/3. Verified live: Go to Line places cursor + correct line spacing (short files
     fit the viewport so no scroll is needed — correct scrollToCursor behavior).
 
+161. Framework/app boundary corrected (user: "lvjb是UI框架，syntax是code editor独有的，
+    EditorModel也是特定的类。UI框架只要包含基础部件和能力就可以了，其他部分放到app里面去").
+    The io.lvjb.ui FRAMEWORK must contain only basic widgets + generic capabilities; the
+    code-editor composite is APP code. Moved out of the framework into io.lvjb.demo.editor:
+    EditorModel, SyntaxHighlighter, RichEditView, RichEditController; and io.lvjb.syntax.*
+    -> io.lvjb.demo.editor.syntax.* (DarkPlus + Keyword/Java/C++/Shell/Python/HTML). The
+    editor examples CodeEditorExample/CodeEditorDemo moved from io.lvjb.examples into the
+    demo app tree (run via the demo gate). The framework KEEPS the generic rich-text WIDGET
+    capability: El.richEdit() + spans/cursorPos/selectionRects/fontMetrics props (LVGL
+    spangroup), demonstrated by the RichEditShowcase/RichEditInputExample framework examples
+    (which use only those primitives, no EditorModel). VirtualKeyboard stays framework (a
+    thin generic El.keyboard wrapper). io.lvjb.ui now has zero editor/syntax/richedit classes.
+    Mechanics: git mv (history preserved) + bulk FQN rewrite (io.lvjb.syntax ->
+    io.lvjb.demo.editor.syntax; io.lvjb.ui.{EditorModel,SyntaxHighlighter,RichEditView,
+    RichEditController} -> io.lvjb.demo.editor.*); moved view/controller gained
+    import io.lvjb.ui.{El,State}. RichEditViewTest stays in io.lvjb.ui (white-box inspection
+    of package-private El.children/props) and tests the app RichEditView via public API +
+    RichEditController.scrollLineState(); EditorModelTest/SyntaxHighlighterTest moved with
+    their subjects. run-examples.sh: dropped the two from the examples list, added bounded
+    demo-gate invocations. Gate: Java 457, ALL EXAMPLES OK, base-only OK (framework
+    java.base only), ctest 3/3 (no C change). Docs: lesson 161, repo-map package table,
+    manual 8.11 boundary note, SyntaxHighlighter javadoc.
+
 
 

@@ -1,4 +1,4 @@
-package io.lvjb.syntax;
+package io.lvjb.demo.editor.syntax;
 
 /** Lesson 156: C / C++ syntax highlighting (VSCode Dark+). Preprocessor lines (#include,
  *  #define) are colored wholly purple; // and /* *&#47; comments, strings, numbers. */

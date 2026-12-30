@@ -1,8 +1,8 @@
 package io.lvjb.demo.editor;
 
-import io.lvjb.ui.EditorModel;
-import io.lvjb.ui.RichEditController;
-import io.lvjb.ui.SyntaxHighlighter;
+import io.lvjb.demo.editor.EditorModel;
+import io.lvjb.demo.editor.RichEditController;
+import io.lvjb.demo.editor.SyntaxHighlighter;
 
 import java.util.ArrayList;
 import java.util.Collections;

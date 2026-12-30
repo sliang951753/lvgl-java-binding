@@ -1,4 +1,4 @@
-package io.lvjb.examples;
+package io.lvjb.demo.editor;
 
 import io.lvjb.runtime.EventDispatcher;
 import io.lvjb.runtime.EventRecord;
@@ -8,7 +8,7 @@ import io.lvjb.runtime.Node;
 import io.lvjb.runtime.PropId;
 import io.lvjb.runtime.RuntimePump;
 import io.lvjb.runtime.StateStore;
-import io.lvjb.ui.EditorModel;
+import io.lvjb.demo.editor.EditorModel;
 import io.lvjb.ui.El;
 import io.lvjb.ui.Host;
 import io.lvjb.ui.KeyCode;
@@ -53,7 +53,7 @@ public final class CodeEditorExample {
         EventDispatcher dispatcher = new EventDispatcher();
         EditorModel model = EditorModel.of(
                 "public class Demo {\n    String s = \"hi\";\n    int n = 42; // note\n}",
-                new io.lvjb.syntax.JavaHighlighter());
+                new io.lvjb.demo.editor.syntax.JavaHighlighter());
         // EditorModel is a plain mutable object (not a State); bump a revision State
         // after each edit so the Host re-renders (render lambda subscribes to rev).
         io.lvjb.ui.State<Integer> rev = io.lvjb.ui.State.of(0);

@@ -1,4 +1,4 @@
-package io.lvjb.ui;
+package io.lvjb.demo.editor;
 
 import io.lvjb.runtime.Display;
 import io.lvjb.runtime.PropId;
@@ -131,16 +131,16 @@ class EditorModelTest {
     }
 
     @Test void tokenizerHighlights() {
-        // lesson 156: highlighting is pluggable; Java rules live in io.lvjb.syntax (VSCode Dark+).
+        // lesson 156: highlighting is pluggable; Java rules live in io.lvjb.demo.editor.syntax (VSCode Dark+).
         EditorModel m = EditorModel.of("public class Demo { String s = \"hi\"; } // note",
-                new io.lvjb.syntax.JavaHighlighter());
+                new io.lvjb.demo.editor.syntax.JavaHighlighter());
         List<EditorModel.Span> spans = m.lineSpans(0);
         boolean kw = false, str = false, comment = false, type = false;
         for (EditorModel.Span sp : spans) {
-            if (sp.text.equals("public") && sp.argb == io.lvjb.syntax.DarkPlus.KEYWORD && sp.flags == 1) kw = true;
-            if (sp.text.equals("String") && sp.argb == io.lvjb.syntax.DarkPlus.TYPE) type = true;
-            if (sp.text.equals("\"hi\"") && sp.argb == io.lvjb.syntax.DarkPlus.STRING) str = true;
-            if (sp.text.startsWith("//") && sp.argb == io.lvjb.syntax.DarkPlus.COMMENT && sp.flags == 2) comment = true;
+            if (sp.text.equals("public") && sp.argb == io.lvjb.demo.editor.syntax.DarkPlus.KEYWORD && sp.flags == 1) kw = true;
+            if (sp.text.equals("String") && sp.argb == io.lvjb.demo.editor.syntax.DarkPlus.TYPE) type = true;
+            if (sp.text.equals("\"hi\"") && sp.argb == io.lvjb.demo.editor.syntax.DarkPlus.STRING) str = true;
+            if (sp.text.startsWith("//") && sp.argb == io.lvjb.demo.editor.syntax.DarkPlus.COMMENT && sp.flags == 2) comment = true;
         }
         assertTrue(kw); assertTrue(type); assertTrue(str); assertTrue(comment);
     }
@@ -149,9 +149,9 @@ class EditorModelTest {
         // default model = plain (one neutral span); a supplied highlighter colors tokens.
         EditorModel plain = EditorModel.of("public int x;");
         assertEquals(1, plain.lineSpans(0).size());
-        assertEquals(io.lvjb.ui.SyntaxHighlighter.PLAIN.highlight("public int x;").get(0).argb,
+        assertEquals(io.lvjb.demo.editor.SyntaxHighlighter.PLAIN.highlight("public int x;").get(0).argb,
                 plain.lineSpans(0).get(0).argb);
-        EditorModel java = EditorModel.of("public int x;", new io.lvjb.syntax.JavaHighlighter());
+        EditorModel java = EditorModel.of("public int x;", new io.lvjb.demo.editor.syntax.JavaHighlighter());
         assertTrue(java.lineSpans(0).size() > 1);   // keyword split out
     }
 

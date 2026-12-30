@@ -1,7 +1,7 @@
-package io.lvjb.syntax;
+package io.lvjb.demo.editor.syntax;
 
-import io.lvjb.ui.EditorModel.Span;
-import io.lvjb.ui.SyntaxHighlighter;
+import io.lvjb.demo.editor.EditorModel.Span;
+import io.lvjb.demo.editor.SyntaxHighlighter;
 
 import java.util.ArrayList;
 import java.util.List;

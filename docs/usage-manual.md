@@ -990,21 +990,29 @@ keyboard is optional (`kb.visible`), independent of read-only.
 
 ### 8.11 Pluggable syntax highlighting + VSCode editor demo (lesson 156)
 
-The framework editor is **language-agnostic**. `EditorModel` owns only buffer/
+The editor is **language-agnostic**. `EditorModel` owns only buffer/
 cursor/selection/undo/read-only; coloring is supplied through a
-`io.lvjb.ui.SyntaxHighlighter` (per-line, stateless `List<Span> highlight(String)`):
+`io.lvjb.demo.editor.SyntaxHighlighter` (per-line, stateless `List<Span> highlight(String)`):
 
 ```java
 EditorModel plain = EditorModel.of(text);                       // neutral, no highlight
 EditorModel java  = EditorModel.of(text, new JavaHighlighter()); // colored
 ```
 
-`io.lvjb.syntax` is a reusable domain library built ON that interface (not part of
-the generic core): `DarkPlus` (the VSCode Dark+ palette), a `KeywordHighlighter`
-base, and `JavaHighlighter`, `CppHighlighter` (`#` preprocessor), `ShellHighlighter`
-(`#` comments, `$VAR`), `PythonHighlighter` (`#` comments, `@decorator`),
-`HtmlHighlighter` (tags/attributes/strings/comments). Highlighting is per-line, so
-multi-line block comments color only within their opening line.
+`io.lvjb.demo.editor.syntax` is an app library built ON that interface: `DarkPlus`
+(the VSCode Dark+ palette), a `KeywordHighlighter` base, and `JavaHighlighter`,
+`CppHighlighter` (`#` preprocessor), `ShellHighlighter` (`#` comments, `$VAR`),
+`PythonHighlighter` (`#` comments, `@decorator`), `HtmlHighlighter`
+(tags/attributes/strings/comments). Highlighting is per-line, so multi-line block
+comments color only within their opening line.
+
+**Framework vs. app boundary (lesson 161).** `EditorModel`, `SyntaxHighlighter`,
+`RichEditView`, `RichEditController` and the `syntax/` highlighters are all **code-editor
+app code** under `io.lvjb.demo.editor` — *not* framework. The `io.lvjb.ui` framework
+provides only basic widgets and generic capabilities; its rich-text contribution is the
+`El.richEdit()` widget plus the `spans`/`cursorPos`/`selectionRects`/`fontMetrics` props
+(demonstrated by the `RichEditShowcase` / `RichEditInputExample` framework examples). The
+editor composite is built on top of that widget in the app layer.
 
 `io.lvjb.demo.editor.CodeEditorApp` is the VSCode-styled reference app: title bar,
 activity bar, explorer side bar (one sample file per language), tab bar, the

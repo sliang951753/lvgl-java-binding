@@ -1,4 +1,4 @@
-package io.lvjb.examples;
+package io.lvjb.demo.editor;
 
 import io.lvjb.runtime.EventDispatcher;
 import io.lvjb.runtime.EventRecord;
@@ -8,12 +8,12 @@ import io.lvjb.runtime.NativeBridge;
 import io.lvjb.runtime.Node;
 import io.lvjb.runtime.RuntimePump;
 import io.lvjb.runtime.StateStore;
-import io.lvjb.ui.EditorModel;
+import io.lvjb.demo.editor.EditorModel;
 import io.lvjb.ui.El;
 import io.lvjb.ui.Host;
 import io.lvjb.ui.KeyCode;
-import io.lvjb.ui.RichEditController;
-import io.lvjb.ui.RichEditView;
+import io.lvjb.demo.editor.RichEditController;
+import io.lvjb.demo.editor.RichEditView;
 import io.lvjb.ui.State;
 import io.lvjb.ui.VirtualKeyboard;
 
@@ -62,7 +62,7 @@ public final class CodeEditorDemo {
         store.setTheme(0xFF89B4FA, 0xFFA6E3A1, true, 14);
         EventDispatcher dispatcher = new EventDispatcher();
         EditorModel model = EditorModel.of(sampleSource(Integer.getInteger("codeeditor.lines", 279)),
-                new io.lvjb.syntax.JavaHighlighter());
+                new io.lvjb.demo.editor.syntax.JavaHighlighter());
 
         RichEditController ctl = new RichEditController();   // lineHeight provisional 24
         VirtualKeyboard kb = new VirtualKeyboard();          // B6: native keyboard (lesson 155)

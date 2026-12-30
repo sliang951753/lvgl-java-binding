@@ -1,5 +1,8 @@
 package io.lvjb.ui;
 
+import io.lvjb.demo.editor.EditorModel;
+import io.lvjb.demo.editor.RichEditController;
+import io.lvjb.demo.editor.RichEditView;
 import io.lvjb.runtime.EventRecord;
 import io.lvjb.runtime.FontMetrics;
 import io.lvjb.runtime.PropId;
@@ -85,7 +88,7 @@ class RichEditViewTest {
     @Test void pointerToPositionVirtualizedScrolled() {
         EditorModel m = EditorModel.of(lines(2000));
         RichEditController c = new RichEditController(); c.lineHeight = 24; c.advance = 11;
-        c.scrollLine.set(100);                       // scrolled deep; overscan=max(vc,8)=10 -> renderFirst=90
+        c.scrollLineState().set(100);                // scrolled deep; overscan=max(vc,8)=10 -> renderFirst=90
         int[] p = RichEditView.pointerToPosition(c, m, 240, 0, 240);  // 10 lines into the rendered window
         assertEquals(100, p[0]);                     // renderFirst(90) + 240/24(10)
     }

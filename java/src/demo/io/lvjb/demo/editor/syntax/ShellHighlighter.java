@@ -1,4 +1,4 @@
-package io.lvjb.syntax;
+package io.lvjb.demo.editor.syntax;
 
 /** Lesson 156: shell (bash/sh) syntax highlighting (VSCode Dark+). # comments,
  *  $VAR / ${...} variables, strings, keywords and common builtins. */

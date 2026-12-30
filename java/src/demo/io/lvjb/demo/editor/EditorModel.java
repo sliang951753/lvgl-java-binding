@@ -1,4 +1,4 @@
-package io.lvjb.ui;
+package io.lvjb.demo.editor;
 
 import java.util.ArrayList;
 import java.util.ArrayDeque;

@@ -1,4 +1,4 @@
-package io.lvjb.syntax;
+package io.lvjb.demo.editor.syntax;
 
 /** Lesson 156: Java syntax highlighting (VSCode Dark+). */
 public final class JavaHighlighter extends KeywordHighlighter {

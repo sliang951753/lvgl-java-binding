@@ -1,4 +1,4 @@
-package io.lvjb.syntax;
+package io.lvjb.demo.editor.syntax;
 
 /** Lesson 156: Python syntax highlighting (VSCode Dark+). # comments, @decorators,
  *  strings, numbers, keywords and common builtins. */

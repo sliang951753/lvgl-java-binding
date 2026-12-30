@@ -20,7 +20,7 @@ for ex in $PURE_JAVA; do
 done
 
 if [ -f build/cm/liblvjb_native.so ]; then
-    for ex in JniBridgeExample NativeEventsExample VectorRenderExample StyleLayoutExample FontTtfExample RichEditShowcase RichEditInputExample CodeEditorExample CodeEditorDemo ImageLineExample FormExample NavigationExample DataDisplayExample MediaExample ShowcaseExample NativeDrawExample CustomWidgetExample DrawFamilyExample ClipShowcaseExample CanvasExample VectorExtExample TransitionExample AnimTimelineExample DeclarativeFoundationExample DeclarativeCounterExample KeyedShuffleExample CanvasDialExample DashboardDemoExample ExitTransitionExample SharedStyleExample RememberExample ThemeScopeExample DslExample EffectsExample DeclarativeV2Example NavigatorExample LazyListExample LazyVariableHeightExample LazyEstimatedHeightExample KeypadFocusExample; do
+    for ex in JniBridgeExample NativeEventsExample VectorRenderExample StyleLayoutExample FontTtfExample RichEditShowcase RichEditInputExample ImageLineExample FormExample NavigationExample DataDisplayExample MediaExample ShowcaseExample NativeDrawExample CustomWidgetExample DrawFamilyExample ClipShowcaseExample CanvasExample VectorExtExample TransitionExample AnimTimelineExample DeclarativeFoundationExample DeclarativeCounterExample KeyedShuffleExample CanvasDialExample DashboardDemoExample ExitTransitionExample SharedStyleExample RememberExample ThemeScopeExample DslExample EffectsExample DeclarativeV2Example NavigatorExample LazyListExample LazyVariableHeightExample LazyEstimatedHeightExample KeypadFocusExample; do
         echo "== $ex =="
         java -Djava.library.path=build/cm -cp "$CP" \
             "io.lvjb.examples.$ex" | tee /dev/stderr | grep -q "EXAMPLE OK"
@@ -67,6 +67,14 @@ if [ -f build/cm/liblvjb_native.so ] && [ -d build/demo-classes ]; then
     echo "== CodeEditorApp (VSCode layout + 5-language pluggable highlighting) =="
     DEMO_SELFTEST=1 java -Dlvjb.demo.frames=3 -Djava.library.path=build/cm \
         -cp "build/classes:build/demo-classes" io.lvjb.demo.editor.CodeEditorApp \
+        | tee /dev/stderr | grep -q "EXAMPLE OK"
+    echo "== CodeEditorExample (editor composite: cursor/edit/undo/selection) =="
+    java -Djava.library.path=build/cm \
+        -cp "build/classes:build/demo-classes" io.lvjb.demo.editor.CodeEditorExample \
+        | tee /dev/stderr | grep -q "EXAMPLE OK"
+    echo "== CodeEditorDemo (scrolling editor + native keyboard + read-only) =="
+    java -Djava.library.path=build/cm \
+        -cp "build/classes:build/demo-classes" io.lvjb.demo.editor.CodeEditorDemo \
         | tee /dev/stderr | grep -q "EXAMPLE OK"
 fi
 

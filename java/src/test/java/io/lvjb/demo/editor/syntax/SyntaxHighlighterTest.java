@@ -1,6 +1,6 @@
-package io.lvjb.syntax;
+package io.lvjb.demo.editor.syntax;
 
-import io.lvjb.ui.EditorModel.Span;
+import io.lvjb.demo.editor.EditorModel.Span;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -64,9 +64,9 @@ class SyntaxHighlighterTest {
 
     @Test void everyHighlighterCoversWholeLine() {
         String line = "public int x = 42; // hi";
-        for (io.lvjb.ui.SyntaxHighlighter h : new io.lvjb.ui.SyntaxHighlighter[]{
+        for (io.lvjb.demo.editor.SyntaxHighlighter h : new io.lvjb.demo.editor.SyntaxHighlighter[]{
                 new JavaHighlighter(), new CppHighlighter(), new ShellHighlighter(),
-                new PythonHighlighter(), new HtmlHighlighter(), io.lvjb.ui.SyntaxHighlighter.PLAIN}) {
+                new PythonHighlighter(), new HtmlHighlighter(), io.lvjb.demo.editor.SyntaxHighlighter.PLAIN}) {
             List<Span> s = h.highlight(line);
             assertFalse(s.isEmpty());
             StringBuilder sb = new StringBuilder();

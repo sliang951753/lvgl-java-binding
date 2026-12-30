@@ -1,11 +1,11 @@
 package io.lvjb.demo.editor;
 
 import io.lvjb.demo.editor.EditorState.Doc;
-import io.lvjb.syntax.DarkPlus;
+import io.lvjb.demo.editor.syntax.DarkPlus;
 import io.lvjb.ui.El;
 import io.lvjb.ui.FontSpec;
 import io.lvjb.ui.KeyCode;
-import io.lvjb.ui.RichEditView;
+import io.lvjb.demo.editor.RichEditView;
 import io.lvjb.generated.LvAlign;
 
 import java.util.ArrayList;
