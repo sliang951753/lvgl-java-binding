@@ -61,7 +61,7 @@ class RichEditViewTest {
         EditorModel small = EditorModel.of(lines(100));
         RichEditController c1 = new RichEditController(); c1.lineHeight = 24;
         El smallTree = RichEditView.render(c1, small, 18, 240, 56, 400, 0, null);
-        El smallRe = smallTree.children.get(1);                 // full: RichEdit directly
+        El smallRe = smallTree.children.get(1).children.get(0);   // full: viewport > RichEdit
         int smallCount = spanCount((byte[]) smallRe.props.get(PropId.SPANS));
         assertTrue(smallCount >= 100, "full render must include all lines, got " + smallCount);
 

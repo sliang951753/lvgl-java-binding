@@ -127,11 +127,17 @@ public final class RichEditView {
 
         El scrollRegion;
         if (full) {
-            // RichEdit itself scrolls; content static during scroll -> no flicker
-            scrollRegion = re.height(viewportH)
+            // Full-document RichEdit (static, full height) inside a natively-scrollable
+            // viewport. The spangroup itself does not scroll a fixed-height box reliably,
+            // so the viewport scrolls over the full-height content (proven LazyList pattern).
+            // Content static during scroll -> no Java re-render -> no flicker (lesson 149).
+            re = re.height(Math.max(lh, lineCount * lh));
+            scrollRegion = El.column(0).width(contentW).height(viewportH)
+                    .padAll(0).bgColor(0xFF1E1E2E)
                     .scrollable(true).scrollMode(DIR_VER).scrollOnFocus(false)
                     .ref(node -> ctl.viewport = node)
                     .onValue(EventMask.SCROLL, onScroll)
+                    .children(re)
                     .x(gutterW).y(0);
         } else {
             // viewport scrolls over topSpacer + visible RichEdit + bottomSpacer

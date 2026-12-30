@@ -1937,5 +1937,16 @@ wire IDs; per-type C vtable; facades stay state-only).
     coupled to scroll; our Java->C diff is async, so huge-file virtualization trades some
     smoothness for bounded memory. Gate: Java 401, base-only OK, ALL EXAMPLES OK, ctest 3/3.
 
+151. RichEdit B5 FIX — full-render mode didn't scroll (user: content stuck again). Making the
+    spangroup ITSELF the scroll obj with a fixed height=viewportH does NOT scroll its content
+    (LVGL spangroup height behaviour). Fix: wrap the full-height RichEdit (height=lineCount*lh,
+    static, NOT self-scrollable) inside a natively-scrollable viewport column (the proven
+    LazyList pattern); the viewport scrolls over the full-height content. Content stays static
+    during scroll -> still no flicker (lesson 149 preserved). Cursor absolute (C uses the
+    RichEdit's own scroll_y=0; the viewport positions it). Both hybrid modes now use a viewport
+    as the scroll obj (full: viewport>re; lazy: viewport>content>[spacer,re,spacer]). Demo/test
+    node navigation updated to editor.children[1].children[0]. Verified live: drag -> top 12,
+    thumb moves. Gate: Java 401, ALL EXAMPLES OK, ctest 3/3.
+
 
 
