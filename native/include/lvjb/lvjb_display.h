@@ -41,10 +41,6 @@ bool lvjb_display_col_width(lv_obj_t *table, const uint8_t *blob, uint32_t len);
 /** CELL blob: row u16 | col u16 | ctrl u8 | pad u8 | len u16 | utf8. */
 bool lvjb_display_cell(lv_obj_t *table, const uint8_t *blob, uint32_t len);
 
-/** SPANS blob v1: ver u8 | pad u8 | count u16 |
- * count * (argb u32 | len u16 | utf8). Replaces all spans. */
-bool lvjb_display_spans(lv_obj_t *group, const uint8_t *blob, uint32_t len);
-
 /** Free per-node series bookkeeping (registry remove hook). */
 void lvjb_display_forget(uint32_t node_id);
 

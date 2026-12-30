@@ -278,7 +278,8 @@ public final class ShowcaseExample {
         span.set(PropId.X, 170).set(PropId.Y, 340).set(PropId.WIDTH, 290)
             .set(PropId.SPANS, Display.spans(
                     new String[]{"System ", "ONLINE", " | 33 widgets active"},
-                    new int[]{0xFF808080, 0xFF30B060, 0xFF4080C0}));
+                    new int[]{0xFF808080, 0xFF30B060, 0xFF4080C0},
+                    new int[]{16, 16, 16}, new int[]{0, 1, 0}));
 
         Node arcl = store.create(WidgetType.ARCLABEL, p3);
         arcl.set(PropId.X, 170).set(PropId.Y, 380)

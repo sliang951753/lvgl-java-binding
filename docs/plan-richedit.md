@@ -5,8 +5,10 @@
 > 默认字体:**Maple Mono v7.9**(Regular/Bold/Italic/BoldItalic,assets/fonts,应用经 FontRegistry 可替换)。
 > 方法论:单批单 commit · 先红后绿 · 每批 C 断言 + Java 契约 + example + 门禁 + lesson。
 >
-> **B1 实现注记**:真 C 子类化需 `lv_obj_class_private.h`(触 public-API-only 红线),故改用纯公开 T1 wrap
-> (`lv_spangroup_create` + 实例 `lv_obj_add_event_cb` + 侧表状态),功能等价。详见 lesson 142。
+> **B1 实现注记**:① 真 C 子类化需 `lv_obj_class_private.h`(触 public-API-only 红线),故改用纯公开 T1 wrap
+> (`lv_spangroup_create` + 实例 `lv_obj_add_event_cb` + 侧表状态),功能等价。② 按用户要求**原位重构**:
+> 复用既有 **SPAN 控件(30)+ SPANS prop(85)**(旧 color-only span 未被使用),**不留 V2 平行定义**;
+> `vt_span` 指向 `lvjb_vt_richedit`,旧 `lvjb_display_spans` 移除;`Display.spans` 升级为 (texts,argbs,sizes,flags)。详见 lesson 142。
 
 ---
 

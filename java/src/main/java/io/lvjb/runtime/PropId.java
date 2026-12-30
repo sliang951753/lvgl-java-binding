@@ -99,7 +99,7 @@ public final class PropId {
     public static final int LABEL_SHOW   = 82;  // I32 0/1 (scale)
     public static final int ANGLE_RANGE  = 83;  // I32 deg (round scale)
     public static final int ROTATION     = 84;  // I32 deg (round scale)
-    public static final int SPANS        = 85;  // BLOB Display.spans (full replace)
+    public static final int SPANS        = 85;  // BLOB Display.spans: argb+fontSize+flags+text (full replace)
     public static final int ARC_START    = 86;  // F32 deg (arclabel)
     public static final int ARC_SIZE     = 87;  // F32 deg (arclabel)
     public static final int ARC_RADIUS   = 88;  // I32 px (arclabel)
@@ -298,10 +298,7 @@ public final class PropId {
     public static final int ALIGN_TO           = 168;
     /** I32 0/1: report pointer events (PRESSED/PRESSING/RELEASED/CLICKED) in widget-local coords. */
     public static final int POINTER_LOCAL      = 169;
-    // --- B1 (lesson 142): RichEdit rich-text spans v2 + font family (append-only) ---
-    /** BLOB: ver|pad|count u16|count*(argb u32|fontSize u16|flags u16|len u16|utf8).
-     *  flags bit0=bold bit1=italic bit2=underline. Use {@link Display#spansV2}. */
-    public static final int SPANS_V2           = 170;
+    // --- B1 (lesson 142): RichEdit font family (append-only) ---
     /** STR: FontRegistry name/chain for a RichEdit (default "mono"). */
     public static final int FONT_FAMILY        = 175;
 

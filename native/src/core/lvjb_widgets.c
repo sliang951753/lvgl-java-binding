@@ -656,14 +656,9 @@ static bool scale_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
 }
 static const lvjb_widget_vt vt_scale = { &lv_scale_class, scale_create, scale_set };
 
-static lv_obj_t *span_create(lv_obj_t *parent) { return lv_spangroup_create(parent); }
-static bool span_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
-{
-    if (p == LVJB_PROP_SPANS && v->type == LVJB_VT_BLOB)
-        return lvjb_display_spans(o, v->blob, v->blob_len);
-    return false;
-}
-static const lvjb_widget_vt vt_span = { &lv_spangroup_class, span_create, span_set };
+/* SPAN (30) is the editable rich-text widget: refactored in place onto the
+ * RichEdit implementation (lvjb_richedit.c, lesson 142). The old color-only
+ * span_set/lvjb_display_spans path was unused and has been removed. */
 
 static lv_obj_t *arclabel_create(lv_obj_t *parent) { return lv_arclabel_create(parent); }
 static bool arclabel_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
@@ -858,7 +853,7 @@ static const lvjb_widget_vt *g_vtables[] = {
     [LVJB_WIDGET_CHART]        = &vt_chart,
     [LVJB_WIDGET_TABLE]        = &vt_table,
     [LVJB_WIDGET_SCALE]        = &vt_scale,
-    [LVJB_WIDGET_SPAN]         = &vt_span,
+    [LVJB_WIDGET_SPAN]         = &lvjb_vt_richedit,
     [LVJB_WIDGET_ARCLABEL]     = &vt_arclabel,
     [LVJB_WIDGET_LED]          = &vt_led,
     [LVJB_WIDGET_SPINNER]      = &vt_spinner,
@@ -869,7 +864,6 @@ static const lvjb_widget_vt *g_vtables[] = {
     [LVJB_WIDGET_GIF]          = &vt_gif,
     [LVJB_WIDGET_LOTTIE]       = &vt_lottie,
     [LVJB_WIDGET_CANVAS]       = &vt_canvas,
-    [LVJB_WIDGET_RICHEDIT]     = &lvjb_vt_richedit,
 };
 
 const lvjb_widget_vt *lvjb_widget_vtable(uint16_t widget_type)

@@ -18,7 +18,7 @@ import io.lvjb.runtime.WidgetType;
  *
  * - register the built-in Maple Mono monospace variants (regular/bold/italic/
  *   bolditalic) under "mono" + "-bold/-italic/-bolditalic" alias names
- * - SPANS_V2: per-span ARGB color + pixel font size + bold/italic/underline flags
+ * - SPANS: per-span ARGB color + pixel font size + bold/italic/underline flags
  * - FONT_FAMILY selects the family (default "mono"); variants resolve by flags
  * - in-place replace (old fonts released) + delete (fonts released via hook)
  *
@@ -50,11 +50,11 @@ public final class RichEditShowcase {
              .set(PropId.TEXT_COLOR, Color.rgb(0xCD, 0xD6, 0xF4));
 
         // a code-like snippet: keyword bold blue, string green, comment italic gray
-        Node re = store.create(WidgetType.RICHEDIT, null);
+        Node re = store.create(WidgetType.SPAN, null);
         re.set(PropId.X, 16).set(PropId.Y, 48)
           .set(PropId.WIDTH, 448).set(PropId.HEIGHT, 220)
           .set(PropId.FONT_FAMILY, "mono");
-        re.set(PropId.SPANS_V2, Display.spansV2(
+        re.set(PropId.SPANS, Display.spans(
                 new String[]{ "public ", "class ", "Demo ", "{ ", "String ", "s ", "= ",
                               "\"hello\"", "; ", "/* comment */", " }" },
                 new int[]{ 0xFFCBA6F7, 0xFFCBA6F7, 0xFF89B4FA, 0xFFA6ADC8, 0xFF89B4FA,
@@ -71,7 +71,7 @@ public final class RichEditShowcase {
         }
 
         // in-place replace: a single bold-italic amber span (old fonts released)
-        re.set(PropId.SPANS_V2, Display.spansV2(
+        re.set(PropId.SPANS, Display.spans(
                 new String[]{ "Replaced: bold-italic Maple Mono" },
                 new int[]{ 0xFFFAB387 }, new int[]{ 20 }, new int[]{ 3 }));
         if (!pump.tick()) throw new AssertionError("expected replace batch");

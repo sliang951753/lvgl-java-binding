@@ -1021,9 +1021,9 @@ static uint32_t font_blob(uint8_t *b, uint16_t size, uint8_t style,
     return off;
 }
 
-/* B1 (lesson 142): SPANS_V2 blob: ver|pad|count u16|count*(argb u32|size u16|flags u16|len u16|utf8) */
-static uint32_t spans_v2_blob(uint8_t *b, uint16_t count, const uint32_t *argbs,
-                              const uint16_t *sizes, const uint16_t *flags, const char **texts)
+/* B1 (lesson 142): SPANS blob: ver|pad|count u16|count*(argb u32|size u16|flags u16|len u16|utf8) */
+static uint32_t spans_blob(uint8_t *b, uint16_t count, const uint32_t *argbs,
+                           const uint16_t *sizes, const uint16_t *flags, const char **texts)
 {
     b[0]=1; b[1]=0; b[2]=(uint8_t)count; b[3]=(uint8_t)(count>>8);
     uint32_t off=4;
@@ -1616,19 +1616,20 @@ static void test_display_widgets(void)
     CHECK(lv_scale_get_angle_range(scale) == 270);
     CHECK(lv_scale_get_rotation(scale) == 135);
 
-    /* spans: 2 spans then replace with 1 */
-    uint8_t sp[4 + (4+2+5) + (4+2+5)];
-    sp[0]=1; sp[1]=0; sp[2]=2; sp[3]=0;
-    uint32_t red = 0xFFFF0000, blue = 0xFF0000FF;
-    memcpy(sp+4, &red, 4); sp[8]=5; sp[9]=0; memcpy(sp+10, "Hello", 5);
-    memcpy(sp+15, &blue, 4); sp[19]=5; sp[20]=0; memcpy(sp+21, "World", 5);
-    CHECK(lvjb_apply_batch(u, blob_update(u, 163, LVJB_PROP_SPANS, sp, sizeof sp)) == 0);
+    /* spans (RichEdit format argb+size+flags+text): 2 spans then replace with 1 */
+    uint8_t sb[64];
+    const uint32_t sp_a[2] = { 0xFFFF0000, 0xFF0000FF };
+    const uint16_t sp_sz[2] = { 16, 16 }, sp_fl[2] = { 0, 0 };
+    const char *sp_t[2] = { "Hello", "World" };
+    uint32_t spn = spans_blob(sb, 2, sp_a, sp_sz, sp_fl, sp_t);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 163, LVJB_PROP_SPANS, sb, spn)) == 0);
     CHECK(lv_spangroup_get_span_count(span) == 2);
     CHECK(strcmp(lv_span_get_text(lv_spangroup_get_child(span, 1)), "World") == 0);
-    uint8_t sp1[4 + 4+2+2];
-    sp1[0]=1; sp1[1]=0; sp1[2]=1; sp1[3]=0;
-    memcpy(sp1+4, &red, 4); sp1[8]=2; sp1[9]=0; memcpy(sp1+10, "OK", 2);
-    CHECK(lvjb_apply_batch(u, blob_update(u, 163, LVJB_PROP_SPANS, sp1, sizeof sp1)) == 0);
+    const uint32_t sp1_a[1] = { 0xFFFF0000 };
+    const uint16_t sp1_sz[1] = { 16 }, sp1_fl[1] = { 0 };
+    const char *sp1_t[1] = { "OK" };
+    spn = spans_blob(sb, 1, sp1_a, sp1_sz, sp1_fl, sp1_t);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 163, LVJB_PROP_SPANS, sb, spn)) == 0);
     CHECK(lv_spangroup_get_span_count(span) == 1);
     CHECK(strcmp(lv_span_get_text(lv_spangroup_get_child(span, 0)), "OK") == 0);
 
@@ -2754,11 +2755,11 @@ static void test_clip_layer_alpha(void)
 #endif
 }
 
-/* --- B1 (lesson 142): RichEdit SPANS_V2 + FONT_FAMILY -----------------------
+/* --- B1 (lesson 142): RichEdit SPANS + FONT_FAMILY -----------------------
  * Extends native spangroup via public API. Verifies per-span text/color/font
  * (Maple Mono regular/bold/italic variants), font ref-count lifecycle on
  * replace/delete, and rendered pixel presence of each span color. */
-static void test_richedit_spans_v2(void)
+static void test_richedit_spans(void)
 {
 #if LVJB_PORT_HEADLESS
     lvjb_core_init();
@@ -2781,7 +2782,7 @@ static void test_richedit_spans_v2(void)
     /* CREATE richedit id=120 at (10,10) 280x120 */
     uint8_t b[128] = {0};
     b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=2;
-    b[16]=LVJB_OP_CREATE; b[17]=120; b[25]=LVJB_WIDGET_RICHEDIT;
+    b[16]=LVJB_OP_CREATE; b[17]=120; b[25]=LVJB_WIDGET_SPAN;
     b[31]=LVJB_OP_UPDATE; b[32]=120; b[36]=4;
     uint32_t o = 38;
     b[o++]=LVJB_PROP_X; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=10; o+=3;
@@ -2792,13 +2793,13 @@ static void test_richedit_spans_v2(void)
     lv_obj_t *re = lvjb_registry_get(120);
     CHECK(re != NULL);
 
-    /* SPANS_V2: red normal / green bold / blue italic, all 18px */
+    /* SPANS: red normal / green bold / blue italic, all 18px */
     const uint32_t argbs[3] = {0xFFE05038, 0xFF30B060, 0xFF3060E0};
     const uint16_t sizes[3] = {18, 18, 18};
     const uint16_t flags[3] = {0, 1, 2};          /* normal, bold, italic */
     const char *texts[3] = { "AAAA ", "BBBB ", "CCCC" };
-    n = spans_v2_blob(blob, 3, argbs, sizes, flags, texts);
-    CHECK(lvjb_apply_batch(u, blob_update(u, 120, LVJB_PROP_SPANS_V2, blob, n)) == 0);
+    n = spans_blob(blob, 3, argbs, sizes, flags, texts);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 120, LVJB_PROP_SPANS, blob, n)) == 0);
     lv_obj_update_layout(lv_screen_active());
 
     CHECK(lv_spangroup_get_span_count(re) == 3);
@@ -2845,8 +2846,8 @@ static void test_richedit_spans_v2(void)
     const uint16_t sz2[2] = {16, 16};
     const uint16_t fl2[2] = {0, 0};
     const char *t2[2] = { "XX ", "YY" };
-    n = spans_v2_blob(blob, 2, a2, sz2, fl2, t2);
-    CHECK(lvjb_apply_batch(u, blob_update(u, 120, LVJB_PROP_SPANS_V2, blob, n)) == 0);
+    n = spans_blob(blob, 2, a2, sz2, fl2, t2);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 120, LVJB_PROP_SPANS, blob, n)) == 0);
     CHECK(lv_spangroup_get_span_count(re) == 2);
     CHECK(strcmp(lv_span_get_text(lv_spangroup_get_child(re, 0)), "XX ") == 0);
 
@@ -5995,8 +5996,8 @@ int main(int argc, char **argv)
 
     printf("RUN clip-region group opacity / layer alpha (lesson 140)\n");
     test_clip_layer_alpha();
-    printf("RUN RichEdit SPANS_V2 + Maple Mono fonts (lesson 142)\n");
-    test_richedit_spans_v2();
+    printf("RUN RichEdit SPANS + Maple Mono fonts (lesson 142)\n");
+    test_richedit_spans();
 
     printf("RUN complete draw family (D1e)\n");
     test_draw_family();

@@ -49,9 +49,7 @@ public enum WidgetType {
     LOTTIE(39),
     // D2: buffered draw target (append-only). Reuses DISPLAY_LIST; the C
     // side renders into an owned ARGB8888 buffer (CANVAS_BUFFER first).
-    CANVAS(40),
-    // B1 (lesson 142): editable rich-text extending native spangroup (append-only).
-    RICHEDIT(41);
+    CANVAS(40);
 
     public final int wire;
 

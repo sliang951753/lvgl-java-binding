@@ -117,7 +117,7 @@ static lv_font_t *re_acquire_font(const char *base, uint16_t size, uint16_t flag
     return lvjb_fonts_acquire_family(base, size, re_style_from_flags(flags));
 }
 
-/* --- SPANS_V2 apply -------------------------------------------------------- */
+/* --- SPANS apply ----------------------------------------------------------- */
 
 static bool re_apply_spans(lv_obj_t *obj, re_state *s, const uint8_t *blob, uint32_t len)
 {
@@ -204,7 +204,7 @@ static bool richedit_set(lv_obj_t *obj, uint16_t prop, const lvjb_value_view *v)
         if (n == 0) snprintf(s->family, RE_FAMILY_MAX, "mono");
         return true;
     }
-    if (prop == LVJB_PROP_SPANS_V2 && v->type == LVJB_VT_BLOB)
+    if (prop == LVJB_PROP_SPANS && v->type == LVJB_VT_BLOB)
         return re_apply_spans(obj, s, v->blob, v->blob_len);
     return false;
 }

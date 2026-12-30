@@ -587,41 +587,7 @@ bool lvjb_display_cell(lv_obj_t *table, const uint8_t *blob, uint32_t len)
     return true;
 }
 
-/* --- spans -------------------------------------------------------------------- */
-
-bool lvjb_display_spans(lv_obj_t *group, const uint8_t *blob, uint32_t len)
-{
-    if (len < 4) return false;
-    dcur c = { blob, blob + len, false };
-    uint8_t ver = d_u8(&c);
-    d_u8(&c);
-    uint16_t count = d_u16(&c);
-    if (c.bad || ver != 1 || count == 0) return false;
-
-    /* replace: delete existing spans (LVGL frees their text) */
-    while (lv_spangroup_get_span_count(group) > 0) {
-        lv_span_t *first = lv_spangroup_get_child(group, 0);
-        if (!first) break;
-        lv_spangroup_delete_span(group, first);
-    }
-    for (uint16_t i = 0; i < count; i++) {
-        uint32_t argb = d_u32(&c);
-        uint16_t n = d_u16(&c);
-        if (c.bad || c.p + n > c.end) return false;
-        char *txt = malloc((size_t)n + 1);
-        if (!txt) return false;
-        memcpy(txt, c.p, n); txt[n] = '\0';
-        c.p += n;
-        lv_span_t *span = lv_spangroup_add_span(group);
-        if (!span) { free(txt); return false; }
-        lv_span_set_text(span, txt);                 /* LVGL copies */
-        free(txt);
-        lv_style_t *st = lv_span_get_style(span);
-        lv_style_set_text_color(st, d_color(argb));
-    }
-    lv_spangroup_refresh(group);
-    return true;
-}
+/* --- spans: handled by RichEdit (lvjb_richedit.c, lesson 142) ----------------- */
 
 /* --- W5: scale text src / sections / needle -----------------------------------
  * LVGL keeps text_src and section styles BY POINTER -> heap-owned per node,

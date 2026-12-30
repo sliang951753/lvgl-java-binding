@@ -75,7 +75,8 @@ public final class DataDisplayExample {
         span.set(PropId.X, 160).set(PropId.Y, 300).set(PropId.WIDTH, 150)
             .set(PropId.SPANS, Display.spans(
                  new String[]{"status: ", "ONLINE"},
-                 new int[]{0xFF808080, 0xFF30B060}));
+                 new int[]{0xFF808080, 0xFF30B060},
+                 new int[]{16, 16}, new int[]{0, 1}));
 
         // --- arclabel + led + spinner ---
         Node arcl = store.create(WidgetType.ARCLABEL, null);
@@ -101,7 +102,8 @@ public final class DataDisplayExample {
                 0xFF3080D0, new int[]{60, 20, 75, 40, 90, 35}));
         span.set(PropId.SPANS, Display.spans(
                 new String[]{"status: ", "BUSY"},
-                new int[]{0xFF808080, 0xFFD08030}));
+                new int[]{0xFF808080, 0xFFD08030},
+                new int[]{16, 16}, new int[]{0, 1}));
         led.set(PropId.LED_COLOR, Color.of(0xFFD08030));
         if (!pump.tick()) throw new AssertionError("expected update batch");
         Thread.sleep(150);

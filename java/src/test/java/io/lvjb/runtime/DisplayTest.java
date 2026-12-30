@@ -94,17 +94,21 @@ class DisplayTest {
 
     @Test void spansBytes() {
         byte[] s = Display.spans(new String[]{"Hello", "World"},
-                                 new int[]{0xFFFF0000, 0xFF0000FF});
-        assertEquals(4 + 11 + 11, s.length);
+                new int[]{0xFFFF0000, 0xFF0000FF}, new int[]{16, 18}, new int[]{0, 1});
+        assertEquals(4 + 15 + 15, s.length);   /* header + 2*(argb4+size2+flags2+len2+text5) */
         ByteBuffer b = le(s);
         assertEquals(1, b.get());
         assertEquals(0, b.get());
         assertEquals(2, b.getShort());
         assertEquals(0xFFFF0000, b.getInt());
+        assertEquals(16, b.getShort());
+        assertEquals(0, b.getShort());
         assertEquals(5, b.getShort());
         byte[] t1 = new byte[5]; b.get(t1);
         assertEquals("Hello", new String(t1, StandardCharsets.UTF_8));
         assertEquals(0xFF0000FF, b.getInt());
+        assertEquals(18, b.getShort());
+        assertEquals(1, b.getShort());          /* bold flag */
         assertEquals(5, b.getShort());
         byte[] t2 = new byte[5]; b.get(t2);
         assertEquals("World", new String(t2, StandardCharsets.UTF_8));
@@ -113,9 +117,9 @@ class DisplayTest {
 
     @Test void spansRejectMismatchedArrays() {
         assertThrows(IllegalArgumentException.class,
-                () -> Display.spans(new String[]{"a"}, new int[]{1, 2}));
+                () -> Display.spans(new String[]{"a"}, new int[]{1}, new int[]{16}, new int[]{0, 1}));
         assertThrows(IllegalArgumentException.class,
-                () -> Display.spans(new String[0], new int[0]));
+                () -> Display.spans(new String[0], new int[0], new int[0], new int[0]));
     }
 
     @Test void wireTypeAndPropIdsAppended() {
@@ -133,42 +137,12 @@ class DisplayTest {
         assertEquals(152, PropId.CHART_AREA_FILL);
     }
 
-    @Test void spansV2Bytes() {
-        byte[] s = Display.spansV2(new String[]{"Hi", "Yo"},
-                new int[]{0xFFFF0000, 0xFF00FF00}, new int[]{16, 18}, new int[]{0, 1});
-        assertEquals(4 + 12 + 12, s.length);   /* header + 2*(argb4+size2+flags2+len2+text2) */
-        ByteBuffer b = le(s);
-        assertEquals(1, b.get());
-        assertEquals(0, b.get());
-        assertEquals(2, b.getShort());
-        assertEquals(0xFFFF0000, b.getInt());
-        assertEquals(16, b.getShort());
-        assertEquals(0, b.getShort());
-        assertEquals(2, b.getShort());
-        byte[] t1 = new byte[2]; b.get(t1);
-        assertEquals("Hi", new String(t1, StandardCharsets.UTF_8));
-        assertEquals(0xFF00FF00, b.getInt());
-        assertEquals(18, b.getShort());
-        assertEquals(1, b.getShort());          /* bold flag */
-        assertEquals(2, b.getShort());
-        byte[] t2 = new byte[2]; b.get(t2);
-        assertEquals("Yo", new String(t2, StandardCharsets.UTF_8));
-        assertFalse(b.hasRemaining());
-    }
-
-    @Test void spansV2RejectMismatchedArrays() {
-        assertThrows(IllegalArgumentException.class,
-                () -> Display.spansV2(new String[]{"a"}, new int[]{1}, new int[]{16}, new int[]{0, 1}));
-        assertThrows(IllegalArgumentException.class,
-                () -> Display.spansV2(new String[0], new int[0], new int[0], new int[0]));
-    }
-
-    @Test void richEditWireAppended() {
-        /* append-only: RICHEDIT=41 follows CANVAS=40; props 170/175 follow 169 */
-        assertEquals(40, WidgetType.CANVAS.wire);
-        assertEquals(41, WidgetType.RICHEDIT.wire);
-        assertEquals(WidgetType.RICHEDIT, WidgetType.fromWire(41));
-        assertEquals(170, PropId.SPANS_V2);
+    @Test void richEditWireRefactoredInPlace() {
+        /* lesson 142: RichEdit reuses the existing SPAN widget (30) + SPANS prop (85),
+         * refactored in place (the old color-only span was unused). FONT_FAMILY=175 is new. */
+        assertEquals(30, WidgetType.SPAN.wire);
+        assertEquals(WidgetType.SPAN, WidgetType.fromWire(30));
+        assertEquals(85, PropId.SPANS);
         assertEquals(175, PropId.FONT_FAMILY);
     }
 }

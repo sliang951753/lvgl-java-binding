@@ -111,8 +111,6 @@ enum lvjb_widget_type {
     LVJB_WIDGET_LOTTIE       = 39,
     /* D2: buffered draw target (append-only) */
     LVJB_WIDGET_CANVAS       = 40,
-    /* B1 (lesson 142): editable rich-text, extends native spangroup (append-only) */
-    LVJB_WIDGET_RICHEDIT     = 41,
     LVJB_WIDGET_TAB_PAGE     = 17,  /* parent must be TABVIEW; TEXT = tab name */
     LVJB_WIDGET_TILE         = 18,  /* parent must be TILEVIEW; TILE_DESC */
 };
@@ -208,7 +206,9 @@ enum lvjb_prop_id {
     LVJB_PROP_LABEL_SHOW   = 82,  /* I32 0/1 (scale) */
     LVJB_PROP_ANGLE_RANGE  = 83,  /* I32 deg (round scale) */
     LVJB_PROP_ROTATION     = 84,  /* I32 deg (round scale) */
-    LVJB_PROP_SPANS        = 85,  /* BLOB: ver|pad|count u16|spans(argb u32|len u16|utf8) */
+    LVJB_PROP_SPANS        = 85,  /* BLOB: ver|pad|count u16|spans(argb u32|fontSize u16|
+                                   * flags u16|len u16|utf8); flags bit0=bold bit1=italic
+                                   * bit2=underline. RichEdit (lesson 142 refactored in place). */
     LVJB_PROP_ARC_START    = 86,  /* F32 deg (arclabel) */
     LVJB_PROP_ARC_SIZE     = 87,  /* F32 deg (arclabel) */
     LVJB_PROP_ARC_RADIUS   = 88,  /* I32 px (arclabel) */
@@ -402,10 +402,7 @@ enum lvjb_prop_id {
                                         * clamp u8 | pad u16 | ofs_x i32 | ofs_y i32 */
     LVJB_PROP_POINTER_LOCAL     = 169, /* I32 0/1: report pointer events in
                                         * widget-local (x - coords.x1, y - coords.y1) */
-    /* B1 (lesson 142): RichEdit rich-text spans v2 + font family (append-only). */
-    LVJB_PROP_SPANS_V2          = 170, /* BLOB: ver|pad|count u16|
-                                        * count*(argb u32|fontSize u16|flags u16|len u16|utf8)
-                                        * flags bit0=bold bit1=italic bit2=underline */
+    /* B1 (lesson 142): RichEdit font family (append-only). */
     LVJB_PROP_FONT_FAMILY       = 175, /* STR: FontRegistry name/chain (default "mono") */
 };
 

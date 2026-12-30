@@ -1761,9 +1761,13 @@ wire IDs; per-type C vtable; facades stay state-only).
     cleanup) + a small side table (g_re[16]) for per-obj family + acquired-font refs. Functionally
     "inherits the native span", zero LVGL source edits, zero private headers. instance_size=0 would
     inherit spangroup's; event_cb=NULL inherits spangroup draw — but the wrap avoids needing either.
-    Wire (append-only): WidgetType.RICHEDIT=41, PropId.SPANS_V2=170 (ver|pad|count u16|count*(argb u32|
-    fontSize u16|flags u16|len u16|utf8); flags bit0=bold bit1=italic bit2=underline), FONT_FAMILY=175
-    (STR, default "mono"). C lvjb_richedit.c: replace = release old fonts + delete spans + add span +
+    Wire: RichEdit refactored IN PLACE onto the existing SPAN widget (30) + SPANS prop (85)
+    (user directive: the old color-only span was unused, so NO V2 parallel kept). SPANS blob =
+    ver|pad|count u16|count*(argb u32|fontSize u16|flags u16|len u16|utf8); flags bit0=bold
+    bit1=italic bit2=underline. FONT_FAMILY=175 (STR, default "mono", genuinely new). C vt_span
+    repointed to lvjb_vt_richedit; old span_set/lvjb_display_spans removed. Display.spans upgraded
+    to (texts,argbs,sizes,flags); El.richEdit()→SPAN.wire, El.spans(). C lvjb_richedit.c: replace =
+    release old fonts + delete spans + add span +
     set_text + style text_color/opa/font/decor; font via lvjb_fonts_acquire_family — prefer registered
     real variant ("<base>-bold/-italic/-bolditalic"), else base + FreeType style synthesis; fonts
     ref-counted, released on replace/delete. Built-in default font: Maple Mono v7.9 (Regular/Bold/
@@ -1776,10 +1780,10 @@ wire IDs; per-type C vtable; facades stay state-only).
     RED by forcing white text (4 FAILURES). PITFALL found: manual batch i32 values >255 must be
     encoded little-endian across bytes (b[o++]=280 truncates to 24! width collapsed → only span 0
     laid out); font manager does NOT cache single-name fonts (pointers differ per acquire, so
-    pointer-inequality is a weak bold check — use glyph box). Java +3 tests (spansV2Bytes/Reject/
-    richEditWireAppended). RichEditShowcase example (Maple Mono syntax-highlight snippet) + visual
-    hold; screenshot verified monospace + per-span color/bold/italic, no tofu. Gate: Java 384/384,
-    base-only OK, ALL EXAMPLES OK, ctest 3/3.
+    pointer-inequality is a weak bold check — use glyph box). Java tests updated (spansBytes new
+    format + richEditWireRefactoredInPlace). RichEditShowcase example (Maple Mono syntax-highlight
+    snippet) + visual hold; screenshot verified monospace + per-span color/bold/italic, no tofu
+    (re-verified after the in-place refactor). Gate: Java 382/382, base-only OK, ALL EXAMPLES OK, ctest 3/3.
 
 
 

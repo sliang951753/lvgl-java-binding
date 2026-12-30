@@ -92,30 +92,11 @@ public final class Display {
         return b.array();
     }
 
-    /** Rich-text spans, one ARGB color per span; re-send replaces all. */
-    public static byte[] spans(String[] texts, int[] argbs) {
-        if (texts == null || argbs == null || texts.length == 0
-                || texts.length != argbs.length)
-            throw new IllegalArgumentException("texts/argbs must be equal non-empty arrays");
-        byte[][] utf8 = new byte[texts.length][];
-        int total = 4;
-        for (int i = 0; i < texts.length; i++) {
-            utf8[i] = texts[i].getBytes(StandardCharsets.UTF_8);
-            if (utf8[i].length > 0xFFFF) throw new IllegalArgumentException("span text too long");
-            total += 6 + utf8[i].length;
-        }
-        ByteBuffer b = ByteBuffer.allocate(total).order(ByteOrder.LITTLE_ENDIAN);
-        b.put((byte) 1).put((byte) 0).putShort((short) texts.length);
-        for (int i = 0; i < texts.length; i++)
-            b.putInt(argbs[i]).putShort((short) utf8[i].length).put(utf8[i]);
-        return b.array();
-    }
-
-    /** Rich-text spans v2 (RichEdit): per-span ARGB color + pixel font size + flags
-     *  (bit0=bold bit1=italic bit2=underline). Re-send replaces all. Fonts resolve
-     *  via FontRegistry; "&lt;base&gt;-bold/-italic/-bolditalic" variants are preferred
-     *  when registered, else base family + FreeType style synthesis (lesson 142). */
-    public static byte[] spansV2(String[] texts, int[] argbs, int[] sizes, int[] flags) {
+    /** Rich-text spans (RichEdit, lesson 142): per-span ARGB color + pixel font size
+     *  + flags (bit0=bold bit1=italic bit2=underline). Re-send replaces all. Fonts
+     *  resolve via FontRegistry; "&lt;base&gt;-bold/-italic/-bolditalic" variants are
+     *  preferred when registered, else base family + FreeType style synthesis. */
+    public static byte[] spans(String[] texts, int[] argbs, int[] sizes, int[] flags) {
         if (texts == null || argbs == null || sizes == null || flags == null
                 || texts.length == 0 || texts.length != argbs.length
                 || texts.length != sizes.length || texts.length != flags.length)
