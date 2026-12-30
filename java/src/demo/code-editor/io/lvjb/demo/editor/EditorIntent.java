@@ -81,6 +81,11 @@ public interface EditorIntent {
     final class Undo implements EditorIntent {}
     final class Redo implements EditorIntent {}
     final class MetricsReady implements EditorIntent {}
+    /** Plan Item 6: first-class FONT_METRICS response from native RichEdit. */
+    final class ApplyFontMetrics implements EditorIntent {
+        public final int lineHeight, advance;
+        public ApplyFontMetrics(int lineHeight, int advance) { this.lineHeight = lineHeight; this.advance = advance; }
+    }
 
     // --- Go to Line / About / Bottom Panel ---
     final class GotoLineInput implements EditorIntent {

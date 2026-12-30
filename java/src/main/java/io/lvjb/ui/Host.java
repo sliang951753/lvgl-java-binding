@@ -690,7 +690,8 @@ public final class Host {
         for (Map.Entry<Integer, Object> h : el.handlers.entrySet()) {
             int bit = h.getKey();
             int chartRec = chartRecordType(bit);        // 0 = a normal LVGL event bit
-            if (chartRec == 0) newMask |= bit;          // chart bits are not LVGL events
+            boolean isMetrics = (bit == El.FONT_METRICS_BIT);
+            if (chartRec == 0 && !isMetrics) newMask |= bit;  // synthetic bits are not LVGL events
             e.handlers.put(bit, h.getValue());          // in-place swap
             if (!e.proxies.containsKey(bit)) {
                 final int fbit = bit;
@@ -705,7 +706,8 @@ public final class Host {
                     else if (cur instanceof El.Handler) ((El.Handler) cur).onEvent();
                 };
                 e.proxies.put(bit, proxy);
-                if (chartRec != 0) dispatcher.onChart(e.node.id(), chartRec, proxy);
+                if (isMetrics) dispatcher.onFontMetrics(e.node.id(), proxy);
+                else if (chartRec != 0) dispatcher.onChart(e.node.id(), chartRec, proxy);
                 else dispatcher.on(e.node.id(), bit, proxy);
             }
         }
@@ -716,7 +718,8 @@ public final class Host {
                 EventDispatcher.Listener p = e.proxies.remove(bit);
                 if (p != null) {
                     int chartRec = chartRecordType(bit);
-                    if (chartRec != 0) dispatcher.offChart(e.node.id(), chartRec, p);
+                    if (bit == El.FONT_METRICS_BIT) dispatcher.offFontMetrics(e.node.id(), p);
+                    else if (chartRec != 0) dispatcher.offChart(e.node.id(), chartRec, p);
                     else dispatcher.off(e.node.id(), bit, p);
                 }
             }

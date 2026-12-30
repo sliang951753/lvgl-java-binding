@@ -11,6 +11,7 @@
  * VALUE_CHANGED feedback loops (design-events-and-vector.md §1.4).
  */
 #include "lvjb/lvjb_events.h"
+#include "lvjb/lvjb_batch.h"
 #include "lvjb/lvjb_bridge.h"
 #include "lvjb/lvjb_registry.h"
 
@@ -92,6 +93,10 @@ static void trampoline(lv_event_t *e)
      * dsc, not the first — tore down every subscription when one bit was
      * unsubscribed. Mask-only sync has no LVGL event-list churn at all. */
     uint32_t bit = 0;
+    if (code == LV_EVENT_FOCUSED) {
+        if (lv_obj_has_class(obj, &lv_textarea_class) || (s->mask & LVJB_EV_KEY) != 0)
+            lvjb_events_note_key_target(obj);
+    }
     for (size_t i = 0; i < MAP_LEN; i++)
         if (g_map[i].code == code) { bit = g_map[i].bit; break; }
     if (!bit || !(s->mask & bit)) return;
@@ -107,8 +112,14 @@ static void trampoline(lv_event_t *e)
         case LV_EVENT_PRESSING:
         case LV_EVENT_RELEASED:
         case LV_EVENT_CLICKED: {
-            rec.record_type = LVJB_REC_INPUT;
             lv_indev_t *indev = lv_indev_active();
+            /* Plan Item 3: keypad/encoder LV_KEY_ENTER synthesizes PRESSED/CLICKED with
+             * point (0,0) -> negative local coords on POINTER_LOCAL widgets. Suppress
+             * non-pointer synthetic pointer events when local_coords is requested
+             * (regular buttons with local_coords=false still fire CLICKED on Enter). */
+            if (s->local_coords && indev && lv_indev_get_type(indev) != LV_INDEV_TYPE_POINTER)
+                return;
+            rec.record_type = LVJB_REC_INPUT;
             if (indev) {
                 lv_point_t p;
                 lv_indev_get_point(indev, &p);
@@ -227,8 +238,28 @@ void lvjb_events_set_local(lv_obj_t *obj, bool local)
     s->local_coords = local;
 }
 
+static lv_obj_t *g_last_key_target = NULL;
+
+static bool is_key_input_obj(lv_obj_t *obj)
+{
+    if (!obj) return false;
+    return lv_obj_has_class(obj, &lv_textarea_class)
+           || (lvjb_events_mask_of(obj) & LVJB_EV_KEY) != 0;
+}
+
+void lvjb_events_note_key_target(lv_obj_t *obj)
+{
+    if (is_key_input_obj(obj)) g_last_key_target = obj;
+}
+
+lv_obj_t *lvjb_events_last_key_target(void)
+{
+    return g_last_key_target;
+}
+
 void lvjb_events_forget(lv_obj_t *obj)
 {
+    if (g_last_key_target == obj) g_last_key_target = NULL;
     sub_entry *s = sub_find(obj);
     if (s) { s->obj = NULL; s->mask = 0; s->java_id = 0; s->hooked = false; s->local_coords = false; }
 }

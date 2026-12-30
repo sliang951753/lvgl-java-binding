@@ -148,11 +148,16 @@ public final class RichEditView {
             }
         }
 
+        int curLineArgb = ctl.showCurrentLine
+                ? (((ctl.currentLineOpa & 0xFF) << 24) | (ctl.currentLineBg & 0x00FFFFFF))
+                : 0;
         El re = El.richEdit().width(editorW)
                 .padAll(0).bgColor(ctl.bg).borderWidth(0).radius(0).fontFamily("mono")
                 .spans(spansBlob)
                 .cursorPos(Display.cursorPos(Math.max(0, curLineArg), m.cursorCol(), curVisible, fontSize))
                 .selectionRects(Display.selectionRects(sel.toArray(new int[0][])))
+                .currentLineBg(curLineArgb)
+                .cursor(io.lvjb.ui.CursorShape.TEXT)
                 .ref(node -> ctl.editorNode = node)   // lesson 156: direct node capture (no struct nav)
                 .focusable().pointerLocal(true);   // pointer payload relative to obj (scroll-aware), lesson 154
         if (io.lvjb.ui.FocusGroupScope.activeGroup() <= 0) re = re.focusDefault();
@@ -162,6 +167,7 @@ public final class RichEditView {
         re = re.prop(io.lvjb.runtime.PropId.SCROLL_CHAIN, ctl.dragSelect ? 0 : 1);
         if (onKey != null) re = re.onKey(onKey);
         if (metricsPull > 0) re = re.fontMetrics(metricsPull);
+        if (ctl.onFontMetrics != null) re = re.onFontMetrics(ctl.onFontMetrics);
         // pointer interaction: press/tap=cursor, drag/long-press=selection
         if (ctl.onPress != null) re = re.onValue(EventMask.PRESSED, ctl.onPress);
         if (ctl.onTap != null) re = re.onValue(EventMask.CLICKED, ctl.onTap);
@@ -212,16 +218,8 @@ public final class RichEditView {
         outer.add(El.box().x(0).y(0).width(gutterW).height(viewportH)
                 .bgColor(ctl.gutterBg).borderWidth(0).radius(0).padAll(0).scrollable(false).children(gutter.toArray(new El[0])));
         outer.add(scrollRegion);
-        // lesson 163 + 169: current-line highlight — exact pixel offset (curLine*lh - scrollPx)
-        // clipped to viewport so smooth scrolling never drifts off the active line.
-        int bandY = curLine * lh - scrollPx;
-        if (ctl.showCurrentLine && bandY + lh > 0 && bandY < viewportH) {
-            int drawY = Math.max(0, bandY);
-            int drawH = Math.min(viewportH, bandY + lh) - drawY;
-            outer.add(El.box().x(gutterW).y(drawY).width(editorW).height(drawH)
-                    .bgColor(ctl.currentLineBg).opa(ctl.currentLineOpa).borderWidth(0).radius(0)
-                    .clickable(false).scrollable(false).padAll(0));
-        }
+        // Plan Item 4: current-line highlight band is now drawn natively in C (lvjb_richedit.c)
+        // via PropId.CURRENT_LINE_BG — 60fps native scroll with zero pixel drift and zero overlay box!
         if (ctl.showMinimap) outer.add(minimap(ctl, m, gutterW + editorW, viewportH, mmW, first, vc, lineCount));
         return El.box().width(gutterW + contentW).height(viewportH).padAll(0).bgColor(ctl.bg)
                 .borderWidth(0).radius(0).scrollable(false)

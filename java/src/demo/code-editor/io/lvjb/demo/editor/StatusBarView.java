@@ -16,6 +16,16 @@ import java.util.function.Consumer;
 public final class StatusBarView {
     private StatusBarView() {}
 
+    /** Plan Item 7: live Node anchors for El.popover StatusBar flyouts. */
+    static final java.util.Map<String, io.lvjb.runtime.Node> ANCHORS = new java.util.HashMap<>();
+
+    private static El bindAnchor(El el, String key) {
+        return el.ref(n -> {
+            if (n == null) ANCHORS.remove(key);
+            else ANCHORS.put(key, n);
+        });
+    }
+
     public static El render(EditorState s, Consumer<EditorIntent> dispatch, int W, int H, FluentTokens t) {
         int y = H - FluentTokens.STATUS_H;
         Doc d = s.activeDoc();
@@ -29,12 +39,12 @@ public final class StatusBarView {
         // Left: Git branch brand pill (#0078D4)
         String branchTxt = s.gitBranch;
         int branchW = Math.max(82, Math.min(144, 34 + branchTxt.length() * 8));
-        kids.add(FluentTokens.flatButton().x(8).y(4).width(branchW).height(22)
+        kids.add(bindAnchor(FluentTokens.flatButton().x(8).y(4).width(branchW).height(22)
                 .bgColor(t.accentBrand).borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                 .onClicked(() -> dispatch.accept(new EditorIntent.ToggleStatusFlyout("branch")))
                 .children(
                         FluentTokens.icon(FluentTokens.IC_GIT, 11, t.accentOnBrand).x(8).y(0).align(LvAlign.LEFT_MID),
-                        FluentTokens.uiBoldLabel(branchTxt, 12, t.accentOnBrand).x(24).y(0).align(LvAlign.LEFT_MID)));
+                        FluentTokens.uiBoldLabel(branchTxt, 12, t.accentOnBrand).x(24).y(0).align(LvAlign.LEFT_MID)), "branch"));
 
         // Left: Diagnostics button
         int diagX = 14 + branchW;
@@ -64,7 +74,7 @@ public final class StatusBarView {
         int roW = s.readOnly ? 124 : 118;
         rx -= roW;
         boolean roOpen = "readonly".equals(s.statusFlyout);
-        kids.add(FluentTokens.flatButton().x(rx).y(4).width(roW).height(22)
+        kids.add(bindAnchor(FluentTokens.flatButton().x(rx).y(4).width(roW).height(22)
                 .bgColor(s.readOnly ? t.semanticWarningBg : (roOpen ? t.fillHover : t.surfaceStatusBar))
                 .borderWidth(s.readOnly ? 1 : 0).borderColor(t.semanticWarning)
                 .radius(FluentTokens.RADIUS_CONTROL).padAll(0)
@@ -75,7 +85,7 @@ public final class StatusBarView {
                                 .x(8).y(0).align(LvAlign.LEFT_MID),
                         FluentTokens.uiLabel(s.readOnly ? "Read-only: ON" : "Read-only: OFF",
                                 12, s.readOnly ? t.semanticWarning : t.textSecondary)
-                                .x(23).y(0).align(LvAlign.LEFT_MID)));
+                                .x(23).y(0).align(LvAlign.LEFT_MID)), "readonly"));
 
         // Scroll vs Text Select mode toggle pill
         rx -= 84;
@@ -109,18 +119,18 @@ public final class StatusBarView {
 
         // Language mode button
         rx -= 88;
-        kids.add(statusItem(lang, rx, 84, "language".equals(s.statusFlyout), t,
-                () -> dispatch.accept(new EditorIntent.ToggleStatusFlyout("language"))));
+        kids.add(bindAnchor(statusItem(lang, rx, 84, "language".equals(s.statusFlyout), t,
+                () -> dispatch.accept(new EditorIntent.ToggleStatusFlyout("language"))), "language"));
 
         // Encoding button
         rx -= 72;
-        kids.add(statusItem(enc, rx, 68, "encoding".equals(s.statusFlyout), t,
-                () -> dispatch.accept(new EditorIntent.ToggleStatusFlyout("encoding"))));
+        kids.add(bindAnchor(statusItem(enc, rx, 68, "encoding".equals(s.statusFlyout), t,
+                () -> dispatch.accept(new EditorIntent.ToggleStatusFlyout("encoding"))), "encoding"));
 
         // Indentation button
         rx -= 84;
-        kids.add(statusItem(indent, rx, 80, "indent".equals(s.statusFlyout), t,
-                () -> dispatch.accept(new EditorIntent.ToggleStatusFlyout("indent"))));
+        kids.add(bindAnchor(statusItem(indent, rx, 80, "indent".equals(s.statusFlyout), t,
+                () -> dispatch.accept(new EditorIntent.ToggleStatusFlyout("indent"))), "indent"));
 
         // Cursor Ln/Col
         rx -= 104;

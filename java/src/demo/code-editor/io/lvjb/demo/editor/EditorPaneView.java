@@ -180,6 +180,9 @@ public final class EditorPaneView {
             };
         }
         int metricsPull = s.fontLineHeight <= 0 ? s.editorFontSize : 0;
+        d.ctl.onFontMetrics = (adv, lh) -> {
+            if (adv > 0 && lh >= 10) dispatch.accept(new EditorIntent.ApplyFontMetrics(lh, adv));
+        };
         return RichEditView.render(d.ctl, d.model, s.editorFontSize, vpH, GUTTER, contentW, metricsPull,
                 k -> dispatch.accept(new EditorIntent.Key(k))).x(x).y(y);
     }

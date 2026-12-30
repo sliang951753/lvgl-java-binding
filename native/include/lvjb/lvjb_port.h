@@ -28,6 +28,11 @@ typedef struct lvjb_port {
 /** Provided by the selected backend (link-time selection). */
 const lvjb_port *lvjb_port_get(void);
 
+/** Plan Item 5: set OS pointer cursor shape on hover (0=default, 1=pointer,
+ *  2=text, 3=move, 4=ew-resize, 5=ns-resize, 6=crosshair, 7=not-allowed).
+ *  No-op on headless/non-mouse ports. */
+void lvjb_port_set_cursor(int shape);
+
 /* Headless-port test hook (D1c): observe flush areas for partial-redraw
  * assertions. Coordinates passed as plain ints (lv_area_t is anonymous,
  * cannot be forward-declared here). Only linked with the headless port. */

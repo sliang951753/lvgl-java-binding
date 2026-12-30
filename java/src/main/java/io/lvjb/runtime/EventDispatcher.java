@@ -57,6 +57,8 @@ public final class EventDispatcher {
     /** Chart primitives: TYPE_CHART_POINTS / TYPE_CHART_PRESSED routing
      *  (synthetic codes 0/1/2+ collide with the LvEventCode space). */
     private final Map<Integer, Map<Integer, List<Listener>>> byNodeChart = new java.util.HashMap<>();
+    /** Plan Item 6: first-class TYPE_FONT_METRICS routing (so HostPump never drops metrics). */
+    private final Map<Integer, List<Listener>> byNodeFontMetrics = new java.util.HashMap<>();
     private final Deque<Failure> failures = new ArrayDeque<>();
     private static final int MAX_FAILURES = 256;
 
@@ -96,6 +98,20 @@ public final class EventDispatcher {
         byNode.remove(nodeId);
         byNodeAnim.remove(nodeId);
         byNodeChart.remove(nodeId);
+        byNodeFontMetrics.remove(nodeId);
+    }
+
+    /** Plan Item 6: subscribe to TYPE_FONT_METRICS responses for a node
+     *  (payload0 = advance, payload1 = lineHeight, eventCode = fontSize). */
+    public void onFontMetrics(int nodeId, Listener l) {
+        byNodeFontMetrics.computeIfAbsent(nodeId, k -> new ArrayList<>()).add(l);
+    }
+
+    public void offFontMetrics(int nodeId, Listener l) {
+        List<Listener> ls = byNodeFontMetrics.get(nodeId);
+        if (ls == null) return;
+        ls.remove(l);
+        if (ls.isEmpty()) byNodeFontMetrics.remove(nodeId);
     }
 
     /** Chart primitives: subscribe to TYPE_CHART_POINTS / TYPE_CHART_PRESSED
@@ -124,6 +140,21 @@ public final class EventDispatcher {
 
     public void dispatch(EventRecord[] records) {
         for (EventRecord r : records) {
+            if (r.recordType == EventRecord.TYPE_FONT_METRICS) {
+                List<Listener> fls = byNodeFontMetrics.get(r.nodeId);
+                if (fls != null) {
+                    Event fe = new Event(r);
+                    for (Listener l : fls) {
+                        try {
+                            l.onEvent(fe);
+                        } catch (Throwable t) {
+                            if (failures.size() == MAX_FAILURES) failures.poll();
+                            failures.add(new Failure(r.nodeId, r.eventCode, t));
+                        }
+                    }
+                }
+                continue;
+            }
             if (r.recordType == EventRecord.TYPE_CHART_POINTS
                     || r.recordType == EventRecord.TYPE_CHART_PRESSED
                     || r.recordType == EventRecord.TYPE_GESTURE) {

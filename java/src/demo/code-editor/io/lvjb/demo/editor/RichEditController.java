@@ -61,6 +61,8 @@ public final class RichEditController {
     public El.PointHandler onLongPress;
     public El.PointHandler onPressing;
     public El.PointHandler onReleased;
+    /** Plan Item 6: first-class FONT_METRICS callback (advance, lineHeight). */
+    public El.PointHandler onFontMetrics;
 
     /** Current top visible line. */
     public int scrollLine() { return scrollLine.get(); }

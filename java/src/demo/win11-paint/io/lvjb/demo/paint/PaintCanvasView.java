@@ -41,6 +41,7 @@ public final class PaintCanvasView {
                 .height(visH)
                 .prop(PropId.CLICKABLE, 1)
                 .prop(PropId.SCROLLABLE, 0)
+                .prop(PropId.CURSOR_SHAPE, io.lvjb.ui.CursorShape.CROSSHAIR)
                 .pointerLocal(true)
                 .onValue(EventMask.PRESSING, (lx, ly) ->
                         store.onPointerMove(originX + lx, originY + ly, lx * invZoom, ly * invZoom,

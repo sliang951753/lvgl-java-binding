@@ -113,7 +113,7 @@ public final class CodeEditorApp {
             while (!store.state().peek().exitRequested && (maxFrames <= 0 || frame < maxFrames)) {
                 frame++;
                 drainAsyncIntents(pendingIntents, store);
-                tickUnified(host, buf, store);
+                pump.tick(); // Plan Item 6: TYPE_FONT_METRICS now routes first-class through HostPump!
                 Thread.sleep(16);
             }
         } finally {

@@ -6,6 +6,7 @@
  * Decoder is strictly bounds-checked: a malformed/truncated batch stops at
  * the first bad op and returns a negative error (docs/design.md §7.2).
  */
+#include "lvjb/lvjb_port.h"
 #include "lvjb/lvjb_core.h"
 #include <stdlib.h>
 #include "lvjb/lvjb_batch.h"
@@ -33,6 +34,53 @@
 static void queue_align_to(uint32_t node_id, uint32_t anchor_id,
                            uint8_t align, uint8_t clamp,
                            int32_t ofs_x, int32_t ofs_y);
+
+/* --- Plan Item 5: per-object OS hover cursor shape ----------------------- */
+#define CURSOR_SLOT_CAP 256
+typedef struct { lv_obj_t *obj; int shape; bool hooked; } cursor_slot;
+static cursor_slot g_cursor_slots[CURSOR_SLOT_CAP];
+
+static cursor_slot *cursor_find(lv_obj_t *obj, bool alloc)
+{
+    cursor_slot *free_slot = NULL;
+    for (int i = 0; i < CURSOR_SLOT_CAP; i++) {
+        if (g_cursor_slots[i].obj == obj) return &g_cursor_slots[i];
+        if (!free_slot && !g_cursor_slots[i].obj) free_slot = &g_cursor_slots[i];
+    }
+    if (alloc && free_slot) {
+        free_slot->obj = obj;
+        free_slot->shape = 0;
+        free_slot->hooked = false;
+        return free_slot;
+    }
+    return NULL;
+}
+
+static void cursor_hover_cb(lv_event_t *e)
+{
+    lv_event_code_t code = lv_event_get_code(e);
+    lv_obj_t *obj = lv_event_get_current_target(e);
+    cursor_slot *s = cursor_find(obj, false);
+    if (!s) return;
+    if (code == LV_EVENT_HOVER_OVER) {
+        lvjb_port_set_cursor(s->shape);
+    } else if (code == LV_EVENT_HOVER_LEAVE) {
+        lvjb_port_set_cursor(0);
+    } else if (code == LV_EVENT_DELETE) {
+        s->obj = NULL; s->shape = 0; s->hooked = false;
+    }
+}
+
+static void cursor_shape_set(lv_obj_t *obj, int32_t shape)
+{
+    cursor_slot *s = cursor_find(obj, shape != 0);
+    if (!s) return;
+    s->shape = (int)shape;
+    if (!s->hooked) {
+        lv_obj_add_event_cb(obj, cursor_hover_cb, LV_EVENT_ALL, NULL);
+        s->hooked = true;
+    }
+}
 
 /* --- little-endian cursor ------------------------------------------------ */
 
@@ -320,6 +368,9 @@ static bool apply_generic_prop(uint32_t id, lv_obj_t *obj, uint16_t prop, const 
         }
         case LVJB_PROP_POINTER_LOCAL:
             lvjb_events_set_local(obj, v->i32 != 0);
+            return true;
+        case LVJB_PROP_CURSOR_SHAPE:
+            cursor_shape_set(obj, v->i32);
             return true;
         default: return false;
     }

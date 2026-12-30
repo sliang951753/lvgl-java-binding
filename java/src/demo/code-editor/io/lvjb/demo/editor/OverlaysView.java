@@ -56,7 +56,8 @@ public final class OverlaysView {
             }
             final String action = it[1];
             rows.add(FluentTokens.flatButton().x(6).y(y).width(cardW - 12).height(34)
-                    .bgColor(t.surfaceFlyout).borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
+                    .bgColor(t.surfaceFlyout).hoveredBgColor(t.fillHover)
+                    .borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                     .onClicked(() -> dispatch.accept(new EditorIntent.MenuAction(action)))
                     .children(
                             FluentTokens.uiLabel(it[0], 14, t.textPrimary).x(12).y(0).align(LvAlign.LEFT_MID),
@@ -507,6 +508,19 @@ public final class OverlaysView {
             fh = 156;
         }
 
+        // Plan Item 7: anchor directly to the live StatusBar button via El.popover (ALIGN_TO + clamp)
+        io.lvjb.runtime.Node anchor = StatusBarView.ANCHORS.get(which);
+        if (anchor != null) {
+            final int ffw = fw, ffh = fh;
+            int align = "branch".equals(which) ? LvAlign.OUT_TOP_LEFT
+                    : ("readonly".equals(which) ? LvAlign.OUT_TOP_RIGHT : LvAlign.OUT_TOP_MID);
+            return El.popover(true, anchor, align, 0, -6,
+                    () -> dispatch.accept(new EditorIntent.DismissDialog()),
+                    () -> El.box().width(ffw).height(ffh)
+                            .bgColor(t.surfaceFlyout).borderWidth(1).borderColor(t.strokeFlyout)
+                            .radius(FluentTokens.RADIUS_CARD).padAll(0).scrollable(false)
+                            .children(rows.toArray(new El[0])));
+        }
         int fy = Math.max(FluentTokens.TITLE_H + 4, H - FluentTokens.STATUS_H - fh - 6);
         El card = El.box().x(Math.max(8, Math.min(fx, W - fw - 8))).y(fy).width(fw).height(fh)
                 .bgColor(t.surfaceFlyout).borderWidth(1).borderColor(t.strokeFlyout)

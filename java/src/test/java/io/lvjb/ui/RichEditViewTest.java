@@ -116,30 +116,32 @@ class RichEditViewTest {
         assertEquals(10, q[1]);
     }
 
-    /** lesson 163: current-line translucent band + brighter active line number. */
+    /** lesson 163 + Plan Item 4: native C current-line highlight prop + brighter active line number. */
     @Test void currentLineBandAndActiveGutter() {
         EditorModel m = EditorModel.of("aaa\nbbb\nccc");
         RichEditController c = new RichEditController(); c.lineHeight = 24; c.advance = 11;
         m.setCursor(1, 0, false);                       // cursor on line 1
         El tree = RichEditView.render(c, m, 18, 240, 56, 400, 0, null);
-        assertTrue(tree.children.size() >= 3);          // gutter, scrollRegion, band
-        El band = tree.children.get(2);
-        assertEquals(24, ((Number) band.props.get(PropId.Y)).intValue());   // (1-0)*24
-        assertEquals(c.currentLineOpa, ((Number) band.props.get(PropId.OPA)).intValue());
+        El re = tree.children.get(1).children.get(0);
+        int expectedBg = ((c.currentLineOpa & 0xFF) << 24) | (c.currentLineBg & 0x00FFFFFF);
+        assertEquals(expectedBg, ((Number) re.props.get(PropId.CURRENT_LINE_BG)).intValue());
+        assertEquals(CursorShape.TEXT, ((Number) re.props.get(PropId.CURSOR_SHAPE)).intValue());
         El gutter = tree.children.get(0);
         assertEquals(c.gutterActive, ((Color) gutter.children.get(1).props.get(PropId.TEXT_COLOR)).argb);
         assertEquals(c.gutterText, ((Color) gutter.children.get(0).props.get(PropId.TEXT_COLOR)).argb);
     }
 
-    /** lesson 169: current-line band tracks exact pixel scrollY (no sub-line offset drift). */
+    /** lesson 169 + Plan Item 4: gutter labels align pixel-for-pixel with scrollY while C draws current-line band. */
     @Test void currentLineBandTracksSubLineScrollOffset() {
         EditorModel m = EditorModel.of(lines(40));
         RichEditController c = new RichEditController(); c.lineHeight = 24; c.advance = 11;
         m.setCursor(5, 0, false);                       // line 5 -> y = 120px
         c.scrollToLine(2);                              // 48px
         El tree = RichEditView.render(c, m, 18, 240, 56, 400, 0, null);
-        El band = tree.children.get(2);
-        assertEquals(72, ((Number) band.props.get(PropId.Y)).intValue()); // 5*24 - 2*24 = 72
+        El gutter = tree.children.get(0);
+        // First visible gutter label is line 3 (index 2) at y = 2*24 - 48 = 0
+        assertEquals("3", gutter.children.get(0).props.get(PropId.TEXT));
+        assertEquals(0, ((Number) gutter.children.get(0).props.get(PropId.Y)).intValue());
     }
 
     /** lesson 163: minimap appended only when enabled; reserves width and holds blocks. */

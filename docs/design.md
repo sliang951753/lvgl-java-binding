@@ -2353,6 +2353,34 @@ wire IDs; per-type C vtable; facades stay state-only).
     right-aligned 1..63 line numbers, centered StatusBar flyout, and Find & Replace All
     ("Replaced 61 match(es)").
 
+173. Framework UX Enhancements (7 items from docs/plan-framework-ux-enhancements.md) + Cross-Demo
+    Migration & Full Regression Gate:
+    - Item 1 (KB_TARGET_FOCUSED = -1): lvjb_widgets.c removes LV_OBJ_FLAG_CLICK_FOCUSABLE +
+      lv_group_remove_obj on lv_keyboard so tapping virtual keys never steals focus; tracks last
+      focused key/text input via lvjb_events_note_key_target / lvjb_events_last_key_target (safe
+      cleanup in lvjb_events_forget) so clicking toolbar buttons never hijacks focus; routes
+      printable/backspace/left/right directly into focused lv_textarea in C and LV_EVENT_KEY to
+      RichEdit/Terminal. Java: PropId.KB_TARGET_FOCUSED, El.kbTargetFocused(), VirtualKeyboard.renderFocused().
+    - Item 2 (Draggable floating VirtualKeyboard): VirtualKeyboard.renderDraggable(...) in io.lvjb.ui
+      provides reusable touch/mouse-draggable clamped floating keyboard with CursorShape.MOVE handle.
+    - Item 3 (Keypad Enter synthetic PRESSED filter): lvjb_events.c suppresses non-POINTER indev
+      PRESSED/PRESSING/RELEASED/CLICKED when local_coords==true (regular buttons keep Enter CLICKED).
+    - Item 4 (Native C current-line highlight): appended LVJB_PROP_CURRENT_LINE_BG = 182 (packed ARGB)
+      drawn inside lvjb_richedit.c re_draw_cb at 60fps with zero Java overlay box or scroll lag.
+    - Item 5 (Desktop Hover & OS Cursor Shape): appended LVJB_PROP_CURSOR_SHAPE = 183 (CursorShape
+      DEFAULT..NOT_ALLOWED) hooked on LV_EVENT_HOVER_OVER/HOVER_LEAVE in lvjb_core.c ->
+      lvjb_port_set_cursor() in Win32 (LoadCursorA/SetClassLongPtrA), SDL (SDL_CreateSystemCursor),
+      and headless (no-op). Added El.hoveredTextColor/hoveredBorderColor/cursor().
+    - Item 6 (First-class TYPE_FONT_METRICS): EventDispatcher.onFontMetrics + Host.installHandlers +
+      El.onFontMetrics(PointHandler) so HostPump.tick() never drops font metrics.
+    - Item 7 (Anchored StatusBar popovers): StatusBarView captures live Node anchors + OverlaysView
+      uses El.popover(anchor, OUT_TOP_*, ...) with native ALIGN_TO clamping.
+    - Cross-demo migration & regression: migrated CodeEditorApp (removed tickUnified, uses
+      kbTargetFocused, native currentLineBg, El.popover StatusBar flyouts, CursorShape.POINTER/TEXT/MOVE)
+      and Win11PaintApp (CursorShape.CROSSHAIR on vector canvas). Rebuilt lvjb_native.dll + all 9
+      demo JARs. Gate: PUBLIC-API-ONLY audit clean, 476/476 JUnit 5, java.base only OK, 9/9 demo
+      JARs verified (8/8 bounded exit 0 + WidgetsDemo alive), live Win32 screenshots verified.
+
 
 
 

@@ -25,6 +25,12 @@ void lvjb_events_forget(lv_obj_t *obj);
 /** Current mask (diagnostics/tests). */
 uint32_t lvjb_events_mask_of(lv_obj_t *obj);
 
+/** Plan Item 1: track the most recently focused text/key input widget (textarea
+ *  or LVJB_EV_KEY-subscribed) so clicking a toolbar button (like the Keyboard
+ *  toggle) does not hijack KB_TARGET_FOCUSED routing. Cleared on forget(). */
+void lvjb_events_note_key_target(lv_obj_t *obj);
+lv_obj_t *lvjb_events_last_key_target(void);
+
 /** Echo suppression scope: wrap Java-originated LVGL mutations. */
 void lvjb_events_suppress_push(void);
 void lvjb_events_suppress_pop(void);

@@ -73,3 +73,5 @@ static void hl_deinit(void)
 static const lvjb_port port_headless = { hl_init, hl_run, hl_deinit };
 
 const lvjb_port *lvjb_port_get(void) { return &port_headless; }
+
+void lvjb_port_set_cursor(int shape) { (void)shape; }

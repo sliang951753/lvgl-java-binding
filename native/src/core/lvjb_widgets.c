@@ -6,6 +6,7 @@
  */
 #include "lvjb/lvjb_widget.h"
 #include "lvjb/lvjb_batch.h"
+#include "lvjb/lvjb_events.h"
 #include "lvjb/lvjb_vector.h"
 #include "lvjb/lvjb_media.h"
 #include "lvjb/lvjb_registry.h"
@@ -364,8 +365,36 @@ static const lvjb_widget_vt vt_textarea = { &lv_textarea_class, textarea_create,
  * LVJB_REC_INPUT / LV_EVENT_KEY to the KB_TARGET node. Public API only — no LVGL
  * source edits, no textarea required. */
 #define KB_MAX_INST 16
+#define KB_TARGET_FOCUSED 0xFFFFFFFFu
 typedef struct { lv_obj_t *obj; uint32_t target; } kb_state;
 static kb_state g_kb[KB_MAX_INST];
+
+static bool kb_is_input(lv_obj_t *o)
+{
+    return o && (lv_obj_has_class(o, &lv_textarea_class)
+                 || (lvjb_events_mask_of(o) & LVJB_EV_KEY) != 0);
+}
+
+static lv_obj_t *kb_find_focused(void)
+{
+    for (lv_indev_t *indev = lv_indev_get_next(NULL); indev;
+         indev = lv_indev_get_next(indev)) {
+        lv_indev_type_t t = lv_indev_get_type(indev);
+        if (t == LV_INDEV_TYPE_KEYPAD || t == LV_INDEV_TYPE_ENCODER) {
+            lv_group_t *g = lv_indev_get_group(indev);
+            if (g) {
+                lv_obj_t *f = lv_group_get_focused(g);
+                if (kb_is_input(f)) return f;
+            }
+        }
+    }
+    lv_group_t *def = lv_group_get_default();
+    lv_obj_t *df = def ? lv_group_get_focused(def) : NULL;
+    if (kb_is_input(df)) return df;
+    lv_obj_t *last = lvjb_events_last_key_target();
+    if (last && lvjb_registry_id_of(last) != 0) return last;
+    return df;
+}
 
 static kb_state *kb_get(lv_obj_t *obj)
 {
@@ -406,11 +435,27 @@ static void kb_route_cb(lv_event_t *e)
     else if ((unsigned char)txt[0] >= 32 && (unsigned char)txt[0] < 127 && txt[1] == '\0')
         key = (unsigned char)txt[0];
     if (key < 0) return;
+
+    uint32_t target_id = s->target;
+    if (s->target == KB_TARGET_FOCUSED) {
+        lv_obj_t *focused = kb_find_focused();
+        if (!focused || focused == obj) return;
+        if (lv_obj_has_class(focused, &lv_textarea_class)) {
+            if (key == 8) { lv_textarea_delete_char(focused); return; }
+            if (key == 20) { lv_textarea_cursor_left(focused); return; }
+            if (key == 19) { lv_textarea_cursor_right(focused); return; }
+            if (key >= 32 && key < 127) { lv_textarea_add_char(focused, (uint32_t)key); return; }
+            /* Enter (10) and Esc (27) fall through as LV_EVENT_KEY to focused textarea's Java handler */
+        }
+        target_id = lvjb_registry_id_of(focused);
+        if (!target_id) return;
+    }
+
     lvjb_event_rec rec;
     memset(&rec, 0, sizeof rec);
     rec.record_type = LVJB_REC_INPUT;
     rec.event_code = LV_EVENT_KEY;
-    rec.node_id = s->target;
+    rec.node_id = target_id;
     rec.payload0 = key;
     rec.timestamp_ms = lv_tick_get();
     lvjb_bridge_emit_event(&rec, false);
@@ -419,6 +464,10 @@ static lv_obj_t *keyboard_create(lv_obj_t *parent)
 {
     lv_obj_t *o = lv_keyboard_create(parent);
     if (o) {
+        /* Plan Item 1: on-screen keyboard must never steal focus from the active
+         * input (textarea / RichEdit / Terminal) when its keys are tapped. */
+        lv_obj_remove_flag(o, LV_OBJ_FLAG_CLICK_FOCUSABLE);
+        lv_group_remove_obj(o);
         kb_alloc(o);
         lv_obj_add_event_cb(o, kb_route_cb, LV_EVENT_VALUE_CHANGED, NULL);
         lv_obj_add_event_cb(o, kb_delete_cb, LV_EVENT_DELETE, NULL);

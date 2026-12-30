@@ -416,7 +416,10 @@ enum lvjb_prop_id {
     /* B5 (lesson 146): font-metrics pull for Java virtualization (append-only). */
     LVJB_PROP_FONT_METRICS      = 180, /* I32 fontSize: emits REC_FONT_METRICS (advance, line_height) */
     /* B6 (lesson 155): native keyboard routes keys to this editor node id (append-only). */
-    LVJB_PROP_KB_TARGET         = 181, /* I32 node id: keyboard emits KEY events to this node */
+    LVJB_PROP_KB_TARGET         = 181, /* I32 node id: keyboard emits KEY events to this node (-1 = focused) */
+    /* Plan F2 (append-only): native current-line highlight & desktop hover cursor shape. */
+    LVJB_PROP_CURRENT_LINE_BG   = 182, /* I32 packed ARGB: alpha=0 disables, 1..255 = lv_opa_t */
+    LVJB_PROP_CURSOR_SHAPE      = 183, /* I32 CursorShape (0 default, 1 pointer, 2 text, 3 move, ...) */
 };
 
 /** Event mask bits (mirrors EventMask.java). */

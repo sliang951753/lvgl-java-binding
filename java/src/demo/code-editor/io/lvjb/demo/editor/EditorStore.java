@@ -296,6 +296,14 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
             clearTransientOverlays(b);
         } else if (intent instanceof EditorIntent.MetricsReady) {
             // projections refreshed after FONT_METRICS pull
+        } else if (intent instanceof EditorIntent.ApplyFontMetrics) {
+            EditorIntent.ApplyFontMetrics fm = (EditorIntent.ApplyFontMetrics) intent;
+            this.fontLineHeight = fm.lineHeight;
+            this.fontAdvance = fm.advance;
+            this.metricsMeasured = true;
+            for (Doc d : b.docs) { d.ctl.lineHeight = fm.lineHeight; d.ctl.advance = fm.advance; }
+            b.fontLineHeight = fm.lineHeight;
+            b.fontAdvance = fm.advance;
         } else if (intent instanceof EditorIntent.GotoLineInput) {
             String key = ((EditorIntent.GotoLineInput) intent).key;
             if ("back".equals(key)) {

@@ -8,6 +8,7 @@
  */
 #include "lvjb/lvjb_focus.h"
 #include "lvjb/lvjb_batch.h"
+#include "lvjb/lvjb_events.h"
 
 #include <stdio.h>
 #include <string.h>
@@ -144,7 +145,7 @@ void lvjb_focus_apply(lv_obj_t *obj, uint32_t node_id, uint16_t prop, int32_t va
     switch (prop) {
     case LVJB_PROP_FOCUS_GROUP:   focus_group_set(obj, node_id, val); break;
     case LVJB_PROP_FOCUS_DEFAULT: focus_default_set(node_id, val); break;
-    case LVJB_PROP_FOCUS_REQUEST: (void)val; lv_group_focus_obj(obj); break;
+    case LVJB_PROP_FOCUS_REQUEST: (void)val; lv_group_focus_obj(obj); lvjb_events_note_key_target(obj); break;
     default: break;
     }
 }

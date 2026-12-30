@@ -180,9 +180,9 @@ public final class FluentTokens {
     private static final byte[] NO_SHADOW = io.lvjb.runtime.StyleDescriptor.shadow(
             0, 0, 0, 0, io.lvjb.runtime.Color.of(0), 0);
 
-    /** Flat Fluent UI 2 button (clears LVGL's default theme 3D drop shadow in Light/Dark mode). */
+    /** Flat Fluent UI 2 button (clears LVGL's default theme 3D drop shadow + pointer cursor). */
     public static El flatButton() {
-        return El.button().shadow(NO_SHADOW);
+        return El.button().shadow(NO_SHADOW).cursor(io.lvjb.ui.CursorShape.POINTER);
     }
 
     /**

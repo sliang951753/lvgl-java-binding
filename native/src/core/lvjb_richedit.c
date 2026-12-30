@@ -44,6 +44,7 @@ typedef struct {
     uint16_t metric_size;
     struct { uint16_t line, c0, c1; } sel[RE_MAX_SEL];
     uint16_t nsel;
+    uint32_t cur_line_bg;                    /* Plan Item 4: packed ARGB (alpha=0 disables) */
 } re_state;
 
 static re_state g_re[RE_MAX_INST];
@@ -71,6 +72,7 @@ static re_state *re_alloc(lv_obj_t *obj)
             g_re[i].metric_font = NULL;
             g_re[i].metric_size = 0;
             g_re[i].nsel = 0;
+            g_re[i].cur_line_bg = 0;
             return &g_re[i];
         }
     }
@@ -325,7 +327,8 @@ static void re_draw_cb(lv_event_t *e)
     if (lv_event_get_code(e) != LV_EVENT_DRAW_POST) return;
     lv_obj_t *obj = lv_event_get_current_target(e);
     re_state *s = re_get(obj);
-    if (!s || (!s->nsel && !(s->cur_flags & 1u))) return;
+    uint8_t cl_opa = s ? (uint8_t)((s->cur_line_bg >> 24) & 0xFFu) : 0;
+    if (!s || (!s->nsel && !(s->cur_flags & 1u) && cl_opa == 0)) return;
     lv_font_t *mf = re_metric_font(s);
     if (!mf) return;
     lv_font_glyph_dsc_t gd;
@@ -337,6 +340,25 @@ static void re_draw_cb(lv_event_t *e)
     int32_t sx = lv_obj_get_scroll_x(obj);
     int32_t sy = lv_obj_get_scroll_y(obj);
     lv_layer_t *layer = lv_event_get_layer(e);
+
+    if (cl_opa > 0) {                                  /* Plan Item 4: current-line highlight band */
+        lv_area_t a;
+        a.x1 = cc.x1;
+        a.x2 = cc.x2;
+        a.y1 = cc.y1 + (int32_t)s->cur_line * lh - sy;
+        a.y2 = a.y1 + lh - 1;
+        if (re_clip(&a, &cc)) {
+            lv_draw_rect_dsc_t dsc;
+            lv_draw_rect_dsc_init(&dsc);
+            dsc.base.layer = layer;
+            dsc.bg_color = lv_color_make((uint8_t)((s->cur_line_bg >> 16) & 0xFFu),
+                                         (uint8_t)((s->cur_line_bg >> 8) & 0xFFu),
+                                         (uint8_t)(s->cur_line_bg & 0xFFu));
+            dsc.bg_opa = cl_opa;
+            dsc.radius = 0;
+            lv_draw_rect(layer, &dsc, &a);
+        }
+    }
 
     for (uint16_t i = 0; i < s->nsel; i++) {           /* selection highlights */
         uint16_t c0 = s->sel[i].c0, c1 = s->sel[i].c1;
@@ -429,6 +451,11 @@ static bool richedit_set(lv_obj_t *obj, uint16_t prop, const lvjb_value_view *v)
         return re_cursor_pos(obj, s, v->blob, v->blob_len);
     if (prop == LVJB_PROP_SELECTION_RECTS && v->type == LVJB_VT_BLOB)
         return re_selection_rects(obj, s, v->blob, v->blob_len);
+    if (prop == LVJB_PROP_CURRENT_LINE_BG && v->type == LVJB_VT_I32) {
+        s->cur_line_bg = (uint32_t)v->i32;
+        lv_obj_invalidate(obj);
+        return true;
+    }
     if (prop == LVJB_PROP_FONT_METRICS && v->type == LVJB_VT_I32) {
         /* B5 (lesson 146): pull advance/line_height for Java virtualization. */
         uint16_t size = (uint16_t)v->i32;

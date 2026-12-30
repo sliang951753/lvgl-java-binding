@@ -315,8 +315,16 @@ public final class PropId {
     public static final int SELECTION_RECTS    = 179;
     /** B5 (lesson 146): I32 fontSize — pull advance/line_height (TYPE_FONT_METRICS record). */
     public static final int FONT_METRICS       = 180;
-    /** B6 (lesson 155): I32 node id — native keyboard emits KEY events to this editor node. */
+    /** B6 (lesson 155): I32 node id — native keyboard emits KEY events to this editor node
+     *  (or {@link #KB_TARGET_FOCUSED} to auto-route to whichever widget holds focus). */
     public static final int KB_TARGET          = 181;
+    /** Plan Item 1: sentinel for {@link #KB_TARGET} — auto-route to focused widget. */
+    public static final int KB_TARGET_FOCUSED  = -1;
+    /** Plan Item 4: I32 packed ARGB — native C current-line highlight band on RichEdit
+     *  (alpha 0 = disabled, 1..255 = lv_opa_t). */
+    public static final int CURRENT_LINE_BG    = 182;
+    /** Plan Item 5: I32 {@link io.lvjb.ui.CursorShape} — OS pointer cursor on hover. */
+    public static final int CURSOR_SHAPE       = 183;
 
     /** Encode an {@link #ALIGN_TO} descriptor blob. */
     public static byte[] alignTo(int anchorNodeId, int lvAlign, int ofsX, int ofsY, boolean clamp) {

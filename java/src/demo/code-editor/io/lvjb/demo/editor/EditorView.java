@@ -59,12 +59,8 @@ public final class EditorView {
             OverlaysView.appendOverlays(s, dispatch, W, H, editorX, topY + FluentTokens.TAB_H, editorW, t, kids);
 
             // Optional draggable floating native virtual keyboard (ALWAYS top Z-order so it works over Find/Modals/Search!)
-            Doc activeDoc = s.activeDoc();
-            int kbTargetId = ROOT_NODE_ID.get();
-            if (kbTargetId <= 0 && activeDoc != null && activeDoc.ctl.editorNode != null) {
-                kbTargetId = activeDoc.ctl.editorNode.id();
-            }
-            if (s.keyboardVisible && kbTargetId > 0) {
+            // Plan Item 1: kbTargetFocused() auto-routes keys natively in C to the focused textarea/RichEdit/Terminal!
+            if (s.keyboardVisible) {
                 int kbW = Math.min(760, Math.max(460, editorW - 24));
                 int kbHeaderH = 30;
                 int kbTotalH = kbHeaderH + FluentTokens.KB_H + 2;
@@ -78,7 +74,7 @@ public final class EditorView {
                 // Top drag handle bar (absolute screen coords -> zero jitter while dragging!)
                 El dragHandle = El.box().x(0).y(0).width(kbW - 36).height(kbHeaderH)
                         .bgColor(t.surfaceCardAlt).borderWidth(0).radius(0).padAll(0)
-                        .clickable(true).scrollable(false)
+                        .clickable(true).scrollable(false).cursor(io.lvjb.ui.CursorShape.MOVE)
                         .onValue(EventMask.PRESSED, (sx, sy) -> {
                             if (sx >= 0 && sy >= 0) dispatch.accept(new EditorIntent.StartDragKeyboard(sx, sy, kbX, kbY));
                         })
@@ -101,7 +97,7 @@ public final class EditorView {
 
                 El keyboard = El.keyboard().width(kbW - 2).height(FluentTokens.KB_H).fontSize(16)
                         .floating(true).align(LvAlign.BOTTOM_MID)
-                        .kbTarget(kbTargetId)
+                        .kbTargetFocused()
                         .kbMode(io.lvjb.generated.LvKeyboardMode.MODE_TEXT_LOWER);
 
                 kids.add(El.box().x(kbX).y(kbY).width(kbW).height(kbTotalH)

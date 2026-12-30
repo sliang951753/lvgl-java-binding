@@ -66,3 +66,24 @@ static void sdl_deinit(void)
 
 static const lvjb_port port_sdl = { sdl_init, sdl_run, sdl_deinit };
 const lvjb_port *lvjb_port_get(void) { return &port_sdl; }
+
+void lvjb_port_set_cursor(int shape)
+{
+    static SDL_Cursor *s_cursors[8];
+    if (shape < 0 || shape > 7) shape = 0;
+    if (!s_cursors[shape]) {
+        SDL_SystemCursor sc = SDL_SYSTEM_CURSOR_ARROW;
+        switch (shape) {
+            case 1: sc = SDL_SYSTEM_CURSOR_HAND;      break;
+            case 2: sc = SDL_SYSTEM_CURSOR_IBEAM;     break;
+            case 3: sc = SDL_SYSTEM_CURSOR_SIZEALL;   break;
+            case 4: sc = SDL_SYSTEM_CURSOR_SIZEWE;    break;
+            case 5: sc = SDL_SYSTEM_CURSOR_SIZENS;    break;
+            case 6: sc = SDL_SYSTEM_CURSOR_CROSSHAIR; break;
+            case 7: sc = SDL_SYSTEM_CURSOR_NO;        break;
+            default: sc = SDL_SYSTEM_CURSOR_ARROW;    break;
+        }
+        s_cursors[shape] = SDL_CreateSystemCursor(sc);
+    }
+    if (s_cursors[shape]) SDL_SetCursor(s_cursors[shape]);
+}

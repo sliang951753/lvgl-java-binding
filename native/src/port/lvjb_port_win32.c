@@ -113,3 +113,24 @@ static void win32_deinit(void)
 
 static const lvjb_port port_win32 = { win32_init, win32_run, win32_deinit };
 const lvjb_port *lvjb_port_get(void) { return &port_win32; }
+
+void lvjb_port_set_cursor(int shape)
+{
+    LPCSTR idc = IDC_ARROW;
+    switch (shape) {
+        case 1: idc = IDC_HAND;    break;
+        case 2: idc = IDC_IBEAM;   break;
+        case 3: idc = IDC_SIZEALL; break;
+        case 4: idc = IDC_SIZEWE;  break;
+        case 5: idc = IDC_SIZENS;  break;
+        case 6: idc = IDC_CROSS;   break;
+        case 7: idc = IDC_NO;      break;
+        default: idc = IDC_ARROW;  break;
+    }
+    HCURSOR hcur = LoadCursorA(NULL, idc);
+    if (hcur) {
+        if (g_hwnd && IsWindow(g_hwnd))
+            SetClassLongPtrA(g_hwnd, GCLP_HCURSOR, (LONG_PTR)hcur);
+        SetCursor(hcur);
+    }
+}

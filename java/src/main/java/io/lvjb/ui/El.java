@@ -746,6 +746,20 @@ public final class El {
         return withStyleExt(io.lvjb.runtime.StyleDescriptor.selector(0, io.lvjb.runtime.StyleDescriptor.STATE_PRESSED),
                 io.lvjb.runtime.StyleDescriptor.STYLE_OPA, 1, opa);
     }
+    /** Plan Item 5: hover text color (LV_STATE_HOVERED). */
+    public El hoveredTextColor(int argb) {
+        return withStyleExt(io.lvjb.runtime.StyleDescriptor.selector(0, io.lvjb.runtime.StyleDescriptor.STATE_HOVERED),
+                io.lvjb.runtime.StyleDescriptor.STYLE_TEXT_COLOR, 2, argb);
+    }
+    /** Plan Item 5: hover border color (LV_STATE_HOVERED). */
+    public El hoveredBorderColor(int argb) {
+        return withStyleExt(io.lvjb.runtime.StyleDescriptor.selector(0, io.lvjb.runtime.StyleDescriptor.STATE_HOVERED),
+                io.lvjb.runtime.StyleDescriptor.STYLE_BORDER_COLOR, 2, argb);
+    }
+    /** Plan Item 5: OS pointer cursor shape when hovering over this widget ({@link CursorShape}). */
+    public El cursor(int cursorShape) {
+        return withProp(io.lvjb.runtime.PropId.CURSOR_SHAPE, cursorShape);
+    }
     public El focusedBgColor(int argb) {
         return withStyleExt(io.lvjb.runtime.StyleDescriptor.selector(0, io.lvjb.runtime.StyleDescriptor.STATE_FOCUSED),
                 io.lvjb.runtime.StyleDescriptor.STYLE_BG_COLOR, 2, argb);
@@ -866,12 +880,16 @@ public final class El {
     public El cursorPos(byte[] cursorBlob) { return withProp(io.lvjb.runtime.PropId.CURSOR_POS, cursorBlob); }
     /** B4 (lesson 145): selection highlights (Display.selectionRects blob). */
     public El selectionRects(byte[] selBlob) { return withProp(io.lvjb.runtime.PropId.SELECTION_RECTS, selBlob); }
+    /** Plan Item 4: native C current-line highlight band on RichEdit (packed ARGB; alpha 0 disables). */
+    public El currentLineBg(int argb) { return withProp(io.lvjb.runtime.PropId.CURRENT_LINE_BG, argb); }
     /** B5 (lesson 146): pull font metrics (advance/lineHeight) at fontSize via TYPE_FONT_METRICS. */
     public El fontMetrics(int fontSize) { return withProp(io.lvjb.runtime.PropId.FONT_METRICS, fontSize); }
     /** B1 (lesson 142): RichEdit font family (FontRegistry name/chain; default "mono"). */
     public El fontFamily(String family) { return withProp(io.lvjb.runtime.PropId.FONT_FAMILY, family); }
     /** B6 (lesson 155): native keyboard routes KEY events to this editor node id. */
     public El kbTarget(int nodeId) { return withProp(io.lvjb.runtime.PropId.KB_TARGET, nodeId); }
+    /** Plan Item 1: native keyboard auto-routes to whichever widget currently holds focus. */
+    public El kbTargetFocused() { return kbTarget(io.lvjb.runtime.PropId.KB_TARGET_FOCUSED); }
     /** B6: native keyboard layout mode ({@link io.lvjb.generated.LvKeyboardMode}). */
     public El kbMode(int mode) { return withProp(io.lvjb.runtime.PropId.KB_MODE, mode); }
     public El shadow(int width, int ofsX, int ofsY, int spread, int argb, int opa) {
@@ -1060,6 +1078,14 @@ public final class El {
     }
     /** Sentinel handler bit routing to EventDispatcher.onChart (TYPE_GESTURE). */
     public static final int CHART_GESTURE_BIT = 1 << 21;
+
+    /** Plan Item 6: first-class TYPE_FONT_METRICS callback (x = advance, y = lineHeight). */
+    public El onFontMetrics(PointHandler h) {
+        return withHandler(FONT_METRICS_BIT, h);
+    }
+
+    /** Sentinel handler bit routing to EventDispatcher.onFontMetrics (TYPE_FONT_METRICS). */
+    public static final int FONT_METRICS_BIT = 1 << 22;
 
     @Override public String toString() {
         return "El(type=" + type + (key != null ? ", key=" + key : "")
