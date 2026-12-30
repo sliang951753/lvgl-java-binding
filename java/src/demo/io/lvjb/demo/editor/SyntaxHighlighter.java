@@ -21,6 +21,27 @@ public interface SyntaxHighlighter {
     /** Colored runs for one source line (must cover the whole line; never null/empty). */
     List<EditorModel.Span> highlight(String line);
 
+    /**
+     * Lesson 162: result of stateful highlighting — the colored spans plus the block-comment
+     * carry state at end of line ({@code 0} = normal, {@code 1} = inside an unterminated
+     * block comment). The model feeds each line's {@code carry} into the next line's
+     * {@code carryIn}, so multi-line block comments color every line they span.
+     */
+    final class Highlighted {
+        public final List<EditorModel.Span> spans;
+        public final int carry;
+        public Highlighted(List<EditorModel.Span> spans, int carry) { this.spans = spans; this.carry = carry; }
+    }
+
+    /**
+     * Stateful per-line highlight. Default delegates to the stateless {@link #highlight}
+     * with no block carry (languages without multi-line block comments). Highlighters that
+     * support block comments override this to consume/emit the carry state.
+     */
+    default Highlighted highlightStateful(String line, int carryIn) {
+        return new Highlighted(highlight(line), 0);
+    }
+
     /** No highlighting: the whole line as one neutral span (VSCode Dark+ foreground). */
     SyntaxHighlighter PLAIN = line -> Collections.singletonList(
             new EditorModel.Span(line.isEmpty() ? " " : line, 0xFFD4D4D4, 0));

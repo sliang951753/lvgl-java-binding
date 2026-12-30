@@ -29,6 +29,13 @@ public final class RichEditController {
     public int bg = 0xFF1E1E2E, gutterBg = 0xFF181825, text = 0xFFCDD6F4, gutterText = 0xFF585B70;
     /** Lesson 156: the RichEdit display node, captured via ref (no structural navigation). */
     public Node editorNode;
+    /** Lesson 163: editor internals — current-line highlight + brighter active line number. */
+    public boolean showCurrentLine = true;
+    public int gutterActive = 0xFFC6C6C6;        // active line number color (brighter than gutterText)
+    public int currentLineOpa = 22;              // current-line band overlay opacity (0..255)
+    /** Lesson 163: minimap (right-side document overview); off by default. */
+    public boolean showMinimap = false;
+    public int minimapWidth = 64;
     int lineCount;
     int visibleCount = 1;
 

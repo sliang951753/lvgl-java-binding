@@ -13,16 +13,29 @@ import java.util.List;
  */
 public final class HtmlHighlighter implements SyntaxHighlighter {
     @Override
-    public List<Span> highlight(String line) {
+    public List<Span> highlight(String line) { return highlightStateful(line, 0).spans; }
+
+    /** Lesson 162: carry {@code <!-- ... -->} comment state across lines. */
+    @Override
+    public Highlighted highlightStateful(String line, int carryIn) {
         List<Span> out = new ArrayList<>();
         StringBuilder plain = new StringBuilder();
         int i = 0, n = line.length();
+        boolean inBlock = carryIn == 1;
+        if (inBlock) {
+            int end = line.indexOf("-->", 0);
+            int j = end < 0 ? n : end + 3;
+            String seg = line.substring(0, j);
+            out.add(new Span(seg.isEmpty() ? " " : seg, DarkPlus.COMMENT, 2));
+            i = j; inBlock = end < 0;
+        }
         while (i < n) {
             if (line.startsWith("<!--", i)) {
                 flush(out, plain);
                 int end = line.indexOf("-->", i + 4);
                 int j = end < 0 ? n : end + 3;
                 out.add(new Span(line.substring(i, j), DarkPlus.COMMENT, 2)); i = j;
+                if (end < 0) inBlock = true;
             } else if (line.charAt(i) == '<') {
                 flush(out, plain);
                 int j = i + 1;
@@ -50,7 +63,7 @@ public final class HtmlHighlighter implements SyntaxHighlighter {
         }
         flush(out, plain);
         if (out.isEmpty()) out.add(new Span(" ", DarkPlus.TEXT, 0));
-        return out;
+        return new Highlighted(out, inBlock ? 1 : 0);
     }
 
     private static void flush(List<Span> out, StringBuilder plain) {

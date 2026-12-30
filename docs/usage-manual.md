@@ -1002,9 +1002,9 @@ EditorModel java  = EditorModel.of(text, new JavaHighlighter()); // colored
 `io.lvjb.demo.editor.syntax` is an app library built ON that interface: `DarkPlus`
 (the VSCode Dark+ palette), a `KeywordHighlighter` base, and `JavaHighlighter`,
 `CppHighlighter` (`#` preprocessor), `ShellHighlighter` (`#` comments, `$VAR`),
-`PythonHighlighter` (`#` comments, `@decorator`), `HtmlHighlighter`
-(tags/attributes/strings/comments). Highlighting is per-line, so multi-line block
-comments color only within their opening line.
+`PythonHighlighter` (`#` comments, `@decorator`), `HtmlHighlighter` (tags/attributes/strings/comments). Highlighting is per-line, but a
+stateful carry (lesson 162) colors multi-line block comments (`/* */`, `<!-- -->`) across
+every line they span — see 8.14.
 
 **Framework vs. app boundary (lesson 161).** `EditorModel`, `SyntaxHighlighter`,
 `RichEditView`, `RichEditController` and the `syntax/` highlighters are all **code-editor
@@ -1083,3 +1083,27 @@ Modals use a `modalShell`: a full-screen transparent container holding a dim bac
 button (click dismisses) plus the centered dialog as a later sibling (renders on top).
 Centered text uses a full-width wrapper box + `align(CENTER)` (lesson 157). Avoid
 non-Montserrat glyphs (use `Del`, ASCII `-`) to prevent tofu.
+
+### 8.14 Cross-line block comments + editor internals (lessons 162–163)
+
+**Cross-line block comments (162).** `SyntaxHighlighter` gained a stateful contract:
+`Highlighted highlightStateful(String line, int carryIn)` returning the spans plus a carry
+state (`0` normal, `1` inside an unterminated block comment). `KeywordHighlighter` (Java/C++
+`/* */`) and `HtmlHighlighter` (`<!-- -->`) carry the state across lines; the model feeds each
+line's carry into the next. `EditorModel` keeps a `carryFrontier` and re-tokenizes only lines
+whose text or carry-in changed, so editing inside a block propagates forward efficiently.
+`highlight(line)` still works (delegates with carry 0).
+
+**Editor internals (163).** `RichEditController` flags drive three VSCode-style touches:
+- `showCurrentLine` — a translucent white band over the cursor line (`currentLineOpa`),
+  `clickable(false)` so taps pass through; repositions on scroll.
+- `gutterActive` — the cursor's line number is drawn brighter (the VSCode app uses white).
+- `showMinimap` / `minimapWidth` — a right-side document overview of sampled colored line
+  blocks (pitch capped at 3px) plus a translucent viewport slider; clicking it jumps to that
+  line. The text area shrinks by `minimapWidth` to make room.
+
+```java
+ctl.showCurrentLine = true;
+ctl.gutterActive = 0xFFFFFFFF;
+ctl.showMinimap = true; ctl.minimapWidth = 64;
+```

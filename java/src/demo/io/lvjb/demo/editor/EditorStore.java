@@ -161,6 +161,8 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
         ctl.bg = io.lvjb.demo.editor.syntax.DarkPlus.EDITOR_BG; ctl.gutterBg = io.lvjb.demo.editor.syntax.DarkPlus.EDITOR_BG;
         ctl.text = io.lvjb.demo.editor.syntax.DarkPlus.TEXT; ctl.gutterText = io.lvjb.demo.editor.syntax.DarkPlus.LINENUM;
         ctl.lineHeight = fontLineHeight; ctl.advance = fontAdvance;   // shared metrics (0 until measured)
+        ctl.showMinimap = true;   // lesson 163: VSCode-style document overview
+        ctl.gutterActive = 0xFFFFFFFF;   // active line number clearly brighter
         b.docs.add(new Doc(f.name, f.lang, f.hl, m, ctl, 0, 0, 0, 0));
         b.active = b.docs.size() - 1;
     }
@@ -232,6 +234,8 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
                 ctl.bg = io.lvjb.demo.editor.syntax.DarkPlus.EDITOR_BG; ctl.gutterBg = io.lvjb.demo.editor.syntax.DarkPlus.EDITOR_BG;
                 ctl.text = io.lvjb.demo.editor.syntax.DarkPlus.TEXT; ctl.gutterText = io.lvjb.demo.editor.syntax.DarkPlus.LINENUM;
         ctl.lineHeight = fontLineHeight; ctl.advance = fontAdvance;   // shared metrics (0 until measured)
+        ctl.showMinimap = true;   // lesson 163: VSCode-style document overview
+        ctl.gutterActive = 0xFFFFFFFF;   // active line number clearly brighter
                 b.docs.add(new Doc(name, "Plain Text", SyntaxHighlighter.PLAIN, m, ctl, 0, 0, 0, 0));
                 b.active = b.docs.size() - 1;
                 break;

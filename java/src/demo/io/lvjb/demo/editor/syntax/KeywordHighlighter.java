@@ -34,27 +34,44 @@ public class KeywordHighlighter implements SyntaxHighlighter {
             cDecorator = DarkPlus.DECORATOR;
 
     @Override
-    public List<Span> highlight(String line) {
+    public List<Span> highlight(String line) { return highlightStateful(line, 0).spans; }
+
+    /**
+     * Lesson 162: stateful scan carrying block-comment state across lines. {@code carryIn==1}
+     * means the line opens inside an unterminated {@code blockStart..blockEnd} comment; the
+     * leading text up to {@code blockEnd} is comment, then normal scanning resumes. A block
+     * opened but not closed on this line yields {@code carry==1} for the next line.
+     */
+    @Override
+    public Highlighted highlightStateful(String line, int carryIn) {
         List<Span> out = new ArrayList<>();
-        String trimmed = line.trim();
-        if (preprocPrefix != null && trimmed.startsWith(preprocPrefix)) {
-            out.add(new Span(line.isEmpty() ? " " : line, cPreproc, 0));
-            return out;
-        }
         int i = 0, n = line.length();
         StringBuilder plain = new StringBuilder();
+        boolean inBlock = carryIn == 1 && blockStart != null;
+        if (inBlock) {
+            int end = blockEnd == null ? -1 : line.indexOf(blockEnd, 0);
+            int j = end < 0 ? n : end + blockEnd.length();
+            String seg = line.substring(0, j);
+            out.add(new Span(seg.isEmpty() ? " " : seg, cComment, 2));
+            i = j; inBlock = end < 0;
+        }
+        if (!inBlock && i == 0 && preprocPrefix != null && line.trim().startsWith(preprocPrefix)) {
+            out.add(new Span(line.isEmpty() ? " " : line, cPreproc, 0));
+            return new Highlighted(out, 0);
+        }
         while (i < n) {
             char ch = line.charAt(i);
             // line comment
             if (lineComment != null && line.startsWith(lineComment, i)) {
                 flush(out, plain); out.add(new Span(line.substring(i), cComment, 2)); i = n;
             }
-            // block comment (within the line)
+            // block comment (may span lines)
             else if (blockStart != null && line.startsWith(blockStart, i)) {
                 flush(out, plain);
                 int end = line.indexOf(blockEnd, i + blockStart.length());
                 int j = end < 0 ? n : end + blockEnd.length();
                 out.add(new Span(line.substring(i, j), cComment, 2)); i = j;
+                if (end < 0) inBlock = true;   // left open -> carry to next line
             }
             // string
             else if (ch == '"' || ch == '\'' || ch == '`') {
@@ -99,7 +116,7 @@ public class KeywordHighlighter implements SyntaxHighlighter {
         }
         flush(out, plain);
         if (out.isEmpty()) out.add(new Span(" ", cText, 0));
-        return out;
+        return new Highlighted(out, inBlock ? 1 : 0);
     }
 
     private void flush(List<Span> out, StringBuilder plain) {

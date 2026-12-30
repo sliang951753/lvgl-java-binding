@@ -3,6 +3,7 @@ package io.lvjb.ui;
 import io.lvjb.demo.editor.EditorModel;
 import io.lvjb.demo.editor.RichEditController;
 import io.lvjb.demo.editor.RichEditView;
+import io.lvjb.runtime.Color;
 import io.lvjb.runtime.EventRecord;
 import io.lvjb.runtime.FontMetrics;
 import io.lvjb.runtime.PropId;
@@ -113,5 +114,34 @@ class RichEditViewTest {
         int[] q = RichEditView.pointerToPosition(c, m, 240, 999, 999); // clamped to last line
         assertEquals(3, q[0]);
         assertEquals(10, q[1]);
+    }
+
+    /** lesson 163: current-line translucent band + brighter active line number. */
+    @Test void currentLineBandAndActiveGutter() {
+        EditorModel m = EditorModel.of("aaa\nbbb\nccc");
+        RichEditController c = new RichEditController(); c.lineHeight = 24; c.advance = 11;
+        m.setCursor(1, 0, false);                       // cursor on line 1
+        El tree = RichEditView.render(c, m, 18, 240, 56, 400, 0, null);
+        assertTrue(tree.children.size() >= 3);          // gutter, scrollRegion, band
+        El band = tree.children.get(2);
+        assertEquals(24, ((Number) band.props.get(PropId.Y)).intValue());   // (1-0)*24
+        assertEquals(c.currentLineOpa, ((Number) band.props.get(PropId.OPA)).intValue());
+        El gutter = tree.children.get(0);
+        assertEquals(c.gutterActive, ((Color) gutter.children.get(1).props.get(PropId.TEXT_COLOR)).argb);
+        assertEquals(c.gutterText, ((Color) gutter.children.get(0).props.get(PropId.TEXT_COLOR)).argb);
+    }
+
+    /** lesson 163: minimap appended only when enabled; reserves width and holds blocks. */
+    @Test void minimapStructureAndToggle() {
+        EditorModel m = EditorModel.of(lines(100));
+        RichEditController c = new RichEditController(); c.lineHeight = 24;
+        El off = RichEditView.render(c, m, 18, 240, 56, 400, 0, null);
+        int nOff = off.children.size();
+        c.showMinimap = true; c.minimapWidth = 64;
+        El on = RichEditView.render(c, m, 18, 240, 56, 400, 0, null);
+        assertEquals(nOff + 1, on.children.size());
+        El mm = on.children.get(on.children.size() - 1);
+        assertEquals(64, ((Number) mm.props.get(PropId.WIDTH)).intValue());
+        assertTrue(mm.children.size() > 1);             // sampled line blocks + viewport slider
     }
 }

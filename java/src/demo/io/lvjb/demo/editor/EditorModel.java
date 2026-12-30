@@ -39,8 +39,9 @@ public final class EditorModel {
     private boolean readOnly;                      // B6: read-only mode blocks edits, allows navigation
     private final Map<Integer, CachedLine> tokenCache = new HashMap<>();
     private int tokenizeCalls;                     // perf counter (actual tokenizations)
+    private int carryFrontier = -1;                // lesson 162: highest line with valid block-carry
 
-    private static final class CachedLine { String text; List<Span> spans; }
+    private static final class CachedLine { String text; List<Span> spans; int carryIn, carryOut; }
     private static final class Snapshot {
         final ArrayList<String> text; final int cl, cc, al, ac;
         Snapshot(ArrayList<StringBuilder> ls, int cl, int cc, int al, int ac) {
@@ -189,23 +190,43 @@ public final class EditorModel {
         for (String t : s.text) lines.add(new StringBuilder(t));
         curLine = s.cl; curCol = s.cc; anchorLine = s.al; anchorCol = s.ac;
         tokenCache.clear();
+        carryFrontier = -1;
     }
 
-    // --- tokenizer (per-line, content-cached) ------------------------------
-    private void invalidate(int line) { tokenCache.remove(line); }
-    private void invalidateFrom(int line) { for (int i = line; i < lines.size(); i++) tokenCache.remove(i); }
+    // --- tokenizer (per-line, content-cached, block-carry chain) -------------
+    private void invalidate(int line) { tokenCache.remove(line); carryFrontier = Math.min(carryFrontier, line - 1); }
+    private void invalidateFrom(int line) {
+        for (int i = line; i < lines.size(); i++) tokenCache.remove(i);
+        carryFrontier = Math.min(carryFrontier, line - 1);
+    }
     public int tokenizeCalls() { return tokenizeCalls; }
 
-    /** Colored spans for a line (cache hit when the line text is unchanged). */
+    /**
+     * Lesson 162: advance the block-comment carry chain through {@code line}. Lines whose
+     * cached text AND carry-in still match are reused (no re-tokenize); only invalidated or
+     * carry-changed lines are re-highlighted. The frontier makes repeated calls O(1) until
+     * an edit invalidates a suffix.
+     */
+    private void ensureComputed(int line) {
+        for (int i = carryFrontier + 1; i <= line; i++) {
+            String text = lines.get(i).toString();
+            int carryIn = (i == 0) ? 0 : tokenCache.get(i - 1).carryOut;
+            CachedLine c = tokenCache.get(i);
+            if (c == null || !c.text.equals(text) || c.carryIn != carryIn) {
+                SyntaxHighlighter.Highlighted h = highlighter.highlightStateful(text, carryIn);
+                tokenizeCalls++;
+                CachedLine nc = new CachedLine();
+                nc.text = text; nc.spans = h.spans; nc.carryIn = carryIn; nc.carryOut = h.carry;
+                tokenCache.put(i, nc);
+            }
+            carryFrontier = i;
+        }
+    }
+
+    /** Colored spans for a line (cache hit when text and block-carry are unchanged). */
     public List<Span> lineSpans(int line) {
-        String text = lines.get(line).toString();
-        CachedLine c = tokenCache.get(line);
-        if (c != null && c.text.equals(text)) return c.spans;
-        List<Span> spans = highlighter.highlight(text);
-        tokenizeCalls++;
-        CachedLine nc = new CachedLine(); nc.text = text; nc.spans = spans;
-        tokenCache.put(line, nc);
-        return spans;
+        ensureComputed(line);
+        return tokenCache.get(line).spans;
     }
 
     public String text() {

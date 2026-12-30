@@ -2164,5 +2164,36 @@ wire IDs; per-type C vtable; facades stay state-only).
     java.base only), ctest 3/3 (no C change). Docs: lesson 161, repo-map package table,
     manual 8.11 boundary note, SyntaxHighlighter javadoc.
 
+162. Cross-line block-comment highlighting (user item 3). The per-line stateless contract
+    could only color a block comment within its opening line. Added a stateful contract:
+    SyntaxHighlighter.Highlighted{spans, carry} + default highlightStateful(line, carryIn)
+    (carry 0=normal, 1=inside an unterminated block comment). KeywordHighlighter overrides
+    it: a line opening inside a block consumes text up to blockEnd as comment then resumes
+    normal scanning; a block opened-but-not-closed yields carry=1 for the next line.
+    HtmlHighlighter does the same for <!-- -->. Shell/Python (no block comments) keep carry 0.
+    EditorModel maintains the carry chain: CachedLine gains carryIn/carryOut; a carryFrontier
+    marks the highest line with valid carry; ensureComputed(line) advances from the frontier,
+    re-tokenizing only lines whose text OR carry-in changed (preserves the incremental hot
+    path — editing a line propagates carry forward until it stabilizes). invalidate/
+    invalidateFrom/restore reset the frontier. highlight(line) delegates to
+    highlightStateful(line,0).spans (backward compat). Tests: BlockCommentTest (7) — Java/HTML
+    multi-line carry, single-line no-carry, model colors every block line, editing propagates,
+    shell no-carry, stateless compat. Gate: Java 466, ALL EXAMPLES OK, base-only OK, ctest 3/3.
+
+163. Editor internals: current-line highlight + active line number + minimap (user item 4).
+    RichEditController gains showCurrentLine/gutterActive/currentLineOpa + showMinimap/
+    minimapWidth. RichEditView: (1) the gutter colors the cursor's line number gutterActive
+    (VSCode app sets white for clear contrast); (2) a viewport-relative translucent white band
+    (opa currentLineOpa, clickable(false) so taps pass through) overlays the cursor line and
+    repositions on scroll re-render; (3) an optional minimap reserves minimapWidth from the
+    text area and renders sampled colored line blocks (pitch capped at 3px so short files show
+    dense tiny lines, huge files scale to fit) + a translucent viewport slider; clicking the
+    minimap (pointerLocal) jumps via scrollToLine. The text-area width shrinks to editorW =
+    contentW - minimapWidth; outer children order gutter/scrollRegion/band/minimap keeps the
+    white-box structure tests' indices stable. Tests: +2 RichEditViewTest (band Y/opa + active
+    gutter color via Color.argb; minimap toggle/width/blocks). Gate: Java 466, ALL EXAMPLES OK,
+    base-only OK, ctest 3/3. Verified live: minimap thin lines + slider, white active line
+    number, current-line band. Docs: lessons 162/163, manual 8.14.
+
 
 

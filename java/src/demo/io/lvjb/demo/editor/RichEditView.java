@@ -85,6 +85,9 @@ public final class RichEditView {
         ctl.visibleCount = vc;
         int first = clampScroll(ctl.scrollLine.get(), lineCount, vc);
         int last = Math.min(first + vc, lineCount);
+        final int mmW = ctl.showMinimap ? ctl.minimapWidth : 0;
+        final int editorW = contentW - mmW;   // text area; minimap reserves the right edge
+        final int curLine = m.cursorLine();
 
         final boolean full = lineCount <= FULL_RENDER_MAX;
         // Lazy virtualization for huge files: render visible window + generous overscan
@@ -114,7 +117,7 @@ public final class RichEditView {
         for (int l = first; l < last; l++) {
             gutter.add(El.label().x(6).y((l - first) * lh)
                     .width(gutterW - 12).height(lh)
-                    .text(String.valueOf(l + 1)).textColor(ctl.gutterText));
+                    .text(String.valueOf(l + 1)).textColor(l == curLine ? ctl.gutterActive : ctl.gutterText));
         }
 
         // cursor/selection: absolute in full mode, window-relative in virtualized mode
@@ -126,7 +129,7 @@ public final class RichEditView {
             if (full || (line >= 0 && line < renderCount)) sel.add(new int[]{line, r[1], r[2]});
         }
 
-        El re = El.richEdit().width(contentW)
+        El re = El.richEdit().width(editorW)
                 .padAll(0).bgColor(ctl.bg).fontFamily("mono")
                 .spans(spansBlob)
                 .cursorPos(Display.cursorPos(Math.max(0, curLineArg), m.cursorCol(), curVisible, fontSize))
@@ -156,7 +159,7 @@ public final class RichEditView {
             // so the viewport scrolls over the full-height content (proven LazyList pattern).
             // Content static during scroll -> no Java re-render -> no flicker (lesson 149).
             re = re.height(Math.max(lh, lineCount * lh));
-            scrollRegion = El.column(0).width(contentW).height(viewportH)
+            scrollRegion = El.column(0).width(editorW).height(viewportH)
                     .padAll(0).bgColor(ctl.bg)
                     .scrollable(canScroll).scrollMode(DIR_VER).scrollOnFocus(false)
                     .ref(node -> ctl.viewport = node)
@@ -166,11 +169,11 @@ public final class RichEditView {
         } else {
             // viewport scrolls over topSpacer + visible RichEdit + bottomSpacer
             re = re.height(Math.max(lh, renderCount * lh));
-            El topSpacer = El.box().width(contentW).height(renderFirst * lh).bgColor(ctl.bg).scrollable(false);
-            El bottomSpacer = El.box().width(contentW).height(Math.max(0, (lineCount - renderLast) * lh)).bgColor(ctl.bg).scrollable(false);
-            El content = El.column(0).width(contentW).height(Layout.contentSize())
+            El topSpacer = El.box().width(editorW).height(renderFirst * lh).bgColor(ctl.bg).scrollable(false);
+            El bottomSpacer = El.box().width(editorW).height(Math.max(0, (lineCount - renderLast) * lh)).bgColor(ctl.bg).scrollable(false);
+            El content = El.column(0).width(editorW).height(Layout.contentSize())
                     .padAll(0).bgColor(ctl.bg).scrollable(false).children(topSpacer, re, bottomSpacer);
-            scrollRegion = El.column(0).width(contentW).height(viewportH)
+            scrollRegion = El.column(0).width(editorW).height(viewportH)
                     .padAll(0).bgColor(ctl.bg)
                     .scrollable(canScroll).scrollMode(DIR_VER).scrollOnFocus(false)
                     .ref(node -> ctl.viewport = node)
@@ -179,10 +182,51 @@ public final class RichEditView {
                     .x(gutterW).y(0);
         }
 
+        List<El> outer = new ArrayList<>();
+        outer.add(El.box().x(0).y(0).width(gutterW).height(viewportH)
+                .bgColor(ctl.gutterBg).padAll(0).children(gutter.toArray(new El[0])));
+        outer.add(scrollRegion);
+        // lesson 163: current-line highlight — viewport-relative, non-interactive translucent
+        // band over the cursor line (repositions on scroll re-render; clicks pass through).
+        if (ctl.showCurrentLine && curLine >= first && curLine < last) {
+            outer.add(El.box().x(gutterW).y((curLine - first) * lh).width(editorW).height(lh)
+                    .bgColor(0xFFFFFFFF).opa(ctl.currentLineOpa).clickable(false).scrollable(false).padAll(0));
+        }
+        if (ctl.showMinimap) outer.add(minimap(ctl, m, gutterW + editorW, viewportH, mmW, first, vc, lineCount));
         return El.box().width(gutterW + contentW).height(viewportH).padAll(0).bgColor(ctl.bg)
-                .children(
-                        El.box().x(0).y(0).width(gutterW).height(viewportH)
-                                .bgColor(ctl.gutterBg).padAll(0).children(gutter.toArray(new El[0])),
-                        scrollRegion);
+                .children(outer.toArray(new El[0]));
+    }
+
+    /** Lesson 163: a scaled document overview (tiny colored line blocks + viewport slider);
+     *  clicking jumps the editor to that line. Line pitch is capped so short files show
+     *  dense tiny lines (not oversized blobs) and huge files scale to fit the viewport. */
+    private static El minimap(RichEditController ctl, EditorModel m, int x, int viewportH, int mmW,
+                              int first, int vc, int lineCount) {
+        final float ppl = Math.min(3.0f, (float) viewportH / Math.max(1, lineCount));
+        int sample = Math.max(1, lineCount / 300);
+        List<El> kids = new ArrayList<>();
+        for (int l = 0; l < lineCount; l += sample) {
+            String text = m.lineText(l);
+            if (text.trim().isEmpty()) continue;
+            int bw = Math.max(2, Math.min(text.length(), 60) * (mmW - 10) / 60);
+            kids.add(El.box().x(4).y(Math.round(l * ppl)).width(bw)
+                    .height(Math.max(1, Math.round(sample * ppl * 0.8f)))
+                    .bgColor(minimapColor(m, l, ctl)).opa(180).radius(0).clickable(false).scrollable(false).padAll(0));
+        }
+        kids.add(El.box().x(0).y(Math.round(first * ppl)).width(mmW)
+                .height(Math.max(6, Math.round(vc * ppl)))
+                .bgColor(0xFFFFFFFF).opa(60).radius(0).clickable(false).scrollable(false).padAll(0));
+        El.PointHandler onClick = (px, py) -> ctl.scrollToLine(clampScroll(Math.round(py / ppl), lineCount, vc));
+        return El.box().x(x).y(0).width(mmW).height(viewportH).bgColor(ctl.gutterBg).padAll(0)
+                .scrollable(false).pointerLocal(true).clickable(true).radius(0)
+                .onValue(EventMask.CLICKED, onClick)
+                .children(kids.toArray(new El[0]));
+    }
+
+    /** Dominant non-foreground span color of a line (for the minimap block). */
+    private static int minimapColor(EditorModel m, int l, RichEditController ctl) {
+        for (EditorModel.Span sp : m.lineSpans(l))
+            if (sp.argb != ctl.text && sp.argb != 0xFFD4D4D4) return sp.argb;
+        return ctl.text;
     }
 }
