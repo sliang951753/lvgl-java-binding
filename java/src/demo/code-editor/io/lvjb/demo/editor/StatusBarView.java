@@ -29,7 +29,7 @@ public final class StatusBarView {
         // Left: Git branch brand pill (#0078D4)
         String branchTxt = s.gitBranch;
         int branchW = Math.max(82, Math.min(144, 34 + branchTxt.length() * 8));
-        kids.add(El.button().x(8).y(4).width(branchW).height(22)
+        kids.add(FluentTokens.flatButton().x(8).y(4).width(branchW).height(22)
                 .bgColor(t.accentBrand).borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                 .onClicked(() -> dispatch.accept(new EditorIntent.ToggleStatusFlyout("branch")))
                 .children(
@@ -39,7 +39,7 @@ public final class StatusBarView {
         // Left: Diagnostics button
         int diagX = 14 + branchW;
         int errs = s.errorCount(), warns = s.warningCount();
-        kids.add(El.button().x(diagX).y(4).width(88).height(22)
+        kids.add(FluentTokens.flatButton().x(diagX).y(4).width(88).height(22)
                 .bgColor("problems".equals(s.bottomPanel) ? t.fillHover : t.surfaceStatusBar)
                 .borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                 .onClicked(() -> dispatch.accept(new EditorIntent.TogglePanel("problems")))
@@ -64,7 +64,7 @@ public final class StatusBarView {
         int roW = s.readOnly ? 124 : 118;
         rx -= roW;
         boolean roOpen = "readonly".equals(s.statusFlyout);
-        kids.add(El.button().x(rx).y(4).width(roW).height(22)
+        kids.add(FluentTokens.flatButton().x(rx).y(4).width(roW).height(22)
                 .bgColor(s.readOnly ? t.semanticWarningBg : (roOpen ? t.fillHover : t.surfaceStatusBar))
                 .borderWidth(s.readOnly ? 1 : 0).borderColor(t.semanticWarning)
                 .radius(FluentTokens.RADIUS_CONTROL).padAll(0)
@@ -79,7 +79,7 @@ public final class StatusBarView {
 
         // Scroll vs Text Select mode toggle pill
         rx -= 84;
-        kids.add(El.button().x(rx).y(4).width(80).height(22)
+        kids.add(FluentTokens.flatButton().x(rx).y(4).width(80).height(22)
                 .bgColor(s.selectMode ? t.fillSelected : t.surfaceStatusBar)
                 .borderWidth(s.selectMode ? 1 : 0).borderColor(t.accentPrimary)
                 .radius(FluentTokens.RADIUS_CONTROL).padAll(0)
@@ -94,7 +94,7 @@ public final class StatusBarView {
 
         // Virtual Keyboard toggle pill
         rx -= 96;
-        kids.add(El.button().x(rx).y(4).width(92).height(22)
+        kids.add(FluentTokens.flatButton().x(rx).y(4).width(92).height(22)
                 .bgColor(s.keyboardVisible ? t.fillSelected : t.surfaceStatusBar)
                 .borderWidth(s.keyboardVisible ? 1 : 0).borderColor(t.accentPrimary)
                 .radius(FluentTokens.RADIUS_CONTROL).padAll(0)
@@ -133,7 +133,7 @@ public final class StatusBarView {
     }
 
     private static El statusItem(String label, int x, int w, boolean active, FluentTokens t, El.Handler onClick) {
-        return El.button().x(x).y(4).width(w).height(22)
+        return FluentTokens.flatButton().x(x).y(4).width(w).height(22)
                 .bgColor(active ? t.fillHover : t.surfaceStatusBar)
                 .borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                 .onClicked(onClick)

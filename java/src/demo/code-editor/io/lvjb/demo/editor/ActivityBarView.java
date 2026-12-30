@@ -44,7 +44,7 @@ public final class ActivityBarView {
                                 11, t.accentOnBrand).align(LvAlign.CENTER)));
             }
 
-            kids.add(El.button().x(5).y(y).width(44).height(44)
+            kids.add(FluentTokens.flatButton().x(5).y(y).width(44).height(44)
                     .bgColor(sel ? t.fillHover : t.surfaceBase)
                     .borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                     .onClicked(() -> dispatch.accept(new EditorIntent.SetActivity(idx)))
@@ -59,13 +59,13 @@ public final class ActivityBarView {
 
         // Bottom fixed Account + Settings icons
         int botY = Math.max(280, railH - 102);
-        kids.add(El.button().x(5).y(botY).width(44).height(44)
+        kids.add(FluentTokens.flatButton().x(5).y(botY).width(44).height(44)
                 .bgColor(t.surfaceBase).borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                 .onClicked(() -> dispatch.accept(new EditorIntent.MenuAction("about")))
                 .children(FluentTokens.icon(FluentTokens.IC_USER, 18, t.textSecondary).align(LvAlign.CENTER)));
 
         boolean settingsOpen = "settings".equals(s.statusFlyout);
-        kids.add(El.button().x(5).y(botY + 48).width(44).height(44)
+        kids.add(FluentTokens.flatButton().x(5).y(botY + 48).width(44).height(44)
                 .bgColor(settingsOpen ? t.fillHover : t.surfaceBase)
                 .borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                 .onClicked(() -> dispatch.accept(new EditorIntent.ToggleStatusFlyout("settings")))

@@ -177,6 +177,14 @@ public final class FluentTokens {
 
     private static volatile boolean uiFontLoaded = false;
 
+    private static final byte[] NO_SHADOW = io.lvjb.runtime.StyleDescriptor.shadow(
+            0, 0, 0, 0, io.lvjb.runtime.Color.of(0), 0);
+
+    /** Flat Fluent UI 2 button (clears LVGL's default theme 3D drop shadow in Light/Dark mode). */
+    public static El flatButton() {
+        return El.button().shadow(NO_SHADOW);
+    }
+
     /**
      * Register all JAR-embedded TTF fonts (MapleMono 4 variants, Lato UI, Ubuntu Bold,
      * FontAwesome 6 Solid, NotoSansSC CJK fallback). Works from any working directory.

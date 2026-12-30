@@ -59,7 +59,7 @@ public final class BottomPanelView {
                         .bgColor(t.accentPrimary).borderWidth(0).radius(1).padAll(0).clickable(false));
             }
 
-            kids.add(El.button().x(tx).y(6).width(tw).height(32)
+            kids.add(FluentTokens.flatButton().x(tx).y(6).width(tw).height(32)
                     .bgColor(t.surfaceCardAlt).borderWidth(0).radius(4).padAll(0)
                     .onClicked(() -> {
                         if (!active) dispatch.accept(new EditorIntent.TogglePanel(id));
@@ -86,7 +86,7 @@ public final class BottomPanelView {
             List<El> pRows = new ArrayList<>();
             for (ProblemItem p : s.problems) {
                 boolean isErr = "error".equals(p.severity);
-                pRows.add(El.button().width(w - 20).height(30)
+                pRows.add(FluentTokens.flatButton().width(w - 20).height(30)
                         .bgColor(t.surfaceCard).borderWidth(0).radius(4).padAll(0)
                         .onClicked(() -> dispatch.accept(new EditorIntent.JumpToLocation(p.fileName, p.line, p.col)))
                         .children(
@@ -140,7 +140,7 @@ public final class BottomPanelView {
     }
 
     private static El toolBtn(String glyph, int x, FluentTokens t, El.Handler onClick) {
-        return El.button().x(x).y(8).width(26).height(26)
+        return FluentTokens.flatButton().x(x).y(8).width(26).height(26)
                 .bgColor(t.surfaceCardAlt).borderWidth(0).radius(4).padAll(0)
                 .onClicked(onClick)
                 .children(FluentTokens.icon(glyph, 12, t.textSecondary).align(LvAlign.CENTER));

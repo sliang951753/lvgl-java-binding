@@ -55,7 +55,7 @@ public final class OverlaysView {
                 continue;
             }
             final String action = it[1];
-            rows.add(El.button().x(6).y(y).width(cardW - 12).height(34)
+            rows.add(FluentTokens.flatButton().x(6).y(y).width(cardW - 12).height(34)
                     .bgColor(t.surfaceFlyout).borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                     .onClicked(() -> dispatch.accept(new EditorIntent.MenuAction(action)))
                     .children(
@@ -66,10 +66,6 @@ public final class OverlaysView {
         int cardH = y + 6;
         int mx = Math.max(4, Math.min(W - cardW - 4, TitleBarView.MENU_X[mi]));
         int my = Math.max(FluentTokens.TITLE_H + 2, Math.min(H - FluentTokens.STATUS_H - cardH - 4, FluentTokens.TITLE_H + 3));
-        // Soft Fluent elevation frame behind the white/dark MenuFlyout
-        El shadow = El.box().x(mx + 2).y(my + 3).width(cardW).height(cardH)
-                .bgColor(t.dark ? 0x66000000 : 0x22000000).borderWidth(0)
-                .radius(FluentTokens.RADIUS_CARD).padAll(0).clickable(false).scrollable(false);
         El card = El.box().x(mx).y(my).width(cardW).height(cardH)
                 .bgColor(t.surfaceFlyout).borderWidth(1).borderColor(t.strokeFlyout)
                 .radius(FluentTokens.RADIUS_CARD).padAll(0).scrollable(false)
@@ -77,9 +73,8 @@ public final class OverlaysView {
         El wrapper = El.box().x(0).y(0).width(W).height(H).bgColor(0x00000000).borderWidth(0).padAll(0)
                 .scrollable(false)
                 .children(
-                        El.button().x(0).y(0).width(W).height(H).bgColor(0x00000000).borderWidth(0).radius(0).padAll(0)
+                        FluentTokens.flatButton().x(0).y(0).width(W).height(H).bgColor(0x00000000).borderWidth(0).radius(0).padAll(0)
                                 .onClicked(() -> dispatch.accept(new EditorIntent.DismissDialog())),
-                        shadow,
                         card);
         return wrapper;
     }
@@ -154,7 +149,7 @@ public final class OverlaysView {
     }
 
     private static El ctxRow(String label, String glyph, int y, int fg, FluentTokens t, El.Handler onClick) {
-        return El.button().x(4).y(y).width(176).height(30)
+        return FluentTokens.flatButton().x(4).y(y).width(176).height(30)
                 .bgColor(t.surfaceFlyout).borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                 .onClicked(onClick)
                 .children(
@@ -216,7 +211,7 @@ public final class OverlaysView {
                         .bgColor(t.fillControl).borderWidth(0).radius(4).padAll(0).clickable(false)
                         .children(FluentTokens.uiLabel(ce.shortcut, 10, t.textSecondary).align(LvAlign.CENTER)));
             }
-            kids.add(El.button().x(10).y(ry).width(pw - 20).height(34)
+            kids.add(FluentTokens.flatButton().x(10).y(ry).width(pw - 20).height(34)
                     .bgColor(sel ? t.fillSelected : t.surfaceFlyout)
                     .borderWidth(sel ? 1 : 0).borderColor(t.accentPrimary)
                     .radius(FluentTokens.RADIUS_CONTROL).padAll(0)
@@ -246,7 +241,7 @@ public final class OverlaysView {
 
         List<El> kids = new ArrayList<>();
         // Expand replace chevron
-        kids.add(El.button().x(4).y(10).width(20).height(24)
+        kids.add(FluentTokens.flatButton().x(4).y(10).width(20).height(24)
                 .bgColor(t.surfaceFlyout).borderWidth(0).radius(4).padAll(0)
                 .onClicked(() -> dispatch.accept(new EditorIntent.OpenFind(!s.replaceOpen)))
                 .children(FluentTokens.icon(s.replaceOpen ? FluentTokens.IC_CHEV_D : FluentTokens.IC_CHEV_R,
@@ -299,11 +294,11 @@ public final class OverlaysView {
                                 if (k == io.lvjb.ui.KeyCode.ENTER) dispatch.accept(new EditorIntent.ReplaceCurrent());
                                 else if (k == io.lvjb.ui.KeyCode.ESC) dispatch.accept(new EditorIntent.CloseFind());
                             })));
-            kids.add(El.button().x(254).y(47).width(54).height(26)
+            kids.add(FluentTokens.flatButton().x(254).y(47).width(54).height(26)
                     .bgColor(t.fillControl).borderWidth(0).radius(4).padAll(0)
                     .onClicked(() -> dispatch.accept(new EditorIntent.ReplaceCurrent()))
                     .children(FluentTokens.uiLabel("Replace", 11, t.textPrimary).align(LvAlign.CENTER)));
-            kids.add(El.button().x(312).y(47).width(56).height(26)
+            kids.add(FluentTokens.flatButton().x(312).y(47).width(56).height(26)
                     .bgColor(t.accentBrand).borderWidth(0).radius(4).padAll(0)
                     .onClicked(() -> dispatch.accept(new EditorIntent.ReplaceAll()))
                     .children(FluentTokens.uiBoldLabel("All", 11, t.accentOnBrand).align(LvAlign.CENTER)));
@@ -316,7 +311,7 @@ public final class OverlaysView {
     }
 
     private static El optToggle(String label, int x, int y, boolean on, FluentTokens t, El.Handler onClick) {
-        return El.button().x(x).y(y).width(24).height(24)
+        return FluentTokens.flatButton().x(x).y(y).width(24).height(24)
                 .bgColor(on ? t.accentBrand : t.fillControl)
                 .borderWidth(0).radius(4).padAll(0).onClicked(onClick)
                 .children(FluentTokens.uiBoldLabel(label, 10, on ? t.accentOnBrand : t.textSecondary)
@@ -324,7 +319,7 @@ public final class OverlaysView {
     }
 
     private static El miniIconBtn(String glyph, int x, int y, FluentTokens t, El.Handler onClick) {
-        return El.button().x(x).y(y).width(22).height(24)
+        return FluentTokens.flatButton().x(x).y(y).width(22).height(24)
                 .bgColor(t.surfaceFlyout).borderWidth(0).radius(4).padAll(0).onClicked(onClick)
                 .children(FluentTokens.icon(glyph, 10, t.textSecondary).align(LvAlign.CENTER));
     }
@@ -371,7 +366,7 @@ public final class OverlaysView {
             rk.add(FluentTokens.uiLabel(it.returnType, 10, t.textDisabled)
                     .x(rowW - 60).y(0).align(LvAlign.LEFT_MID));
 
-            rows.add(El.button().width(rowW).height(30)
+            rows.add(FluentTokens.flatButton().width(rowW).height(30)
                     .bgColor(sel ? t.fillSelected : t.surfaceFlyout)
                     .borderWidth(sel ? 1 : 0).borderColor(t.accentPrimary).radius(4).padAll(0)
                     .onClicked(() -> dispatch.accept(new EditorIntent.AcceptIntelliSense(idx)))
@@ -424,7 +419,7 @@ public final class OverlaysView {
                 ry += 30;
             }
             rows.add(El.box().x(8).y(ry + 2).width(fw - 16).height(1).bgColor(t.strokeCard).borderWidth(0));
-            rows.add(El.button().x(8).y(ry + 8).width(fw - 16).height(28)
+            rows.add(FluentTokens.flatButton().x(8).y(ry + 8).width(fw - 16).height(28)
                     .bgColor(t.accentBrand).borderWidth(0).radius(4).padAll(0)
                     .onClicked(() -> dispatch.accept(new EditorIntent.CreateBranch("feat/patch-" + (s.gitBranches.size() + 1))))
                     .children(FluentTokens.uiBoldLabel("+ Create New Branch", 11, t.accentOnBrand).align(LvAlign.CENTER)));
@@ -477,7 +472,7 @@ public final class OverlaysView {
                     s.readOnly ? "Editor is locked (Read-only ON)." : "Editor is writable (Read-only OFF).",
                     12, s.readOnly ? t.semanticWarning : t.textPrimary).x(12).y(36));
             rows.add(FluentTokens.uiLabel("Navigation and selection remain active.", 11, t.textSecondary).x(12).y(58));
-            rows.add(El.button().x(12).y(88).width(fw - 24).height(34)
+            rows.add(FluentTokens.flatButton().x(12).y(88).width(fw - 24).height(34)
                     .bgColor(s.readOnly ? t.accentBrand : t.semanticWarningBg)
                     .borderWidth(s.readOnly ? 0 : 1).borderColor(t.semanticWarning)
                     .radius(FluentTokens.RADIUS_CONTROL).padAll(0)
@@ -497,7 +492,7 @@ public final class OverlaysView {
             for (int i = 0; i < sizes.length; i++) {
                 final int sz = sizes[i];
                 boolean on = s.editorFontSize == sz;
-                rows.add(El.button().x(12 + i * 45).y(118).width(40).height(26)
+                rows.add(FluentTokens.flatButton().x(12 + i * 45).y(118).width(40).height(26)
                         .bgColor(on ? t.accentBrand : t.fillControl).borderWidth(0).radius(4).padAll(0)
                         .onClicked(() -> dispatch.accept(new EditorIntent.SetEditorFontSize(sz)))
                         .children(FluentTokens.uiBoldLabel(String.valueOf(sz), 11,
@@ -521,7 +516,7 @@ public final class OverlaysView {
         }
         kids.add(FluentTokens.uiLabel(label, 12, checked ? t.textPrimary : t.textSecondary)
                 .x(28).y(0).align(LvAlign.LEFT_MID));
-        return El.button().x(x).y(y).width(w).height(26)
+        return FluentTokens.flatButton().x(x).y(y).width(w).height(26)
                 .bgColor(checked ? t.fillSelected : t.surfaceFlyout)
                 .borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                 .onClicked(onClick).children(kids.toArray(new El[0]));
@@ -539,7 +534,7 @@ public final class OverlaysView {
             List<El> kids = new ArrayList<>();
             kids.add(FluentTokens.uiBoldLabel(folderMode ? "Open Local Folder" : "Open Local File", 16, t.textPrimary)
                     .x(18).y(14));
-            kids.add(El.button().x(dw - 40).y(10).width(28).height(28)
+            kids.add(FluentTokens.flatButton().x(dw - 40).y(10).width(28).height(28)
                     .bgColor(t.surfaceFlyout).borderWidth(0).radius(5).padAll(0)
                     .onClicked(() -> dispatch.accept(new EditorIntent.DismissDialog()))
                     .children(FluentTokens.icon(FluentTokens.IC_CLOSE, 13, t.textSecondary).align(LvAlign.CENTER)));
@@ -558,7 +553,7 @@ public final class OverlaysView {
                                         else if (k == io.lvjb.ui.KeyCode.ESC) dispatch.accept(new EditorIntent.DismissDialog());
                                     }),
                             El.box().x(0).y(34).width(dw - 104).height(2).bgColor(t.strokeFocus).borderWidth(0).clickable(false)));
-            kids.add(El.button().x(dw - 78).y(48).width(60).height(36)
+            kids.add(FluentTokens.flatButton().x(dw - 78).y(48).width(60).height(36)
                     .bgColor(t.fillControl).borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                     .onClicked(() -> dispatch.accept(new EditorIntent.ConfirmBrowserPath()))
                     .children(FluentTokens.uiBoldLabel("Open", 13, t.textPrimary).align(LvAlign.CENTER)));
@@ -571,7 +566,7 @@ public final class OverlaysView {
                 String parent = sep > 2 ? s.browserDir.substring(0, sep) : (sep == 2 ? s.browserDir.substring(0, 3) : "");
                 if (!parent.isEmpty() && !parent.equals(s.browserDir)) {
                     final String up = parent;
-                    rows.add(El.button().width(rowW).height(32)
+                    rows.add(FluentTokens.flatButton().width(rowW).height(32)
                             .bgColor(t.surfaceCard).borderWidth(0).radius(5).padAll(0)
                             .onClicked(() -> dispatch.accept(new EditorIntent.BrowseDir(up)))
                             .children(
@@ -584,7 +579,7 @@ public final class OverlaysView {
                 if (folderMode && !it.directory) continue;
                 final String target = it.fullPath;
                 final boolean isDir = it.directory;
-                rows.add(El.button().width(rowW).height(32)
+                rows.add(FluentTokens.flatButton().width(rowW).height(32)
                         .bgColor(t.surfaceCard).borderWidth(0).radius(5).padAll(0)
                         .onClicked(() -> {
                             if (isDir) dispatch.accept(new EditorIntent.BrowseDir(target));
@@ -604,12 +599,12 @@ public final class OverlaysView {
             // Footer buttons
             if (folderMode) {
                 final String curDir = s.browserDir;
-                kids.add(El.button().x(dw - 188).y(dh - 48).width(170).height(36)
+                kids.add(FluentTokens.flatButton().x(dw - 188).y(dh - 48).width(170).height(36)
                         .bgColor(t.accentBrand).borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                         .onClicked(() -> dispatch.accept(new EditorIntent.OpenLocalPath(curDir)))
                         .children(FluentTokens.uiBoldLabel("Select This Folder", 14, t.accentOnBrand).align(LvAlign.CENTER)));
             }
-            kids.add(El.button().x(18).y(dh - 48).width(96).height(36)
+            kids.add(FluentTokens.flatButton().x(18).y(dh - 48).width(96).height(36)
                     .bgColor(t.fillControl).borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                     .onClicked(() -> dispatch.accept(new EditorIntent.DismissDialog()))
                     .children(FluentTokens.uiLabel("Cancel", 14, t.textPrimary).align(LvAlign.CENTER)));
@@ -658,7 +653,7 @@ public final class OverlaysView {
                 final String lang = types[i][0];
                 boolean sel = lang.equals(s.newFileLang);
                 int col = i % 3, row = i / 3;
-                kids.add(El.button().x(18 + col * 136).y(124 + row * 32).width(130).height(26)
+                kids.add(FluentTokens.flatButton().x(18 + col * 136).y(124 + row * 32).width(130).height(26)
                         .bgColor(sel ? t.accentBrand : t.fillControl)
                         .borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                         .onClicked(() -> dispatch.accept(new EditorIntent.SelectNewFileType(lang)))
@@ -666,11 +661,11 @@ public final class OverlaysView {
                                 sel ? t.accentOnBrand : t.textPrimary).align(LvAlign.CENTER)));
             }
 
-            kids.add(El.button().x(18).y(dh - 42).width(88).height(30)
+            kids.add(FluentTokens.flatButton().x(18).y(dh - 42).width(88).height(30)
                     .bgColor(t.fillControl).borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                     .onClicked(() -> dispatch.accept(new EditorIntent.DismissDialog()))
                     .children(FluentTokens.uiLabel("Cancel", 12, t.textPrimary).align(LvAlign.CENTER)));
-            kids.add(El.button().x(dw - 124).y(dh - 42).width(106).height(30)
+            kids.add(FluentTokens.flatButton().x(dw - 124).y(dh - 42).width(106).height(30)
                     .bgColor(t.accentBrand).borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                     .onClicked(() -> dispatch.accept(new EditorIntent.ConfirmNewFile()))
                     .children(FluentTokens.uiBoldLabel("Create File", 12, t.accentOnBrand).align(LvAlign.CENTER)));
@@ -704,12 +699,12 @@ public final class OverlaysView {
             EditorIntent intent = k.equals("ok") ? new EditorIntent.GotoLineConfirm() : new EditorIntent.GotoLineInput(k);
             int bg = k.equals("ok") ? t.accentBrand : t.fillControl;
             int fg = k.equals("ok") ? t.accentOnBrand : t.textPrimary;
-            kids.add(El.button().x(16 + c * 74).y(94 + r * 52).width(66).height(44)
+            kids.add(FluentTokens.flatButton().x(16 + c * 74).y(94 + r * 52).width(66).height(44)
                     .bgColor(bg).borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                     .onClicked(() -> dispatch.accept(intent))
                     .children(FluentTokens.uiBoldLabel(label, 14, fg).align(LvAlign.CENTER)));
         }
-        kids.add(El.button().x(16).y(306).width(dw - 32).height(32)
+        kids.add(FluentTokens.flatButton().x(16).y(306).width(dw - 32).height(32)
                 .bgColor(t.fillControl).borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                 .onClicked(() -> dispatch.accept(new EditorIntent.DismissDialog()))
                 .children(FluentTokens.uiLabel("Cancel", 13, t.textPrimary).align(LvAlign.CENTER)));
@@ -733,7 +728,7 @@ public final class OverlaysView {
                         centeredLabel(dw, 54, "MVI Architecture - LVGL 9.6.1 + Java 11 (java.base)", 12, t.textSecondary),
                         centeredLabel(dw, 78, "Dark & Light Themes - 5 Languages - Hybrid Virtualization", 12, t.textSecondary),
                         centeredLabel(dw, 102, "Split View - Command Palette - Find/Replace - IntelliSense", 12, t.accentPrimary),
-                        El.button().x((dw - 110) / 2).y(156).width(110).height(36)
+                        FluentTokens.flatButton().x((dw - 110) / 2).y(156).width(110).height(36)
                                 .bgColor(t.accentBrand).borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                                 .onClicked(() -> dispatch.accept(new EditorIntent.DismissDialog()))
                                 .children(FluentTokens.uiBoldLabel("OK", 13, t.accentOnBrand).align(LvAlign.CENTER)));
@@ -743,7 +738,7 @@ public final class OverlaysView {
     private static El dismissibleShell(int W, int H, int scrimColor, Consumer<EditorIntent> dispatch, El card) {
         return El.box().x(0).y(0).width(W).height(H).bgColor(0x00000000).borderWidth(0).padAll(0).scrollable(false)
                 .children(
-                        El.button().x(0).y(0).width(W).height(H).bgColor(scrimColor).borderWidth(0).radius(0).padAll(0)
+                        FluentTokens.flatButton().x(0).y(0).width(W).height(H).bgColor(scrimColor).borderWidth(0).radius(0).padAll(0)
                                 .onClicked(() -> dispatch.accept(new EditorIntent.DismissDialog())),
                         card);
     }

@@ -38,13 +38,13 @@ public final class SideBarView {
         kids.add(FluentTokens.uiBoldLabel(HEADERS[Math.max(0, Math.min(s.activity, 4))], 13, t.textSecondary)
                 .x(14).y(11));
         if (s.activity == 0) {
-            kids.add(El.button().x(w - 64).y(6).width(26).height(26)
+            kids.add(FluentTokens.flatButton().x(w - 64).y(6).width(26).height(26)
                     .bgColor(t.surfaceCard).borderWidth(0).radius(5).padAll(0)
                     .onClicked(() -> dispatch.accept(new EditorIntent.OpenNewFileDialog()))
                     .children(FluentTokens.icon(FluentTokens.IC_PLUS, 13, t.textSecondary).align(LvAlign.CENTER)));
         }
         // Width cycle button (220 / 270 / 340px resize helper)
-        kids.add(El.button().x(w - 34).y(6).width(26).height(26)
+        kids.add(FluentTokens.flatButton().x(w - 34).y(6).width(26).height(26)
                 .bgColor(t.surfaceCard).borderWidth(0).radius(5).padAll(0)
                 .onClicked(() -> {
                     int next = s.sidebarWidth < 260 ? 270 : (s.sidebarWidth < 330 ? 340 : 220);
@@ -70,7 +70,7 @@ public final class SideBarView {
         kids.add(FluentTokens.icon(FluentTokens.IC_CHEV_D, 11, t.textSecondary).x(12).y(42));
         kids.add(FluentTokens.uiBoldLabel(folderTitle, 13, t.textPrimary).x(28).y(39).width(w - 64));
         // Open Folder button in section header
-        kids.add(El.button().x(w - 34).y(35).width(26).height(24)
+        kids.add(FluentTokens.flatButton().x(w - 34).y(35).width(26).height(24)
                 .bgColor(t.surfaceCard).borderWidth(0).radius(4).padAll(0)
                 .onClicked(() -> dispatch.accept(new EditorIntent.OpenFileBrowser("folder")))
                 .children(FluentTokens.icon(FluentTokens.IC_FOLDER_OP, 13, t.accentPrimary).align(LvAlign.CENTER)));
@@ -78,7 +78,7 @@ public final class SideBarView {
         List<El> rows = new ArrayList<>();
         // Only show ".." when inside a subdirectory BELOW workspaceRoot (cannot escape root!)
         if (!s.workspaceDir.isEmpty() && !s.workspaceDir.equals(s.workspaceRoot)) {
-            rows.add(El.button().width(w - 16).height(30)
+            rows.add(FluentTokens.flatButton().width(w - 16).height(30)
                     .bgColor(t.surfaceCard).borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                     .onClicked(() -> dispatch.accept(new EditorIntent.NavigateUpDir()))
                     .children(
@@ -108,11 +108,11 @@ public final class SideBarView {
                                         }),
                                 El.box().x(0).y(30).width(w - 16).height(2).bgColor(t.strokeFocus)
                                         .borderWidth(0).radius(0).padAll(0).clickable(false),
-                                El.button().x(w - 68).y(3).width(24).height(24)
+                                FluentTokens.flatButton().x(w - 68).y(3).width(24).height(24)
                                         .bgColor(t.accentBrand).borderWidth(0).radius(4).padAll(0)
                                         .onClicked(() -> dispatch.accept(new EditorIntent.CommitRename()))
                                         .children(FluentTokens.icon(FluentTokens.IC_CHECK, 11, t.accentOnBrand).align(LvAlign.CENTER)),
-                                El.button().x(w - 42).y(3).width(24).height(24)
+                                FluentTokens.flatButton().x(w - 42).y(3).width(24).height(24)
                                         .bgColor(t.fillControl).borderWidth(0).radius(4).padAll(0)
                                         .onClicked(() -> dispatch.accept(new EditorIntent.CancelRename()))
                                         .children(FluentTokens.icon(FluentTokens.IC_CLOSE, 11, t.textPrimary).align(LvAlign.CENTER))));
@@ -132,14 +132,14 @@ public final class SideBarView {
                             .bgColor(t.accentPrimary).borderWidth(0).radius(4).padAll(0).clickable(false));
                 }
                 if (!item.directory) {
-                    rowKids.add(El.button().x(w - 42).y(3).width(24).height(26)
+                    rowKids.add(FluentTokens.flatButton().x(w - 42).y(3).width(24).height(26)
                             .bgColor(active ? t.fillSelected : t.surfaceCard)
                             .borderWidth(0).radius(4).padAll(0)
                             .onClicked(() -> dispatch.accept(new EditorIntent.OpenContextMenu(idx)))
                             .children(FluentTokens.icon(FluentTokens.IC_ELLIPSIS, 11, t.textSecondary).align(LvAlign.CENTER)));
                 }
 
-                rows.add(El.button().width(w - 16).height(32)
+                rows.add(FluentTokens.flatButton().width(w - 16).height(32)
                         .bgColor(active ? t.fillSelected : t.surfaceCard)
                         .borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                         .onClicked(() -> dispatch.accept(new EditorIntent.OpenFile(idx)))
@@ -182,7 +182,7 @@ public final class SideBarView {
                                         dispatch.accept(new EditorIntent.JumpToLocation(first.fileName, first.line, first.col));
                                     }
                                 }),
-                        El.button().x(w - 48).y(3).width(24).height(24)
+                        FluentTokens.flatButton().x(w - 48).y(3).width(24).height(24)
                                 .bgColor(s.searchCaseSensitive ? t.accentBrand : t.fillControl)
                                 .borderWidth(0).radius(3).padAll(0)
                                 .onClicked(() -> dispatch.accept(new EditorIntent.ToggleSidebarSearchCase()))
@@ -220,7 +220,7 @@ public final class SideBarView {
             rk.add(FluentTokens.monoLabel(hit.preview, 12,
                     activeHit ? t.textPrimary : t.textSecondary).x(10).y(24).width(rowW - 18));
 
-            hitRows.add(El.button().width(rowW).height(46)
+            hitRows.add(FluentTokens.flatButton().width(rowW).height(46)
                     .bgColor(activeHit ? t.fillSelected : t.surfaceCardAlt)
                     .borderWidth(activeHit ? 1 : 0).borderColor(t.accentPrimary)
                     .radius(FluentTokens.RADIUS_CONTROL).padAll(0)
@@ -238,7 +238,7 @@ public final class SideBarView {
         kids.add(FluentTokens.uiLabel("Branch: " + s.gitBranch + "  (commits: " + s.commitCount + ")",
                 12, t.textSecondary).x(12).y(38));
 
-        kids.add(El.button().x(12).y(62).width(w - 24).height(30)
+        kids.add(FluentTokens.flatButton().x(12).y(62).width(w - 24).height(30)
                 .bgColor(t.accentBrand).borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                 .onClicked(() -> dispatch.accept(new EditorIntent.GitCommitAll()))
                 .children(FluentTokens.uiBoldLabel("Commit All Changes", 12, t.accentOnBrand).align(LvAlign.CENTER)));
@@ -250,7 +250,7 @@ public final class SideBarView {
             Doc d = s.docs.get(i);
             if (!d.isDirty()) continue;
             final int docIdx = i;
-            kids.add(El.button().x(8).y(ry).width(w - 16).height(26)
+            kids.add(FluentTokens.flatButton().x(8).y(ry).width(w - 16).height(26)
                     .bgColor(t.surfaceCard).borderWidth(0).radius(4).padAll(0)
                     .onClicked(() -> dispatch.accept(new EditorIntent.ActivateTab(docIdx)))
                     .children(
@@ -315,7 +315,7 @@ public final class SideBarView {
     }
 
     private static El actionCard(String label, String glyph, int x, int y, int w, int bg, int fg, El.Handler onClick) {
-        return El.button().x(x).y(y).width(w).height(34)
+        return FluentTokens.flatButton().x(x).y(y).width(w).height(34)
                 .bgColor(bg).borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                 .onClicked(onClick)
                 .children(

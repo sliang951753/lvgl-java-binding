@@ -71,7 +71,7 @@ public final class EditorPaneView {
             int tabBg = active ? t.surfaceCard : t.surfaceCardAlt;
 
             List<El> tabKids = new ArrayList<>();
-            tabKids.add(El.button().x(0).y(0).width(tabW - 28).height(FluentTokens.TAB_H - 4)
+            tabKids.add(FluentTokens.flatButton().x(0).y(0).width(tabW - 28).height(FluentTokens.TAB_H - 4)
                     .bgColor(tabBg).borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                     .onClicked(() -> dispatch.accept(new EditorIntent.ActivateTab(idx)))
                     .children(
@@ -82,13 +82,13 @@ public final class EditorPaneView {
 
             // Dirty state: 7px blue dot vs Close 'x' button (clicking closes tab)
             if (doc.isDirty()) {
-                tabKids.add(El.button().x(tabW - 28).y(5).width(24).height(28)
+                tabKids.add(FluentTokens.flatButton().x(tabW - 28).y(5).width(24).height(28)
                         .bgColor(tabBg).borderWidth(0).radius(12).padAll(0)
                         .onClicked(() -> dispatch.accept(new EditorIntent.CloseTab(idx)))
                         .children(El.box().width(7).height(7).bgColor(t.accentPrimary)
                                 .borderWidth(0).radius(4).padAll(0).align(LvAlign.CENTER).clickable(false)));
             } else {
-                tabKids.add(El.button().x(tabW - 28).y(5).width(24).height(28)
+                tabKids.add(FluentTokens.flatButton().x(tabW - 28).y(5).width(24).height(28)
                         .bgColor(tabBg).borderWidth(0).radius(12).padAll(0)
                         .onClicked(() -> dispatch.accept(new EditorIntent.CloseTab(idx)))
                         .children(FluentTokens.icon(FluentTokens.IC_CLOSE, 12, t.textSecondary).align(LvAlign.CENTER)));
@@ -107,26 +107,26 @@ public final class EditorPaneView {
 
         // Right toolbar: '+' New File, Scroll/Select Mode, IntelliSense Suggest, Split Right
         int rx = w - actionsW;
-        tabs.add(El.button().x(rx).y(7).width(28).height(28)
+        tabs.add(FluentTokens.flatButton().x(rx).y(7).width(28).height(28)
                 .bgColor(t.surfaceCardAlt).borderWidth(0).radius(5).padAll(0)
                 .onClicked(() -> dispatch.accept(new EditorIntent.OpenNewFileDialog()))
                 .children(FluentTokens.icon(FluentTokens.IC_PLUS, 13, t.textSecondary).align(LvAlign.CENTER)));
 
-        tabs.add(El.button().x(rx + 31).y(7).width(28).height(28)
+        tabs.add(FluentTokens.flatButton().x(rx + 31).y(7).width(28).height(28)
                 .bgColor(s.selectMode ? t.fillSelected : t.surfaceCardAlt)
                 .borderWidth(s.selectMode ? 1 : 0).borderColor(t.accentPrimary).radius(5).padAll(0)
                 .onClicked(() -> dispatch.accept(new EditorIntent.ToggleSelectMode()))
                 .children(FluentTokens.icon(s.selectMode ? FluentTokens.IC_IBEAM : FluentTokens.IC_HAND, 13,
                         s.selectMode ? t.accentPrimary : t.textSecondary).align(LvAlign.CENTER)));
 
-        tabs.add(El.button().x(rx + 62).y(7).width(28).height(28)
+        tabs.add(FluentTokens.flatButton().x(rx + 62).y(7).width(28).height(28)
                 .bgColor(s.intelliSenseOpen ? t.fillSelected : t.surfaceCardAlt)
                 .borderWidth(0).radius(5).padAll(0)
                 .onClicked(() -> dispatch.accept(new EditorIntent.TriggerIntelliSense()))
                 .children(FluentTokens.icon(FluentTokens.IC_CODE, 13,
                         s.intelliSenseOpen ? t.accentPrimary : t.textSecondary).align(LvAlign.CENTER)));
 
-        tabs.add(El.button().x(rx + 93).y(7).width(28).height(28)
+        tabs.add(FluentTokens.flatButton().x(rx + 93).y(7).width(28).height(28)
                 .bgColor(s.splitOpen ? t.fillSelected : t.surfaceCardAlt)
                 .borderWidth(0).radius(5).padAll(0)
                 .onClicked(() -> dispatch.accept(new EditorIntent.ToggleSplit()))
@@ -219,7 +219,7 @@ public final class EditorPaneView {
         for (int i = 0; i < s.workspaceItems.size() && shown < 7; i++) {
             WorkspaceItem it = s.workspaceItems.get(i);
             final int idx = i;
-            kids.add(El.button().x(rx).y(fy).width(306).height(30)
+            kids.add(FluentTokens.flatButton().x(rx).y(fy).width(306).height(30)
                     .bgColor(t.surfaceCard).borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                     .onClicked(() -> dispatch.accept(new EditorIntent.OpenFile(idx)))
                     .children(
@@ -239,7 +239,7 @@ public final class EditorPaneView {
     }
 
     private static El welcomeBtn(String label, String glyph, int x, int y, int w, int bg, int fg, El.Handler onClick) {
-        return El.button().x(x).y(y).width(w).height(38)
+        return FluentTokens.flatButton().x(x).y(y).width(w).height(38)
                 .bgColor(bg).borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                 .onClicked(onClick)
                 .children(

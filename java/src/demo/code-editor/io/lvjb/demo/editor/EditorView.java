@@ -94,7 +94,7 @@ public final class EditorView {
                                 FluentTokens.uiLabel("Virtual Keyboard  (Drag bar to move)", 12, t.textSecondary)
                                         .x(70).y(0).align(LvAlign.LEFT_MID));
 
-                El closeBtn = El.button().x(kbW - 34).y(3).width(28).height(24)
+                El closeBtn = FluentTokens.flatButton().x(kbW - 34).y(3).width(28).height(24)
                         .bgColor(t.surfaceCardAlt).borderWidth(0).radius(4).padAll(0)
                         .onClicked(() -> dispatch.accept(new EditorIntent.ToggleKeyboard()))
                         .children(FluentTokens.icon(FluentTokens.IC_CLOSE, 12, t.textSecondary).align(LvAlign.CENTER));

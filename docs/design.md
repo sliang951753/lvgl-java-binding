@@ -2331,6 +2331,15 @@ wire IDs; per-type C vtable; facades stay state-only).
     on docCard as well. Gate: 472/472 JUnit 5, java.base only OK, DEMO_SELFTEST=1 OK,
     live Win32 drag-scroll verified scrolling from document headings to Markdown snippets.
 
+171. CodeEditorApp flat Fluent UI 2 buttons & menus (Light/Dark parity):
+    LVGL's default Light theme attaches a 3D drop shadow to every lv_button, making Light-mode
+    toolbar buttons, menu items, Welcome buttons, and status pills look raised/muddy. Added
+    FluentTokens.flatButton() (El.button().shadow(NO_SHADOW) with 0 width/opa) across all 8
+    editor views (65 button sites) and removed the drop-shadow backdrop box from
+    OverlaysView.menuDropdown so Light mode renders crisp flat Fluent UI 2 surfaces with
+    clean 1px borders. Gate: 472/472 JUnit 5, java.base only OK, DEMO_SELFTEST=1 OK, live
+    Win32 Light Mode screenshots visually verified completely flat.
+
 
 
 

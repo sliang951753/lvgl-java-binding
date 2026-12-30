@@ -26,7 +26,7 @@ public final class TitleBarView {
         for (int i = 0; i < MENUS.length; i++) {
             final String name = MENUS[i];
             boolean open = name.equals(s.openMenu);
-            kids.add(El.button().x(MENU_X[i]).y(6).width(MENU_W[i]).height(32)
+            kids.add(FluentTokens.flatButton().x(MENU_X[i]).y(6).width(MENU_W[i]).height(32)
                     .bgColor(open ? (t.dark ? t.fillControlHover : t.surfaceCard) : t.surfaceBase)
                     .borderWidth(open ? 1 : 0).borderColor(t.strokeFlyout)
                     .radius(FluentTokens.RADIUS_CONTROL).padAll(0)
@@ -41,7 +41,7 @@ public final class TitleBarView {
         if (cmdX + cmdW > W - 96) cmdW = Math.max(180, W - 96 - cmdX);
         String activeName = s.activeDoc() != null ? s.activeDoc().name : "lvjb-editor";
         String cmdText = activeName + "  -  Search files or commands...";
-        kids.add(El.button().x(cmdX).y(6).width(cmdW).height(32)
+        kids.add(FluentTokens.flatButton().x(cmdX).y(6).width(cmdW).height(32)
                 .bgColor(t.surfaceInput)
                 .borderWidth(1).borderColor(t.strokeInput)
                 .radius(6).padAll(0)
@@ -54,12 +54,12 @@ public final class TitleBarView {
 
         // Right: Find + Dark/Light theme toggle (no redundant OS window buttons)
         int rightX = W - 84;
-        kids.add(El.button().x(rightX).y(6).width(36).height(32)
+        kids.add(FluentTokens.flatButton().x(rightX).y(6).width(36).height(32)
                 .bgColor(t.surfaceBase).borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                 .onClicked(() -> dispatch.accept(new EditorIntent.OpenFind(false)))
                 .children(FluentTokens.icon(FluentTokens.IC_SEARCH, 14, t.textSecondary).align(LvAlign.CENTER)));
 
-        kids.add(El.button().x(rightX + 40).y(6).width(36).height(32)
+        kids.add(FluentTokens.flatButton().x(rightX + 40).y(6).width(36).height(32)
                 .bgColor(t.surfaceBase).borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                 .onClicked(() -> dispatch.accept(new EditorIntent.ToggleTheme()))
                 .children(FluentTokens.icon(s.darkMode ? FluentTokens.IC_SUN : FluentTokens.IC_MOON,
