@@ -3178,6 +3178,54 @@ static void test_richedit_cursor(void)
 #endif
 }
 
+/* --- B5 (lesson 146): FONT_METRICS pull emits advance + line_height ----------
+ * Java virtualization needs the monospace grid; the pull returns it via a
+ * REC_FONT_METRICS record (payload0=advance, payload1=line_height, code=size). */
+static void test_richedit_metrics(void)
+{
+#if LVJB_PORT_HEADLESS
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {320, 240, "richedit-metrics"};
+    CHECK(port->init(&cfg) == 0);
+
+    uint8_t u[1024], blob[512];
+    uint32_t n = name_blob(blob, 0, "mono", LVJB_TEST_MAPLE_PATH);
+    CHECK(lvjb_apply_batch(u, font_cfg_update(u, LVJB_PROP_FONT_SRC, blob, n)) == 0);
+
+    uint8_t b[64] = {0};
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=1;
+    b[16]=LVJB_OP_CREATE; b[17]=160; b[25]=LVJB_WIDGET_SPAN;
+    CHECK(lvjb_apply_batch(b, 31) == 0);
+
+    /* pull metrics at size 18 */
+    CHECK(lvjb_apply_batch(u, i32_update(u, 160, LVJB_PROP_FONT_METRICS, 18)) == 0);
+    uint8_t ev[1024];
+    uint32_t got = lvjb_bridge_poll_events(ev, sizeof ev / LVJB_EVENT_SIZE);
+    CHECK(got > 0);
+    int found = 0, adv = 0, lh = 0;
+    for (uint32_t k = 0; k < got; k++) {
+        const uint8_t *r = ev + k * LVJB_EVENT_SIZE;
+        uint16_t rt = (uint16_t)(r[0] | r[1] << 8);
+        uint16_t code = (uint16_t)(r[2] | r[3] << 8);
+        uint32_t node = r[4] | r[5] << 8 | r[6] << 16 | (uint32_t)r[7] << 24;
+        if (rt == LVJB_REC_FONT_METRICS && node == 160 && code == 18) {
+            memcpy(&adv, r + 12, 4);
+            memcpy(&lh, r + 16, 4);
+            found = 1;
+        }
+    }
+    CHECK(found);
+    CHECK(adv > 0);          /* monospace advance */
+    CHECK(lh >= 18);         /* line height fits the pixel size */
+
+    lvjb_core_deinit();
+    port->deinit();
+#else
+    CHECK(1);
+#endif
+}
+
 /* --- D1e: complete native draw family (ops 21..29) ---------------------------
  * Every public lv_draw_* entry point gets a wire op. Assertions: draw-task
  * type counts via DRAW_TASK_ADDED (public getter) + pixel readback. */
@@ -6317,6 +6365,8 @@ int main(int argc, char **argv)
     test_richedit_key();
     printf("RUN RichEdit cursor/selection overlay (lesson 145)\n");
     test_richedit_cursor();
+    printf("RUN RichEdit FONT_METRICS pull (lesson 146)\n");
+    test_richedit_metrics();
 
     printf("RUN complete draw family (D1e)\n");
     test_draw_family();

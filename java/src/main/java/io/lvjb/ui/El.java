@@ -866,6 +866,8 @@ public final class El {
     public El cursorPos(byte[] cursorBlob) { return withProp(io.lvjb.runtime.PropId.CURSOR_POS, cursorBlob); }
     /** B4 (lesson 145): selection highlights (Display.selectionRects blob). */
     public El selectionRects(byte[] selBlob) { return withProp(io.lvjb.runtime.PropId.SELECTION_RECTS, selBlob); }
+    /** B5 (lesson 146): pull font metrics (advance/lineHeight) at fontSize via TYPE_FONT_METRICS. */
+    public El fontMetrics(int fontSize) { return withProp(io.lvjb.runtime.PropId.FONT_METRICS, fontSize); }
     /** B1 (lesson 142): RichEdit font family (FontRegistry name/chain; default "mono"). */
     public El fontFamily(String family) { return withProp(io.lvjb.runtime.PropId.FONT_FAMILY, family); }
     public El shadow(int width, int ofsX, int ofsY, int spread, int argb, int opa) {

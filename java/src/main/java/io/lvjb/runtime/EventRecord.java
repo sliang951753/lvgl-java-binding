@@ -37,6 +37,10 @@ public final class EventRecord {
      *  scroll_x/y of the scrolled object. Coalescible (drop-newest). */
     public static final int TYPE_SCROLL = 10;
 
+    /** B5 (lesson 146): FONT_METRICS pull result. eventCode=fontSize,
+     *  payload0=advance width, payload1=line height (monospace grid). */
+    public static final int TYPE_FONT_METRICS = 11;
+
     /** TYPE_ANIM codes: reached declared target / timeline end. */
     public static final int ANIM_READY = 1;
     /** TYPE_ANIM codes: retargeted / policy removed / node deleted. */

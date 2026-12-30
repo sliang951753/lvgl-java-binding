@@ -19,6 +19,8 @@
 #include "lvjb/lvjb_richedit.h"
 #include "lvjb/lvjb_batch.h"
 #include "lvjb/lvjb_fonts.h"
+#include "lvjb/lvjb_bridge.h"
+#include "lvjb/lvjb_registry.h"
 #include <lvgl.h>
 #include <stdlib.h>
 #include <string.h>
@@ -407,6 +409,27 @@ static bool richedit_set(lv_obj_t *obj, uint16_t prop, const lvjb_value_view *v)
         return re_cursor_pos(obj, s, v->blob, v->blob_len);
     if (prop == LVJB_PROP_SELECTION_RECTS && v->type == LVJB_VT_BLOB)
         return re_selection_rects(obj, s, v->blob, v->blob_len);
+    if (prop == LVJB_PROP_FONT_METRICS && v->type == LVJB_VT_I32) {
+        /* B5 (lesson 146): pull advance/line_height for Java virtualization. */
+        uint16_t size = (uint16_t)v->i32;
+        if (size == 0) size = s->edit_size ? s->edit_size : 18;
+        lv_font_t *mf = lvjb_fonts_acquire_family(s->family, size, 0);
+        if (!mf) return false;
+        lv_font_glyph_dsc_t gd;
+        int32_t adv = 0, lh = mf->line_height;
+        if (lv_font_get_glyph_dsc(mf, &gd, 'M', 'M')) adv = gd.adv_w;
+        lvjb_fonts_release(mf);
+        lvjb_event_rec rec;
+        memset(&rec, 0, sizeof rec);
+        rec.record_type = LVJB_REC_FONT_METRICS;
+        rec.event_code = size;
+        rec.node_id = lvjb_registry_id_of(obj);
+        rec.payload0 = adv;
+        rec.payload1 = lh;
+        rec.timestamp_ms = lv_tick_get();
+        lvjb_bridge_emit_event(&rec, false);
+        return true;
+    }
     return false;
 }
 

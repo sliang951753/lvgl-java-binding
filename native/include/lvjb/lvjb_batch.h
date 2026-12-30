@@ -413,6 +413,8 @@ enum lvjb_prop_id {
      * on cursor move — performance). */
     LVJB_PROP_CURSOR_POS        = 178, /* BLOB 8B: line u16|col u16|flags u16(bit0=visible)|fontSize u16 */
     LVJB_PROP_SELECTION_RECTS   = 179, /* BLOB: count u16|count*(line u16|colStart u16|colEnd u16) */
+    /* B5 (lesson 146): font-metrics pull for Java virtualization (append-only). */
+    LVJB_PROP_FONT_METRICS      = 180, /* I32 fontSize: emits REC_FONT_METRICS (advance, line_height) */
 };
 
 /** Event mask bits (mirrors EventMask.java). */

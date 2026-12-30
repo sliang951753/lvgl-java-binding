@@ -1853,5 +1853,27 @@ wire IDs; per-type C vtable; facades stay state-only).
     deltas. Undo is coalesced line-list snapshots (simple/correct; the render+tokenize hot paths are
     where incrementalism matters). Gate: Java 395/395, base-only OK, ALL EXAMPLES OK, ctest 3/3.
 
+146. RichEdit B5 — virtualized scrolling line-numbered editor (CodeEditorDemo):
+    PERFORMANCE: only the VISIBLE window of lines is rendered into the spangroup — a
+    279-line file renders ~22 lines (same cost as a screenful). Java RichEditView (T2)
+    computes the window from scrollLine + lineHeight; scrolling re-renders the window;
+    cursor/selection are sent as window-RELATIVE line indices (C draws from metrics);
+    a line-number gutter shows visible line numbers; auto-scroll keeps the cursor visible
+    (scrollToCursor). FONT_METRICS pull (prop 180, I32 fontSize) -> C emits REC_FONT_METRICS
+    (record_type 11, payload0=advance, payload1=line_height, code=size) so Java gets the
+    monospace grid (FontMetrics.fromRecords). C test_richedit_metrics: pull returns
+    advance>0 + line_height>=size; RED by skipping the emit. Java +5 RichEditViewTest
+    (visibleCount/clampScroll/scrollToCursor/FontMetrics decode). CodeEditorDemo:
+    -Dcodeeditor.width/height (default 960x640), 279-line sample, keys arrows/HOME/END/
+    type/backspace/enter, PgUp/PgDn/Undo/Redo buttons; headless asserts metrics pull +
+    virtualization (window<lineCount) + END/HOME auto-scroll + edit.
+    GOTCHAS: (1) lvjb_bridge_poll_events returns RECORD COUNT (not bytes) — iterate
+    k<n at k*LVJB_EVENT_SIZE(32); the metrics test first failed treating it as bytes.
+    (2) The metrics record is consumed by whichever pump reads it first — do NOT pre-pump
+    before pollMetrics or the record is lost (demo first failed: pull null). (3) visibleCount
+    guards lineHeight<=0 -> 1. (4) RichEditView must add .focusable()+onKey or KEY never
+    dispatches. (5) plain EditorModel still needs the revision State to re-render (B4).
+    Gate: Java 400/400, base-only OK, ALL EXAMPLES OK, ctest 3/3.
+
 
 

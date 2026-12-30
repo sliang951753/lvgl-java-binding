@@ -313,6 +313,8 @@ public final class PropId {
     public static final int CURSOR_POS         = 178;
     /** BLOB: count u16|count*(line u16|colStart u16|colEnd u16). Selection highlights. */
     public static final int SELECTION_RECTS    = 179;
+    /** B5 (lesson 146): I32 fontSize — pull advance/line_height (TYPE_FONT_METRICS record). */
+    public static final int FONT_METRICS       = 180;
 
     /** Encode an {@link #ALIGN_TO} descriptor blob. */
     public static byte[] alignTo(int anchorNodeId, int lvAlign, int ofsX, int ofsY, boolean clamp) {

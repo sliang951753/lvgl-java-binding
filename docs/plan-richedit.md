@@ -1,6 +1,6 @@
 # Plan: RichEdit — 继承原生 spangroup 的可编辑富文本(代码编辑器地基)
 
-> 状态:**B1/B2/B3/B4 已实现并提交**(lesson 142/143/144/145);B5 待做。虚拟键盘按用户要求放最后。
+> 状态:**B1–B5 全部实现并提交**(lesson 142–146);RichEdit 主线完工。虚拟键盘按用户要求放最后(待做)。
 > 方式:**LVGL 公开 API 扩展**(T1 wrap,不改 LVGL 源码、不引 private 头)+ **方案 A**(Java 上层持有业务逻辑与 T2 复合)。
 > 默认字体:**Maple Mono v7.9**(Regular/Bold/Italic/BoldItalic,assets/fonts,应用经 FontRegistry 可替换)。
 > 方法论:单批单 commit · 先红后绿 · 每批 C 断言 + Java 契约 + example + 门禁 + lesson。
@@ -100,7 +100,7 @@
 | **B2** ✅ | 增量 span(按 index 替换/追加/删除) | SPAN_SET_AT(176)、SPAN_DELETE_AT(177) | 并行字体追踪;LVGL 无 insert-at-index |
 | **B3** ✅ | 物理键盘输入面(复用通用 KEY 路径)+ El.richEdit/onKey | CLICK_FOCUSABLE、LV_EVENT_KEY(21)、RichEditInputExample | 修饰键/IME 延后;虚拟键盘延后 |
 | **B4** ✅ | 光标/选区 overlay(C DRAW_POST)+ Java EditorModel(T2) | CURSOR_POS(178)、SELECTION_RECTS(179)、EditorModel、CodeEditorExample | 光标移动不重建 SPANS(性能);逐行 tokenize 缓存 |
-| **B5** | 虚拟化 + 滚动 + 行号 + demo 代码编辑器 | RichEdit composable、CodeEditorDemo | spangroup 虚拟化 |
+| **B5** ✅ | 虚拟化 + 滚动 + 行号 + CodeEditorDemo | FONT_METRICS(180)、RichEditView、CodeEditorDemo | 仅渲染可见窗(279 行→22);窗口相对光标 |
 
 每批门禁:`ctest --test-dir build/cm` + `tools/run-java-tests.sh` + `tools/run-examples.sh`
 + `tools/check-base-only.sh`;C 改动重编 `build/cm` 与 `build/cm-sdl` 两棵树。
@@ -210,7 +210,12 @@
 - key 处理:TYPE_KEY → 模型编辑 → 重 tokenize 受影响行 → SPAN_SET_AT/SPANS_V2 + 光标 prop。
 **测试**:Java 模型单测(编辑/undo/光标)+ 契约;C 光标定位像素断言;example 可编辑高亮。lesson 145。
 
-### B5 — 虚拟化 + 滚动 + 行号 + demo
+### B5 — 虚拟化 + 滚动 + 行号 + demo ✅(已实现,见 lesson 146)
+> **实际**:Java **RichEditView**(T2)按 scrollLine+lineHeight 只渲染**可见窗** span(279 行→~22);
+> 光标/选区发**窗口相对**行号;行号 gutter 同步;auto-scroll 保持光标可见。**FONT_METRICS=180** pull
+> (REC_FONT_METRICS=11,payload0=advance/payload1=line_height)供 Java 度量。CodeEditorDemo 高分辨率
+> 可配(-Dcodeeditor.width/height,默认 960×640)。陷阱:poll_events 返回**记录数**;metrics 记录会被
+> 首个 pump 消费(勿预 pump)。下文为原始规划,实际以 lesson 146 为准。
 **Java**
 - 虚拟化:scroll 容器 + 总高占位;scrollY → 可见行区间;spangroup 内容=可见行 spans,
   定位到可见偏移;**spangroup 本身不虚拟化**,故「可见窗重建」+ 容器滚动是主路径。
