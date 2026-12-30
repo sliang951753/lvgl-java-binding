@@ -249,6 +249,10 @@ static lv_obj_t *richedit_create(lv_obj_t *parent)
     if (!obj) return NULL;
     re_alloc(obj);
     lv_obj_add_event_cb(obj, re_event_cb, LV_EVENT_DELETE, NULL);
+    /* B3 (lesson 144): make the RichEdit a proper input target — click-to-focus
+     * so it can join a focus group and receive LV_EVENT_KEY from a keypad indev
+     * (physical keyboard). Java drives editing via El.onKey (Plan A). */
+    lv_obj_add_flag(obj, LV_OBJ_FLAG_CLICK_FOCUSABLE);
     /* LVGL 9.6: wrapping/expansion is controlled by the object width (set via
      * the generic WIDTH prop), not the deprecated lv_spangroup_set_mode. */
     return obj;

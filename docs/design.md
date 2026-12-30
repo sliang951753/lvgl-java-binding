@@ -1803,5 +1803,30 @@ wire IDs; per-type C vtable; facades stay state-only).
     the final gate — rebuilding only cm-sdl leaves build/cm/test_bridge stale (red binary) and ctest
     fails spuriously. Gate: Java 385/385, base-only OK, ALL EXAMPLES OK, ctest 3/3.
 
+144. RichEdit B3 — physical-keyboard input surface (KEY events): the generic KEY path
+    ALREADY existed (EventMask bit5 → LV_EVENT_KEY trampoline → payload0 = lv_indev_get_key;
+    El.onKey(IntHandler); focus groups FOCUS_GROUP/DEFAULT/REQUEST=153/154/155; KeyCode mirrors
+    lv_key_t; SDL port has lv_sdl_keyboard_create). B3's NEW work: (1) richedit_create adds
+    LV_OBJ_FLAG_CLICK_FOCUSABLE so the RichEdit is a click-to-focus input target; (2) C
+    test_richedit_key proves a focused RichEdit in a default group receives KEY from a synthetic
+    KEYPAD indev (printable 'A'/BACKSPACE/ENTER/LEFT all deliver; RED by zeroing payload0).
+    LVGL indev_keypad_proc sends printable+BACKSPACE+ENTER+navigation via lv_group_send_data →
+    LV_EVENT_KEY to the focused obj; only NEXT/PREV(Tab) move focus instead. Modifiers(ctrl/alt)+
+    IME are OUT OF SCOPE (LVGL keypad is navigation-oriented; deferred). (3) Java
+    RichEditInputExample: Host + El.richEdit().focusable().onKey() + State<String> buffer;
+    printable appends, BACKSPACE deletes, ENTER newline; synthetic KEY records through the Host
+    drive the edit loop headlessly. BUG FOUND+FIXED: host.frame(KEY) returns a diff that MUST be
+    submitted — ignoring it advances the Host shadow state so C never gets the SPANS update
+    (body stayed blank though the Java buffer assertion passed). Fix: submit every frame diff;
+    added a headless assertion that an edit frame emits a non-null diff. Visual: synthetic edit
+    renders green 'H' (Maple Mono). PHYSICAL-KEYBOARD VISUAL LIMITATION: xdotool synthetic X11
+    keys do NOT reach SDL under termux-x11 (neither SDL_KEYDOWN nor SDL_TEXTINPUT) — printable
+    chars need SDL_TEXTINPUT (real hardware), and even control keys via xdotool didn't register.
+    This is an environment/synthetic-input limitation, NOT a framework defect: the KEY path is
+    proven by the synthetic-indev C test + the Host edit loop; a real keyboard flows through
+    lv_sdl_keyboard_handler. Also: killing a background bash wrapper ORPHANS the java child —
+    kill the actual java pid (two same-named SDL windows confused screenshots). Gate: Java 385/385,
+    base-only OK, ALL EXAMPLES OK, ctest 3/3.
+
 
 

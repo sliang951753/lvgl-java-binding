@@ -15,6 +15,7 @@
 #include "lvjb/lvjb_style.h"
 #include "lvjb/lvjb_style_sheet.h"
 #include "lvjb/lvjb_fonts.h"
+#include "lvjb/lvjb_focus.h"
 #include "lvjb/lvjb_media.h"
 #include "lvjb/lvjb_canvas.h"
 #include "lvjb/lvjb_anim.h"
@@ -2962,6 +2963,107 @@ static void test_richedit_incremental(void)
     CHECK(lvjb_apply_batch(del, 21) == 0);
     lv_refr_now(NULL);
     CHECK(lvjb_registry_get(130) == NULL);
+    lvjb_core_deinit();
+    port->deinit();
+#else
+    CHECK(1);
+#endif
+}
+
+/* B3 (lesson 144): synthetic keypad indev for KEY-delivery tests */
+static uint32_t g_test_key;
+static lv_indev_state_t g_test_key_state;
+static void test_keypad_read(lv_indev_t *indev, lv_indev_data_t *data)
+{
+    (void)indev;
+    data->key = g_test_key;
+    data->state = g_test_key_state;
+    data->continue_reading = false;
+}
+/* payload0 of the first KEY record for node, or -1 if none */
+static int key_payload(const uint8_t *ev, uint32_t n, uint32_t node)
+{
+    for (uint32_t k = 0; k < n; k++) {
+        const uint8_t *r = ev + k * LVJB_EVENT_SIZE;
+        uint16_t rt = (uint16_t)(r[0] | r[1] << 8);
+        uint16_t ec = (uint16_t)(r[2] | r[3] << 8);
+        uint32_t nid = r[4] | r[5] << 8 | r[6] << 16 | (uint32_t)r[7] << 24;
+        if (rt == LVJB_REC_INPUT && ec == LV_EVENT_KEY && nid == node) {
+            int32_t p0; memcpy(&p0, r + 12, 4); return p0;
+        }
+    }
+    return -1;
+}
+
+/* --- B3 (lesson 144): physical-keyboard KEY events reach a focused RichEdit ---
+ * A focused, CLICK_FOCUSABLE RichEdit in a default focus group receives
+ * LV_EVENT_KEY from a keypad indev; the trampoline encodes payload0 = key code.
+ * Printable chars + BACKSPACE/ENTER + navigation keys all deliver. Modifiers
+ * (ctrl/alt) and IME are out of scope for B3 (LVGL keypad is navigation-oriented). */
+static void test_richedit_key(void)
+{
+#if LVJB_PORT_HEADLESS
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {320, 240, "richedit-key"};
+    CHECK(port->init(&cfg) == 0);
+
+    uint8_t u[1024], ev[32 * LVJB_EVENT_SIZE];
+    /* CREATE span id=140 with KEY event mask (bit 5) */
+    uint8_t b[128] = {0};
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=1;
+    b[16]=LVJB_OP_CREATE; b[17]=140; b[25]=LVJB_WIDGET_SPAN;
+    uint32_t mask = 1u << 5; memcpy(b + 27, &mask, 4);
+    CHECK(lvjb_apply_batch(b, 31) == 0);
+    lv_obj_t *re = lvjb_registry_get(140);
+    CHECK(re != NULL);
+    CHECK(lv_obj_has_flag(re, LV_OBJ_FLAG_CLICK_FOCUSABLE));   /* B3 input target */
+
+    /* join focus group 1, make it the default input group, request focus */
+    CHECK(lvjb_apply_batch(u, i32_update(u, 140, LVJB_PROP_FOCUS_GROUP, 1)) == 0);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 140, LVJB_PROP_FOCUS_DEFAULT, 1)) == 0);
+    CHECK(lvjb_apply_batch(u, i32_update(u, 140, LVJB_PROP_FOCUS_REQUEST, 1)) == 0);
+    lv_obj_update_layout(lv_screen_active());
+
+    /* synthetic keypad indev bound to group 1 */
+    lv_indev_t *kbd = lv_indev_create();
+    CHECK(kbd != NULL);
+    lv_indev_set_type(kbd, LV_INDEV_TYPE_KEYPAD);
+    lv_indev_set_display(kbd, lv_display_get_default());
+    lv_indev_set_read_cb(kbd, test_keypad_read);
+    lv_indev_set_group(kbd, lvjb_focus_group_get(1));
+
+    uint32_t n;
+    /* printable 'A' press -> KEY(65) reaches the focused RichEdit */
+    g_test_key = 'A'; g_test_key_state = LV_INDEV_STATE_PRESSED;
+    lv_indev_read(kbd);
+    n = lvjb_bridge_poll_events(ev, 32);
+    CHECK(key_payload(ev, n, 140) == 'A');
+    g_test_key_state = LV_INDEV_STATE_RELEASED; lv_indev_read(kbd);
+    lvjb_bridge_poll_events(ev, 32);
+
+    /* BACKSPACE(8) */
+    g_test_key = 8; g_test_key_state = LV_INDEV_STATE_PRESSED;
+    lv_indev_read(kbd);
+    n = lvjb_bridge_poll_events(ev, 32);
+    CHECK(key_payload(ev, n, 140) == 8);
+    g_test_key_state = LV_INDEV_STATE_RELEASED; lv_indev_read(kbd); lvjb_bridge_poll_events(ev, 32);
+
+    /* ENTER(10) */
+    g_test_key = 10; g_test_key_state = LV_INDEV_STATE_PRESSED;
+    lv_indev_read(kbd);
+    n = lvjb_bridge_poll_events(ev, 32);
+    CHECK(key_payload(ev, n, 140) == 10);
+    g_test_key_state = LV_INDEV_STATE_RELEASED; lv_indev_read(kbd); lvjb_bridge_poll_events(ev, 32);
+
+    /* LEFT(20) navigation key still delivered as KEY to the focused obj */
+    g_test_key = 20; g_test_key_state = LV_INDEV_STATE_PRESSED;
+    lv_indev_read(kbd);
+    n = lvjb_bridge_poll_events(ev, 32);
+    CHECK(key_payload(ev, n, 140) == 20);
+    g_test_key_state = LV_INDEV_STATE_RELEASED; lv_indev_read(kbd); lvjb_bridge_poll_events(ev, 32);
+
+    lv_indev_delete(kbd);
     lvjb_core_deinit();
     port->deinit();
 #else
@@ -6104,6 +6206,8 @@ int main(int argc, char **argv)
     test_richedit_spans();
     printf("RUN RichEdit incremental span editing (lesson 143)\n");
     test_richedit_incremental();
+    printf("RUN RichEdit keyboard KEY delivery (lesson 144)\n");
+    test_richedit_key();
 
     printf("RUN complete draw family (D1e)\n");
     test_draw_family();

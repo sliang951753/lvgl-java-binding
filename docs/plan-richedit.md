@@ -1,6 +1,6 @@
 # Plan: RichEdit — 继承原生 spangroup 的可编辑富文本(代码编辑器地基)
 
-> 状态:**B1/B2 已实现并提交**(lesson 142/143);B3–B5 待做。虚拟键盘按用户要求放最后(B3 之后)。
+> 状态:**B1/B2/B3 已实现并提交**(lesson 142/143/144);B4/B5 待做。虚拟键盘按用户要求放最后。
 > 方式:**LVGL 公开 API 扩展**(T1 wrap,不改 LVGL 源码、不引 private 头)+ **方案 A**(Java 上层持有业务逻辑与 T2 复合)。
 > 默认字体:**Maple Mono v7.9**(Regular/Bold/Italic/BoldItalic,assets/fonts,应用经 FontRegistry 可替换)。
 > 方法论:单批单 commit · 先红后绿 · 每批 C 断言 + Java 契约 + example + 门禁 + lesson。
@@ -98,7 +98,7 @@
 |---|---|---|---|
 | **B1** ✅ | 富文本控件(原位重构 SPAN)+ 颜色/字号/字重 + 字体 | SPAN(30)、SPANS(85)、FONT_FAMILY(175)、Maple Mono | T1 wrap(非 C 子类) |
 | **B2** ✅ | 增量 span(按 index 替换/追加/删除) | SPAN_SET_AT(176)、SPAN_DELETE_AT(177) | 并行字体追踪;LVGL 无 insert-at-index |
-| **B3** | 输入面(物理+虚拟键盘)+ TYPE_KEY + El.richEdit/onKey | TYPE_KEY=11、KeyHandler、KEYBOARD 路由 | **修饰键/IME/键盘路由(最高)** |
+| **B3** ✅ | 物理键盘输入面(复用通用 KEY 路径)+ El.richEdit/onKey | CLICK_FOCUSABLE、LV_EVENT_KEY(21)、RichEditInputExample | 修饰键/IME 延后;虚拟键盘延后 |
 | **B4** | 光标/选区 overlay + Java 编辑器模型(T2) | CURSOR_RECT(173)、SELECTION_RECTS(174)、EditorModel | 几何对齐、undo |
 | **B5** | 虚拟化 + 滚动 + 行号 + demo 代码编辑器 | RichEdit composable、CodeEditorDemo | spangroup 虚拟化 |
 
@@ -154,7 +154,13 @@
   Java 编码契约 + example 增量更新。lesson 143。
 **说明**:LVGL 无 insert-at-index 公开 API,故「按 index 替换」为增量主路径;真插入/删除由可见窗重建覆盖。
 
-### B3 — 输入面 + TYPE_KEY(最高风险批)
+### B3 — 输入面 + TYPE_KEY(最高风险批)✅(物理键盘已实现,见 lesson 144)
+> **实现与原计划的差异**:① **复用既有通用 KEY 路径**(EventMask bit5 → LV_EVENT_KEY=21 →
+> record_type INPUT、payload0=键码),**未新增 TYPE_KEY=*** record type;El.onKey(IntHandler) 已存在。
+> ② C 仅加 `LV_OBJ_FLAG_CLICK_FOCUSABLE`(richedit_create);KEY 发射/focus group 均复用现有基础设施。
+> ③ **修饰键(payload1)/IME 延后**(LVGL keypad 导航导向);**虚拟屏幕键盘延后**(用户要求最后)。
+> ④ 物理键盘视觉验证受 termux-x11 限制(xdotool 合成键不达 SDL),改以合成 keypad indev C 测试 +
+> Host 合成 KEY 编辑环证明。下文为原始规划,实际以 lesson 144 为准。
 **Wire**:`EventRecord.TYPE_KEY=11`;`payload0`=键码(UTF-8/LV_KEY_*),`payload1`=修饰键位掩码
   (bit0=shift bit1=ctrl bit2=alt,若能获取)。
 **C**
