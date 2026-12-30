@@ -131,6 +131,17 @@ class RichEditViewTest {
         assertEquals(c.gutterText, ((Color) gutter.children.get(0).props.get(PropId.TEXT_COLOR)).argb);
     }
 
+    /** lesson 169: current-line band tracks exact pixel scrollY (no sub-line offset drift). */
+    @Test void currentLineBandTracksSubLineScrollOffset() {
+        EditorModel m = EditorModel.of(lines(40));
+        RichEditController c = new RichEditController(); c.lineHeight = 24; c.advance = 11;
+        m.setCursor(5, 0, false);                       // line 5 -> y = 120px
+        c.scrollToLine(2);                              // 48px
+        El tree = RichEditView.render(c, m, 18, 240, 56, 400, 0, null);
+        El band = tree.children.get(2);
+        assertEquals(72, ((Number) band.props.get(PropId.Y)).intValue()); // 5*24 - 2*24 = 72
+    }
+
     /** lesson 163: minimap appended only when enabled; reserves width and holds blocks. */
     @Test void minimapStructureAndToggle() {
         EditorModel m = EditorModel.of(lines(100));

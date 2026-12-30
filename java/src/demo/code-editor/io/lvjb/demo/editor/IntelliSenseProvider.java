@@ -123,35 +123,82 @@ public final class IntelliSenseProvider {
                     "name=value", "exit code 0")
     );
 
+    private static final List<Item> MARKDOWN_ITEMS = listOf(
+            new Item("# Heading 1", "# ", "keyword", "heading",
+                    "Top-level Markdown document heading (H1).",
+                    "text - heading title", "block heading"),
+            new Item("## Heading 2", "## ", "keyword", "heading",
+                    "Section-level Markdown heading (H2).",
+                    "text - section title", "block heading"),
+            new Item("### Heading 3", "### ", "keyword", "heading",
+                    "Subsection Markdown heading (H3).",
+                    "text - subsection title", "block heading"),
+            new Item("```code block```", "```java\n\n```", "class", "snippet",
+                    "Fenced code block with syntax highlighting.",
+                    "lang - language identifier", "fenced block"),
+            new Item("- [ ] Task item", "- [ ] ", "keyword", "list",
+                    "GitHub Flavored Markdown task list checkbox.",
+                    "description - task text", "checklist item"),
+            new Item("[text](url)", "[link](https://)", "method", "link",
+                    "Inline hyperlink with display text and URL.",
+                    "text: label, url: target URI", "anchor link"),
+            new Item("![alt](image)", "![alt](image.png)", "method", "image",
+                    "Inline Markdown image reference.",
+                    "alt: description, src: image path", "embedded image"),
+            new Item("> Blockquote", "> ", "keyword", "quote",
+                    "Indented blockquote callout paragraph.",
+                    "text - quoted content", "blockquote"),
+            new Item("| Table |", "| Col 1 | Col 2 |\n| --- | --- |\n| val 1 | val 2 |", "class", "table",
+                    "Two-column GitHub Flavored Markdown table.",
+                    "columns and rows", "markdown table"),
+            new Item("**bold**", "**bold**", "field", "inline",
+                    "Strong emphasis (bold) inline span.",
+                    "text - emphasized phrase", "bold span")
+    );
+
     /** Suggest completions combining real identifiers from {@code model} with language APIs. */
     public static List<Item> suggest(String lang, String prefix, EditorModel model) {
         List<Item> base = suggest(lang, prefix);
         if (model == null) return base;
         java.util.LinkedHashSet<String> seen = new java.util.LinkedHashSet<>();
         List<Item> combined = new ArrayList<>();
-        // Extract real identifiers from the active document (first 400 lines)
+        // Extract real symbols (or Markdown headings) from the active document (first 400 lines)
         int maxLines = Math.min(model.lineCount(), 400);
         String lowPref = prefix == null ? "" : prefix.toLowerCase();
-        for (int l = 0; l < maxLines && combined.size() < 8; l++) {
-            String line = model.lineText(l);
-            int i = 0, n = line.length();
-            while (i < n && combined.size() < 8) {
-                char c = line.charAt(i);
-                if (Character.isLetter(c) || c == '_') {
-                    int j = i + 1;
-                    while (j < n && (Character.isLetterOrDigit(line.charAt(j)) || line.charAt(j) == '_')) j++;
-                    String id = line.substring(i, j);
-                    boolean isCall = j < n && line.charAt(j) == '(';
-                    if (id.length() >= 3 && seen.add(id)
-                            && (lowPref.isEmpty() || id.toLowerCase().contains(lowPref))) {
-                        String lbl = isCall ? (id + "()") : id;
-                        combined.add(new Item(lbl, lbl, isCall ? "method" : "field", "local",
-                                "Symbol declared in current document (line " + (l + 1) + ").",
-                                isCall ? "See definition at line " + (l + 1) : "identifier", "local symbol"));
+        if ("Markdown".equals(lang)) {
+            for (int l = 0; l < maxLines && combined.size() < 6; l++) {
+                String trimmed = model.lineText(l).trim();
+                if (trimmed.startsWith("#") && trimmed.length() > 2 && seen.add(trimmed)
+                        && (lowPref.isEmpty() || trimmed.toLowerCase().contains(lowPref))) {
+                    String slug = trimmed.replaceAll("^#+\\s*", "").toLowerCase().replaceAll("[^a-z0-9]+", "-");
+                    combined.add(new Item(trimmed, "[" + trimmed.replaceAll("^#+\\s*", "") + "](#" + slug + ")",
+                            "field", "section",
+                            "Markdown heading in current document (line " + (l + 1) + ").",
+                            "Inserts an anchor link to this section", "section link"));
+                }
+            }
+        } else {
+            for (int l = 0; l < maxLines && combined.size() < 8; l++) {
+                String line = model.lineText(l);
+                int i = 0, n = line.length();
+                while (i < n && combined.size() < 8) {
+                    char c = line.charAt(i);
+                    if (Character.isLetter(c) || c == '_') {
+                        int j = i + 1;
+                        while (j < n && (Character.isLetterOrDigit(line.charAt(j)) || line.charAt(j) == '_')) j++;
+                        String id = line.substring(i, j);
+                        boolean isCall = j < n && line.charAt(j) == '(';
+                        if (id.length() >= 3 && seen.add(id)
+                                && (lowPref.isEmpty() || id.toLowerCase().contains(lowPref))) {
+                            String lbl = isCall ? (id + "()") : id;
+                            combined.add(new Item(lbl, lbl, isCall ? "method" : "field", "local",
+                                    "Symbol declared in current document (line " + (l + 1) + ").",
+                                    isCall ? "See definition at line " + (l + 1) : "identifier", "local symbol"));
+                        }
+                        i = j;
+                    } else {
+                        i++;
                     }
-                    i = j;
-                } else {
-                    i++;
                 }
             }
         }
@@ -168,6 +215,7 @@ public final class IntelliSenseProvider {
         else if ("Python".equals(lang)) pool = PYTHON_ITEMS;
         else if ("HTML".equals(lang)) pool = HTML_ITEMS;
         else if ("Shell".equals(lang)) pool = SHELL_ITEMS;
+        else if ("Markdown".equals(lang)) pool = MARKDOWN_ITEMS;
         else pool = JAVA_ITEMS;
 
         if (prefix == null || prefix.isEmpty()) return pool;

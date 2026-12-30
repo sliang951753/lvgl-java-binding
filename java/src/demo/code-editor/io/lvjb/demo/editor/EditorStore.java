@@ -582,6 +582,7 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
         if ("Python".equals(lang)) return ".py";
         if ("HTML".equals(lang)) return ".html";
         if ("Shell".equals(lang)) return ".sh";
+        if ("Markdown".equals(lang)) return ".md";
         return ".txt";
     }
 
@@ -598,6 +599,9 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
         if (dot > 0) cls = cls.substring(0, dot);
         if ("Java".equals(lang)) {
             return "public class " + cls + " {\n    public static void main(String[] args) {\n        System.out.println(\"Hello " + cls + "\");\n    }\n}\n";
+        }
+        if ("Markdown".equals(lang)) {
+            return "# " + cls + "\n\n## Overview\n\n- [ ] Write notes\n\n```java\nSystem.out.println(\"Hello\");\n```\n";
         }
         if ("C++".equals(lang)) {
             return "#include <iostream>\n\nint main() {\n    std::cout << \"Hello " + cls + "\" << std::endl;\n    return 0;\n}\n";
@@ -996,7 +1000,9 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
         } else if (k == KeyCode.ENTER || k == 13) {
             if (!m.isReadOnly()) {
                 if (m.hasSelection()) m.deleteSelection();
+                String indent = computeNewlineIndent(m.lineText(m.cursorLine()), m.cursorCol(), d.useSpaces, d.indentSpaces);
                 m.insertNewline();
+                if (!indent.isEmpty()) m.insertString(indent);
                 edited = true;
             }
         } else if (k == KeyCode.NEXT) {
@@ -1012,7 +1018,9 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
                 if (m.hasSelection()) m.deleteSelection();
                 m.insertChar((char) k);
                 edited = true;
-                if (k == '.') openIntelliSense(b);
+                if (k == '.' || ("Markdown".equals(d.lang) && (k == '#' || k == '['))) {
+                    openIntelliSense(b);
+                }
             }
         }
         int vc = Math.max(1, d.ctl.visibleCount());
@@ -1022,6 +1030,28 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
             refreshProblems(b);
             if (b.findOpen) recomputeFindMatches(b, false);
         }
+    }
+
+    private static String computeNewlineIndent(String line, int col, boolean useSpaces, int indentSpaces) {
+        if (line == null || line.isEmpty() || col <= 0) return "";
+        int limit = Math.min(col, line.length());
+        int ws = 0;
+        while (ws < limit) {
+            char c = line.charAt(ws);
+            if (c == ' ' || c == '\t') ws++;
+            else break;
+        }
+        String base = line.substring(0, ws);
+        // Smart extra indent when line before cursor ends with an opening delimiter ('{', ':', '(')
+        int lastNonWs = limit - 1;
+        while (lastNonWs >= ws && (line.charAt(lastNonWs) == ' ' || line.charAt(lastNonWs) == '\t')) lastNonWs--;
+        if (lastNonWs >= ws) {
+            char end = line.charAt(lastNonWs);
+            if (end == '{' || end == ':' || end == '(') {
+                return base + (useSpaces ? spaces(indentSpaces) : "\t");
+            }
+        }
+        return base;
     }
 
     private static String spaces(int n) {

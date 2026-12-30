@@ -2298,6 +2298,32 @@ wire IDs; per-type C vtable; facades stay state-only).
     verified tapping virtual keyboard keys types into Find ("fir" -> 1/3) and Sidebar Search
     ("hc" -> 25 results) without touching editor content.
 
+169. CodeEditorApp polish pass 3 (5 user-reported details):
+    (1) Auto-indent on newline: EditorStore.computeNewlineIndent copies leading whitespace up to
+    the cursor and adds one extra indent level (spaces/tab) when the trimmed line before cursor
+    ends with '{', ':', or '(', placing the cursor at the indented column after Enter.
+    (2) Zero-offset current-line highlight & gutter during smooth scroll: RichEditController adds
+    scrollYState (exact native pixel scrollY); RichEditView positions both the current-line band
+    (curLine*lh - scrollPx, clipped to viewport) and gutter labels at exact pixel offsets instead
+    of snapped integer line multiples.
+    (3) Markdown syntax highlighting + IntelliSense: new stateful MarkdownHighlighter (fenced code
+    blocks carry=1, ATX headings, blockquotes, lists/checklists, inline code, bold/italic, links,
+    tables, HR), .md/.markdown/.mdx detection in WorkspaceItem, Dark+/Light+ palette integration,
+    New File & Status Bar Language flyout entries, and Markdown IntelliSense snippets + document
+    heading completions (auto-triggered on '#' and '[').
+    (4) Search candidate highlighting: RichEditView filters extraHighlights to the visible window
+    so in-editor Find matches stay highlighted past the 64-rect cap; SideBarView renders a
+    scrollable Search results list with left accent bar, active hit border/tint, and highlighted
+    matched-query pill badges; Command Palette selected candidate has an explicit accent border.
+    (5) Full popup/modal position audit (OverlaysView): intelliSensePopup now takes H, computes
+    exact pixel cursorY, flips above cursor when overflowing bottom, and uses full-height wrapper
+    (replacing hardcoded 440/600); menuDropdown, explorerContextMenu, commandPalette, statusFlyout,
+    fileBrowserModal, newFileModal, gotoLineModal, and aboutModal are all clamped inside
+    [TITLE_H, H - STATUS_H].
+    Tests: +3 JUnit 5 contracts (newlinePreservesIndentAndAddsExtraIndentAfterOpenBrace,
+    markdownHighlighterAndIntelliSenseWorkEndToEnd, currentLineBandTracksSubLineScrollOffset).
+    Gate: 472/472 JUnit 5, java.base only OK, DEMO_SELFTEST=1 OK, live Win32 visual check OK.
+
 
 
 

@@ -28,6 +28,7 @@ public final class WorkspaceItem {
         if (low.endsWith(".py")) return "Python";
         if (low.endsWith(".html") || low.endsWith(".htm") || low.endsWith(".xml") || low.endsWith(".svg")) return "HTML";
         if (low.endsWith(".sh") || low.endsWith(".bash") || low.endsWith(".zsh") || low.endsWith(".ps1")) return "Shell";
+        if (low.endsWith(".md") || low.endsWith(".markdown") || low.endsWith(".mdx")) return "Markdown";
         return "Plain Text";
     }
 

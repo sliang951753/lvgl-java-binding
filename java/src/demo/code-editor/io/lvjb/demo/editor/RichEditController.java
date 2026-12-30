@@ -50,6 +50,8 @@ public final class RichEditController {
     int visibleCount = 1;
 
     final State<Integer> scrollLine = State.of(0);
+    /** Exact native pixel scroll Y (tracks sub-line scrolling for zero-offset current-line band & gutter). */
+    final State<Integer> scrollYState = State.of(0);
     /** True while a press/long-press drag is selecting text (disables viewport scroll). */
     public final State<Boolean> selecting = State.of(false);
 
@@ -85,6 +87,8 @@ public final class RichEditController {
         int target = clamped * lineHeight;
         int delta = commandedY - target;   // lv_obj_scroll_by: positive = scroll up
         commandedY = target;
+        scrollY = target;
+        if (scrollYState.get() != target) scrollYState.set(target);
         if (scrollLine.get() != clamped) scrollLine.set(clamped);
         if (delta != 0) {
             ByteBuffer b = ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN);

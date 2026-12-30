@@ -629,4 +629,54 @@ class EditorStoreTest {
         st.dispatch(new EditorIntent.VirtualKey('Z'));
         assertTrue(s(st).activeDoc().model.lineText(0).startsWith("Z"));
     }
+
+    @Test void newlinePreservesIndentAndAddsExtraIndentAfterOpenBrace() {
+        EditorStore st = new EditorStore();
+        st.dispatch(new EditorIntent.OpenFile(0)); // Main.java
+        EditorModel m = s(st).activeDoc().model;
+        int braceLine = -1;
+        for (int i = 0; i < m.lineCount(); i++) {
+            if (m.lineText(i).trim().endsWith("{") && !m.lineText(i).startsWith(" ")) { braceLine = i; break; }
+        }
+        assertTrue(braceLine >= 0, "Main.java should have a top-level '{' line");
+        String srcLine = m.lineText(braceLine);
+        st.dispatch(new EditorIntent.SetCursor(braceLine, srcLine.length(), false));
+        st.dispatch(new EditorIntent.Key(KeyCode.ENTER));
+        assertEquals(braceLine + 1, s(st).activeDoc().cursorLine);
+        assertEquals(4, s(st).activeDoc().cursorCol);
+        assertEquals("    ", s(st).activeDoc().model.lineText(braceLine + 1));
+        // Type "int x = 1;" then Enter -> preserves 4 spaces
+        for (char c : "int x = 1;".toCharArray()) st.dispatch(new EditorIntent.Key(c));
+        st.dispatch(new EditorIntent.Key(KeyCode.ENTER));
+        assertEquals(braceLine + 2, s(st).activeDoc().cursorLine);
+        assertEquals(4, s(st).activeDoc().cursorCol);
+        assertEquals("    ", s(st).activeDoc().model.lineText(braceLine + 2));
+    }
+
+    @Test void markdownHighlighterAndIntelliSenseWorkEndToEnd() {
+        assertEquals("Markdown", WorkspaceItem.detectLanguage("README.md"));
+        io.lvjb.demo.editor.syntax.MarkdownHighlighter md =
+                new io.lvjb.demo.editor.syntax.MarkdownHighlighter(io.lvjb.demo.editor.syntax.SyntaxPalette.DARK);
+        // Heading + bold + link + fenced code block carry
+        assertTrue(md.highlight("# Hello World").size() >= 2);
+        assertTrue(md.highlight("See **bold** and [docs](https://example.com) and `code`").size() >= 6);
+        SyntaxHighlighter.Highlighted openFence = md.highlightStateful("```java", 0);
+        assertEquals(1, openFence.carry);
+        SyntaxHighlighter.Highlighted bodyFence = md.highlightStateful("int x = 1;", openFence.carry);
+        assertEquals(1, bodyFence.carry);
+        SyntaxHighlighter.Highlighted closeFence = md.highlightStateful("```", bodyFence.carry);
+        assertEquals(0, closeFence.carry);
+
+        // New File -> Markdown creates .md file and '#' triggers Markdown IntelliSense
+        EditorStore st = new EditorStore();
+        st.dispatch(new EditorIntent.OpenNewFileDialog());
+        st.dispatch(new EditorIntent.SelectNewFileType("Markdown"));
+        assertEquals("NewFile.md", s(st).newFileName);
+        st.dispatch(new EditorIntent.ConfirmNewFile());
+        assertEquals("Markdown", s(st).activeDoc().lang);
+        st.dispatch(new EditorIntent.SetCursor(0, 0, false));
+        st.dispatch(new EditorIntent.Key('#'));
+        assertTrue(s(st).intelliSenseOpen);
+        assertFalse(s(st).intelliSenseItems.isEmpty());
+    }
 }

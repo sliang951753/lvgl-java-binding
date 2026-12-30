@@ -194,19 +194,43 @@ public final class SideBarView {
                 : (s.searchResults.size() + " result(s)");
         kids.add(FluentTokens.uiLabel(summary, 12, t.textSecondary).x(12).y(76));
 
-        int ry = 100;
-        for (SearchHit hit : s.searchResults) {
-            if (ry > h - 50) break;
-            kids.add(El.button().x(8).y(ry).width(w - 16).height(44)
-                    .bgColor(t.surfaceCard).borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
+        List<El> hitRows = new ArrayList<>();
+        Doc curDoc = s.activeDoc();
+        String qTrim = s.searchQuery == null ? "" : s.searchQuery.trim();
+        int rowW = w - 20;
+        for (int i = 0; i < s.searchResults.size(); i++) {
+            SearchHit hit = s.searchResults.get(i);
+            boolean activeHit = curDoc != null && curDoc.name.equals(hit.fileName) && curDoc.cursorLine == hit.line;
+            List<El> rk = new ArrayList<>();
+            // Left accent bar for highlighted candidate
+            rk.add(El.box().x(0).y(6).width(3).height(34)
+                    .bgColor(activeHit ? t.accentPrimary : t.strokeCard)
+                    .borderWidth(0).radius(2).padAll(0).clickable(false));
+            rk.add(FluentTokens.uiBoldLabel(hit.fileName + ":" + (hit.line + 1), 13,
+                    activeHit ? t.accentPrimary : t.textPrimary).x(10).y(4));
+            if (!qTrim.isEmpty()) {
+                String badge = qTrim.length() > 10 ? qTrim.substring(0, 10) : qTrim;
+                int bw = Math.min(82, Math.max(28, badge.length() * 8 + 12));
+                rk.add(El.box().x(rowW - bw - 6).y(4).width(bw).height(18)
+                        .bgColor(activeHit ? t.accentBrand : t.fillSelected)
+                        .borderWidth(0).radius(4).padAll(0).clickable(false)
+                        .children(FluentTokens.monoLabel(badge, 11,
+                                activeHit ? t.accentOnBrand : t.accentPrimary).align(LvAlign.CENTER)));
+            }
+            rk.add(FluentTokens.monoLabel(hit.preview, 12,
+                    activeHit ? t.textPrimary : t.textSecondary).x(10).y(24).width(rowW - 18));
+
+            hitRows.add(El.button().width(rowW).height(46)
+                    .bgColor(activeHit ? t.fillSelected : t.surfaceCardAlt)
+                    .borderWidth(activeHit ? 1 : 0).borderColor(t.accentPrimary)
+                    .radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                     .onClicked(() -> dispatch.accept(new EditorIntent.JumpToLocation(hit.fileName, hit.line, hit.col)))
-                    .children(
-                            FluentTokens.uiBoldLabel(hit.fileName + ":" + (hit.line + 1), 13, t.accentPrimary)
-                                    .x(8).y(4),
-                            FluentTokens.monoLabel(hit.preview, 12, t.textSecondary)
-                                    .x(8).y(22).width(w - 32)));
-            ry += 46;
+                    .children(rk.toArray(new El[0])));
         }
+        kids.add(El.column(3).x(8).y(98).width(w - 14).height(Math.max(60, h - 104))
+                .bgColor(t.surfaceCard).borderWidth(0).radius(0).padAll(0)
+                .scrollable(true).scrollMode(DIR_VER).scrollOnFocus(false)
+                .children(hitRows.toArray(new El[0])));
     }
 
     private static void renderSourceControl(EditorState s, Consumer<EditorIntent> dispatch,

@@ -112,10 +112,16 @@ public final class RichEditView {
         for (int i = 0; i < n; i++) { a[i] = argbs.get(i); sz[i] = sizes.get(i); fl[i] = flags.get(i); }
         byte[] spansBlob = Display.spans(texts.toArray(new String[0]), a, sz, fl);
 
-        // gutter: visible line numbers (fixed, outside the scrolling region)
+        // Exact pixel scroll offset (fall back to snapped first*lh when tests mutate scrollLine directly)
+        int scrollPx = ctl.scrollYState.get();
+        if (scrollPx == 0 && first > 0) scrollPx = first * lh;
+        int gutFirst = Math.max(0, scrollPx / lh);
+        int gutLast = Math.min(lineCount, (scrollPx + viewportH + lh - 1) / lh);
+
+        // gutter: visible line numbers aligned pixel-for-pixel with native scrollY
         List<El> gutter = new ArrayList<>();
-        for (int l = first; l < last; l++) {
-            gutter.add(El.label().x(6).y((l - first) * lh)
+        for (int l = gutFirst; l < gutLast; l++) {
+            gutter.add(El.label().x(6).y(l * lh - scrollPx)
                     .width(gutterW - 12).height(lh)
                     .text(String.valueOf(l + 1)).textColor(l == curLine ? ctl.gutterActive : ctl.gutterText));
         }
@@ -129,8 +135,11 @@ public final class RichEditView {
             if (full || (line >= 0 && line < renderCount)) sel.add(new int[]{line, r[1], r[2]});
         }
         if (ctl.extraHighlights != null) {
+            int visLo = Math.max(0, gutFirst - 2);
+            int visHi = Math.min(lineCount, gutLast + 2);
             for (int[] r : ctl.extraHighlights) {
                 if (sel.size() >= 64) break;
+                if (r[0] < visLo || r[0] > visHi) continue;
                 int line = full ? r[0] : r[0] - renderFirst;
                 if (full || (line >= 0 && line < renderCount)) sel.add(new int[]{line, r[1], r[2]});
             }
@@ -161,6 +170,7 @@ public final class RichEditView {
         El.PointHandler onScroll = (sx, sy) -> {
             ctl.scrollY = sy;
             ctl.commandedY = sy;   // resync commanded offset with native truth
+            if (sy != ctl.scrollYState.get()) ctl.scrollYState.set(sy);
             int sl = clampScroll(Math.round((float) sy / lh), lineCount, vc);
             if (sl != ctl.scrollLine.get()) ctl.scrollLine.set(sl);
         };
@@ -199,10 +209,13 @@ public final class RichEditView {
         outer.add(El.box().x(0).y(0).width(gutterW).height(viewportH)
                 .bgColor(ctl.gutterBg).borderWidth(0).radius(0).padAll(0).scrollable(false).children(gutter.toArray(new El[0])));
         outer.add(scrollRegion);
-        // lesson 163: current-line highlight — viewport-relative, non-interactive translucent
-        // band over the cursor line (repositions on scroll re-render; clicks pass through).
-        if (ctl.showCurrentLine && curLine >= first && curLine < last) {
-            outer.add(El.box().x(gutterW).y((curLine - first) * lh).width(editorW).height(lh)
+        // lesson 163 + 169: current-line highlight — exact pixel offset (curLine*lh - scrollPx)
+        // clipped to viewport so smooth scrolling never drifts off the active line.
+        int bandY = curLine * lh - scrollPx;
+        if (ctl.showCurrentLine && bandY + lh > 0 && bandY < viewportH) {
+            int drawY = Math.max(0, bandY);
+            int drawH = Math.min(viewportH, bandY + lh) - drawY;
+            outer.add(El.box().x(gutterW).y(drawY).width(editorW).height(drawH)
                     .bgColor(ctl.currentLineBg).opa(ctl.currentLineOpa).borderWidth(0).radius(0)
                     .clickable(false).scrollable(false).padAll(0));
         }

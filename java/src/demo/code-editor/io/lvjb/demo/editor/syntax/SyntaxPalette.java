@@ -55,9 +55,10 @@ public final class SyntaxPalette {
             case "Java":   return new JavaHighlighter().withPalette(p);
             case "C++":    return new CppHighlighter().withPalette(p);
             case "Shell":  return new ShellHighlighter().withPalette(p);
-            case "Python": return new PythonHighlighter().withPalette(p);
-            case "HTML":   return new HtmlHighlighter(p);
-            default:       return p.plainHighlighter();
+            case "Python":   return new PythonHighlighter().withPalette(p);
+            case "HTML":     return new HtmlHighlighter(p);
+            case "Markdown": return new MarkdownHighlighter(p);
+            default:         return p.plainHighlighter();
         }
     }
 }

@@ -23,7 +23,7 @@ public final class OverlaysView {
                                       FluentTokens t, List<El> out) {
         if (s.findOpen) out.add(findReplaceWidget(s, dispatch, editorX, editorY, editorW, t));
         if (s.intelliSenseOpen && !s.intelliSenseItems.isEmpty()) {
-            out.add(intelliSensePopup(s, dispatch, W, editorX, editorY, t));
+            out.add(intelliSensePopup(s, dispatch, W, H, editorX, editorY, t));
         }
         if (s.openMenu != null) out.add(menuDropdown(s, dispatch, W, H, t));
         if (s.contextMenuFileIndex >= 0 && s.contextMenuFileIndex < s.workspaceNames.size()) {
@@ -64,8 +64,8 @@ public final class OverlaysView {
             y += 34;
         }
         int cardH = y + 6;
-        int mx = TitleBarView.MENU_X[mi];
-        int my = FluentTokens.TITLE_H + 3;
+        int mx = Math.max(4, Math.min(W - cardW - 4, TitleBarView.MENU_X[mi]));
+        int my = Math.max(FluentTokens.TITLE_H + 2, Math.min(H - FluentTokens.STATUS_H - cardH - 4, FluentTokens.TITLE_H + 3));
         // Soft Fluent elevation frame behind the white/dark MenuFlyout
         El shadow = El.box().x(mx + 2).y(my + 3).width(cardW).height(cardH)
                 .bgColor(t.dark ? 0x66000000 : 0x22000000).borderWidth(0)
@@ -135,38 +135,39 @@ public final class OverlaysView {
     // --- 2. Explorer Context Menu (Module A) --------------------------------
     private static El explorerContextMenu(EditorState s, Consumer<EditorIntent> dispatch, int W, int H, FluentTokens t) {
         final int fi = s.contextMenuFileIndex;
-        int mx = FluentTokens.ACT_W + s.sidebarWidth - 40;
-        int my = FluentTokens.TITLE_H + 66 + fi * 30;
-        if (my + 110 > H - FluentTokens.STATUS_H) my = H - FluentTokens.STATUS_H - 114;
+        int cardW = 184, cardH = 104;
+        int mx = Math.max(8, Math.min(W - cardW - 8, FluentTokens.ACT_W + s.sidebarWidth - 40));
+        int my = Math.max(FluentTokens.TITLE_H + 8,
+                Math.min(H - FluentTokens.STATUS_H - cardH - 6, FluentTokens.TITLE_H + 68 + fi * 34));
 
-        El card = El.box().x(mx).y(my).width(172).height(96)
+        El card = El.box().x(mx).y(my).width(cardW).height(cardH)
                 .bgColor(t.surfaceFlyout).borderWidth(1).borderColor(t.strokeFlyout)
                 .radius(FluentTokens.RADIUS_CARD).padAll(0).scrollable(false)
                 .children(
-                        ctxRow("New File...", FluentTokens.IC_PLUS, 4, t.textPrimary, t,
+                        ctxRow("New File...", FluentTokens.IC_PLUS, 6, t.textPrimary, t,
                                 () -> dispatch.accept(new EditorIntent.MenuAction("newFile"))),
-                        ctxRow("Rename (F2)", FluentTokens.IC_PEN, 34, t.textPrimary, t,
+                        ctxRow("Rename (F2)", FluentTokens.IC_PEN, 38, t.textPrimary, t,
                                 () -> dispatch.accept(new EditorIntent.StartRename(fi))),
-                        ctxRow("Delete", FluentTokens.IC_TRASH, 64, t.semanticDanger, t,
+                        ctxRow("Delete", FluentTokens.IC_TRASH, 70, t.semanticDanger, t,
                                 () -> dispatch.accept(new EditorIntent.DeleteFile(fi))));
         return dismissibleShell(W, H, 0x00000000, dispatch, card);
     }
 
     private static El ctxRow(String label, String glyph, int y, int fg, FluentTokens t, El.Handler onClick) {
-        return El.button().x(4).y(y).width(164).height(28)
+        return El.button().x(4).y(y).width(176).height(30)
                 .bgColor(t.surfaceFlyout).borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                 .onClicked(onClick)
                 .children(
-                        FluentTokens.icon(glyph, 11, fg).x(10).y(0).align(LvAlign.LEFT_MID),
-                        FluentTokens.uiLabel(label, 12, fg).x(28).y(0).align(LvAlign.LEFT_MID));
+                        FluentTokens.icon(glyph, 12, fg).x(10).y(0).align(LvAlign.LEFT_MID),
+                        FluentTokens.uiLabel(label, 13, fg).x(30).y(0).align(LvAlign.LEFT_MID));
     }
 
-    // --- 3. Command Palette (Module B: 580x340 centered below Title Bar) ----
+    // --- 3. Command Palette (Module B: 580x360 centered below Title Bar) ----
     private static El commandPalette(EditorState s, Consumer<EditorIntent> dispatch, int W, int H, FluentTokens t) {
         return io.lvjb.ui.FocusGroupScope.provide(2, () -> {
-            int pw = Math.min(580, W - 40);
-            int ph = 340;
-            int px = (W - pw) / 2;
+            int pw = Math.min(600, W - 40);
+            int ph = Math.min(360, Math.max(160, H - FluentTokens.TITLE_H - FluentTokens.STATUS_H - 20));
+            int px = Math.max(8, (W - pw) / 2);
             int py = FluentTokens.TITLE_H + 8;
 
         List<CommandEntry> matches = EditorStore.filterCommands(s.commandQuery, s.workspaceNames);
@@ -217,7 +218,8 @@ public final class OverlaysView {
             }
             kids.add(El.button().x(10).y(ry).width(pw - 20).height(34)
                     .bgColor(sel ? t.fillSelected : t.surfaceFlyout)
-                    .borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
+                    .borderWidth(sel ? 1 : 0).borderColor(t.accentPrimary)
+                    .radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                     .onClicked(() -> dispatch.accept(new EditorIntent.ExecuteCommand(cmdId)))
                     .children(rowKids.toArray(new El[0])));
             ry += 35;
@@ -329,19 +331,25 @@ public final class OverlaysView {
 
     // --- 5. IntelliSense Popup + Side Documentation Card (Module C) ---------
     private static El intelliSensePopup(EditorState s, Consumer<EditorIntent> dispatch,
-                                        int W, int editorX, int editorY, FluentTokens t) {
+                                        int W, int H, int editorX, int editorY, FluentTokens t) {
         Doc d = s.activeDoc();
-        int lh = d != null && d.ctl.lineHeight > 0 ? d.ctl.lineHeight : 22;
-        int adv = d != null && d.ctl.advance > 0 ? d.ctl.advance : 10;
-        int relLine = d != null ? Math.max(0, d.cursorLine - d.ctl.scrollLine()) : 2;
+        int lh = d != null && d.ctl.lineHeight > 0 ? d.ctl.lineHeight : 25;
+        int adv = d != null && d.ctl.advance > 0 ? d.ctl.advance : 11;
+        int scrollPx = d != null ? d.ctl.scrollY : 0;
+        int cursorScreenY = d != null ? (editorY + d.cursorLine * lh - scrollPx) : (editorY + 2 * lh);
         int col = d != null ? d.cursorCol : 4;
 
-        int listW = 260, docW = 300;
+        int listW = 268, docW = 304;
         int itemCount = Math.min(s.intelliSenseItems.size(), 6);
         int listH = itemCount * 32 + 8;
+        int docH = Math.max(142, listH);
 
-        int px = Math.min(W - listW - 16, Math.max(editorX + 56, editorX + 56 + col * adv));
-        int py = Math.min(440, editorY + (relLine + 1) * lh + 4);
+        int px = Math.max(8, Math.min(W - listW - 12, editorX + 60 + col * adv));
+        int belowY = cursorScreenY + lh + 4;
+        int aboveY = cursorScreenY - listH - 4;
+        int maxBottom = H - FluentTokens.STATUS_H - 8;
+        int py = (belowY + listH <= maxBottom) ? belowY
+                : (aboveY >= FluentTokens.TITLE_H + 4 ? aboveY : Math.max(FluentTokens.TITLE_H + 4, maxBottom - listH));
 
         List<El> rows = new ArrayList<>();
         for (int i = 0; i < itemCount; i++) {
@@ -355,14 +363,15 @@ public final class OverlaysView {
             }
             rk.add(FluentTokens.icon(FluentTokens.IC_CODE, 10,
                     sel ? t.accentPrimary : t.textSecondary).x(10).y(0).align(LvAlign.LEFT_MID));
-            rk.add(FluentTokens.monoLabel(it.label, 11, sel ? t.textPrimary : t.textSecondary)
-                    .x(26).y(0).align(LvAlign.LEFT_MID));
+            String lbl = it.label.length() > 22 ? (it.label.substring(0, 20) + "..") : it.label;
+            rk.add(FluentTokens.monoLabel(lbl, 12, sel ? t.textPrimary : t.textSecondary)
+                    .x(26).y(0).width(listW - 94).align(LvAlign.LEFT_MID));
             rk.add(FluentTokens.uiLabel(it.returnType, 10, t.textDisabled)
-                    .x(listW - 60).y(0).align(LvAlign.LEFT_MID));
+                    .x(listW - 64).y(0).align(LvAlign.LEFT_MID));
 
             rows.add(El.button().x(4).y(4 + i * 32).width(listW - 8).height(30)
                     .bgColor(sel ? t.fillSelected : t.surfaceFlyout)
-                    .borderWidth(0).radius(4).padAll(0)
+                    .borderWidth(sel ? 1 : 0).borderColor(t.accentPrimary).radius(4).padAll(0)
                     .onClicked(() -> dispatch.accept(new EditorIntent.AcceptIntelliSense(idx)))
                     .children(rk.toArray(new El[0])));
         }
@@ -372,11 +381,12 @@ public final class OverlaysView {
                 .radius(FluentTokens.RADIUS_CARD).padAll(0).scrollable(false)
                 .children(rows.toArray(new El[0]));
 
-        // Documentation Flyout next to listCard (auto-flip left if right overflows)
+        // Documentation Flyout next to listCard (auto-flip left if right overflows; clamp Y)
         int docX = (px + listW + 4 + docW <= W - 8) ? (px + listW + 4) : Math.max(8, px - docW - 4);
+        int docY = Math.max(FluentTokens.TITLE_H + 4, Math.min(maxBottom - docH, py));
         IntelliSenseProvider.Item selItem = s.intelliSenseItems.get(
                 Math.max(0, Math.min(s.intelliSenseSelected, s.intelliSenseItems.size() - 1)));
-        El docCard = El.box().x(docX).y(py).width(docW).height(Math.max(138, listH))
+        El docCard = El.box().x(docX).y(docY).width(docW).height(docH)
                 .bgColor(t.surfaceFlyout).borderWidth(1).borderColor(t.strokeFlyout)
                 .radius(FluentTokens.RADIUS_CARD).padAll(0).scrollable(false)
                 .children(
@@ -389,7 +399,7 @@ public final class OverlaysView {
                         FluentTokens.uiBoldLabel("Returns", 11, t.textSecondary).x(12).y(112),
                         FluentTokens.uiLabel(selItem.returns, 11, t.textPrimary).x(12).y(126).width(docW - 24));
 
-        return El.box().x(0).y(0).width(W).height(600).bgColor(0x00000000).borderWidth(0).padAll(0)
+        return El.box().x(0).y(0).width(W).height(H).bgColor(0x00000000).borderWidth(0).padAll(0)
                 .clickable(false).scrollable(false).children(listCard, docCard);
     }
 
@@ -444,11 +454,11 @@ public final class OverlaysView {
             }
             fh = ry + 8;
         } else if ("language".equals(which)) {
-            fx = W - 300; fw = 240;
+            fx = W - 360; fw = 240;
             rows.add(FluentTokens.uiBoldLabel("SELECT LANGUAGE MODE", 11, t.textSecondary).x(12).y(10));
             Doc d = s.activeDoc();
             String curLang = d != null ? d.lang : "Plain Text";
-            String[] langs = {"Java", "C++", "Python", "HTML", "Shell", "Plain Text"};
+            String[] langs = {"Java", "C++", "Python", "HTML", "Shell", "Markdown", "Plain Text"};
             int ry = 32;
             for (String l : langs) {
                 rows.add(flyoutRow(l, l.equals(curLang), 4, ry, fw - 8, t,
@@ -492,7 +502,7 @@ public final class OverlaysView {
             fh = 156;
         }
 
-        int fy = H - FluentTokens.STATUS_H - fh - 6;
+        int fy = Math.max(FluentTokens.TITLE_H + 4, H - FluentTokens.STATUS_H - fh - 6);
         El card = El.box().x(Math.max(8, Math.min(fx, W - fw - 8))).y(fy).width(fw).height(fh)
                 .bgColor(t.surfaceFlyout).borderWidth(1).borderColor(t.strokeFlyout)
                 .radius(FluentTokens.RADIUS_CARD).padAll(0).scrollable(false)
@@ -518,9 +528,9 @@ public final class OverlaysView {
         return io.lvjb.ui.FocusGroupScope.provide(2, () -> {
             boolean folderMode = "folder".equals(s.fileBrowserMode);
             int dw = Math.min(640, W - 40);
-            int dh = Math.min(500, H - 60);
-            int dx = (W - dw) / 2;
-            int dy = (H - dh) / 2;
+            int dh = Math.min(500, H - FluentTokens.TITLE_H - FluentTokens.STATUS_H - 24);
+            int dx = Math.max(8, (W - dw) / 2);
+            int dy = Math.max(FluentTokens.TITLE_H + 6, Math.min(H - FluentTokens.STATUS_H - dh - 6, (H - dh) / 2));
 
             List<El> kids = new ArrayList<>();
             kids.add(FluentTokens.uiBoldLabel(folderMode ? "Open Local Folder" : "Open Local File", 16, t.textPrimary)
@@ -611,7 +621,9 @@ public final class OverlaysView {
     // --- 7b. New File Modal (with file-type selector) -----------------------
     private static El newFileModal(EditorState s, Consumer<EditorIntent> dispatch, int W, int H, FluentTokens t) {
         return io.lvjb.ui.FocusGroupScope.provide(2, () -> {
-            int dw = 420, dh = 236, dx = (W - dw) / 2, dy = (H - dh) / 2;
+            int dw = 440, dh = 276;
+            int dx = Math.max(8, (W - dw) / 2);
+            int dy = Math.max(FluentTokens.TITLE_H + 6, Math.min(H - FluentTokens.STATUS_H - dh - 6, (H - dh) / 2));
             List<El> kids = new ArrayList<>();
             kids.add(FluentTokens.uiBoldLabel("Create New File", 15, t.textPrimary).x(18).y(14));
             kids.add(FluentTokens.uiLabel("File name", 11, t.textSecondary).x(18).y(44));
@@ -635,13 +647,14 @@ public final class OverlaysView {
                     .x(18).y(104));
             String[][] types = {
                 {"Java", "Java (.java)"}, {"C++", "C++ (.cpp)"}, {"Python", "Python (.py)"},
-                {"HTML", "HTML (.html)"}, {"Shell", "Shell (.sh)"}, {"Plain Text", "Text (.txt)"}
+                {"HTML", "HTML (.html)"}, {"Shell", "Shell (.sh)"}, {"Markdown", "Markdown (.md)"},
+                {"Plain Text", "Text (.txt)"}
             };
             for (int i = 0; i < types.length; i++) {
                 final String lang = types[i][0];
                 boolean sel = lang.equals(s.newFileLang);
                 int col = i % 3, row = i / 3;
-                kids.add(El.button().x(18 + col * 130).y(124 + row * 32).width(124).height(26)
+                kids.add(El.button().x(18 + col * 136).y(124 + row * 32).width(130).height(26)
                         .bgColor(sel ? t.accentBrand : t.fillControl)
                         .borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                         .onClicked(() -> dispatch.accept(new EditorIntent.SelectNewFileType(lang)))
@@ -668,7 +681,9 @@ public final class OverlaysView {
 
     // --- 8. Go to Line Modal & About Modal (Fluent UI 2 restyled) -----------
     private static El gotoLineModal(EditorState s, Consumer<EditorIntent> dispatch, int W, int H, FluentTokens t) {
-        int dw = 246, dh = 354, dx = (W - dw) / 2, dy = (H - dh) / 2;
+        int dw = 246, dh = 354;
+        int dx = Math.max(8, (W - dw) / 2);
+        int dy = Math.max(FluentTokens.TITLE_H + 6, Math.min(H - FluentTokens.STATUS_H - dh - 6, (H - dh) / 2));
         List<El> kids = new ArrayList<>();
         kids.add(centeredLabel(dw, 14, "Go to Line", 15, t.textPrimary));
         kids.add(El.box().x(16).y(44).width(dw - 32).height(36)
@@ -703,7 +718,9 @@ public final class OverlaysView {
     }
 
     private static El aboutModal(Consumer<EditorIntent> dispatch, int W, int H, FluentTokens t) {
-        int dw = 400, dh = 220, dx = (W - dw) / 2, dy = (H - dh) / 2;
+        int dw = 400, dh = 220;
+        int dx = Math.max(8, (W - dw) / 2);
+        int dy = Math.max(FluentTokens.TITLE_H + 6, Math.min(H - FluentTokens.STATUS_H - dh - 6, (H - dh) / 2));
         El dialog = El.box().x(dx).y(dy).width(dw).height(dh)
                 .bgColor(t.surfaceFlyout).borderWidth(1).borderColor(t.strokeFlyout)
                 .radius(FluentTokens.RADIUS_CARD).padAll(0).scrollable(false)
