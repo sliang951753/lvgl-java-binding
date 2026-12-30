@@ -87,4 +87,16 @@ class RichEditViewTest {
     private static int spanCount(byte[] blob) {
         return (blob[2] & 0xFF) | ((blob[3] & 0xFF) << 8);   // ver,pad,count u16 LE
     }
+
+    /** lesson 153: pointer (x,y) relative to RichEdit -> document {line,col}. */
+    @Test void pointerToPositionFullMode() {
+        EditorModel m = EditorModel.of("0123456789\n0123456789\n0123456789\n0123456789");
+        RichEditController c = new RichEditController(); c.lineHeight = 24; c.advance = 11;
+        int[] p = RichEditView.pointerToPosition(c, m, 240, 55, 72);   // col 5, line 3
+        assertEquals(3, p[0]);
+        assertEquals(5, p[1]);
+        int[] q = RichEditView.pointerToPosition(c, m, 240, 999, 999); // clamped to last line
+        assertEquals(3, q[0]);
+        assertEquals(10, q[1]);
+    }
 }

@@ -82,6 +82,28 @@ public final class CodeEditorDemo {
             rev.set(rev.get() + 1);
         };
 
+        // pointer interaction (lesson 153): tap places cursor; long-press+drag selects text
+        ctl.onTap = (x, y) -> {
+            int[] p = RichEditView.pointerToPosition(ctl, model, viewportH, x, y);
+            model.setCursor(p[0], p[1], false);
+            rev.set(rev.get() + 1);
+        };
+        ctl.onLongPress = (x, y) -> {
+            int[] p = RichEditView.pointerToPosition(ctl, model, viewportH, x, y);
+            model.setCursor(p[0], p[1], false);   // selection anchor
+            ctl.selecting.set(true);
+            rev.set(rev.get() + 1);
+        };
+        ctl.onPressing = (x, y) -> {
+            if (!ctl.selecting.get()) return;
+            int[] p = RichEditView.pointerToPosition(ctl, model, viewportH, x, y);
+            model.setCursor(p[0], p[1], true);    // extend from anchor
+            rev.set(rev.get() + 1);
+        };
+        ctl.onReleased = (x, y) -> {
+            if (ctl.selecting.get()) { ctl.selecting.set(false); rev.set(rev.get() + 1); }
+        };
+
         Host host = new Host(store, dispatcher, () -> {
             rev.get(); ctl.scrollLineState().get(); pulling.get();
             int vc = RichEditView.visibleCount(viewportH, ctl.lineHeight);
@@ -127,6 +149,7 @@ public final class CodeEditorDemo {
         if (fm == null || fm.advance <= 0 || fm.lineHeight < SIZE)
             throw new AssertionError("FONT_METRICS pull failed: " + (fm == null ? "null" : fm.advance + "/" + fm.lineHeight));
         ctl.lineHeight = fm.lineHeight;
+        ctl.advance = fm.advance;
         pulling.set(false);
         rev.set(rev.get() + 1);
         submit(host.frame(null));
@@ -154,6 +177,18 @@ public final class CodeEditorDemo {
         if (!model.lineText(0).startsWith("X")) throw new AssertionError("insert X failed: " + model.lineText(0));
         submit(host.frame(new EventRecord[]{ keyRecord(re.id(), KeyCode.BACKSPACE) }));
         for (int i = 0; i < 10; i++) { pump(host, eventBuf); Thread.sleep(10); }
+
+        // pointer (lesson 153): tap places cursor; long-press+drag selects
+        int tapX = 5 * fm.advance, tapY = 3 * fm.lineHeight + fm.lineHeight / 2;
+        submit(host.frame(new EventRecord[]{ pointerRecord(re.id(), io.lvjb.generated.LvEventCode.CLICKED, tapX, tapY) }));
+        if (model.cursorLine() != 3 || model.cursorCol() != 5)
+            throw new AssertionError("tap should place cursor at 3,5 got " + model.cursorLine() + "," + model.cursorCol());
+        int selY = 3 * fm.lineHeight + 1;
+        submit(host.frame(new EventRecord[]{ pointerRecord(re.id(), io.lvjb.generated.LvEventCode.LONG_PRESSED, 0, selY) }));
+        submit(host.frame(new EventRecord[]{ pointerRecord(re.id(), io.lvjb.generated.LvEventCode.PRESSING, 8 * fm.advance, selY) }));
+        if (!model.hasSelection()) throw new AssertionError("long-press drag should create a selection");
+        submit(host.frame(new EventRecord[]{ pointerRecord(re.id(), io.lvjb.generated.LvEventCode.RELEASED, 8 * fm.advance, selY) }));
+        for (int i = 0; i < 5; i++) { pump(host, eventBuf); Thread.sleep(10); }
 
         if (System.getProperty("codeeditor.hold") != null) {
             for (int i = 0; i < 100000; i++) { pump(host, eventBuf); Thread.sleep(16); }
@@ -190,6 +225,14 @@ public final class CodeEditorDemo {
         b.putShort((short) EventRecord.TYPE_INPUT)
          .putShort((short) io.lvjb.generated.LvEventCode.KEY)
          .putInt(nodeId).putInt(1).putInt(key).putInt(0).putLong(1L);
+        return EventRecord.decode(b, 1)[0];
+    }
+
+    private static EventRecord pointerRecord(int nodeId, int eventCode, int x, int y) {
+        ByteBuffer b = ByteBuffer.allocateDirect(32).order(ByteOrder.LITTLE_ENDIAN);
+        b.putShort((short) EventRecord.TYPE_INPUT)
+         .putShort((short) eventCode)
+         .putInt(nodeId).putInt(1).putInt(x).putInt(y).putLong(1L);
         return EventRecord.decode(b, 1)[0];
     }
 

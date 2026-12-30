@@ -88,6 +88,15 @@ public final class EditorModel {
         coalescing = false;
     }
 
+    /** Absolute cursor placement (pointer tap / selection). extend keeps the anchor. */
+    public void setCursor(int line, int col, boolean extend) {
+        int nl = clamp(line, 0, lines.size() - 1);
+        int nc = clamp(col, 0, lines.get(nl).length());
+        if (!extend) { anchorLine = nl; anchorCol = nc; }
+        curLine = nl; curCol = nc;
+        coalescing = false;
+    }
+
     /** Selection rectangles {line, c0, c1} for SELECTION_RECTS (empty when collapsed). */
     public List<int[]> selectionRects() {
         List<int[]> out = new ArrayList<>();

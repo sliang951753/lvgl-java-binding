@@ -54,6 +54,22 @@ public final class RichEditView {
         return clampScroll(s, lineCount, visibleCount);
     }
 
+    /** Document {line,col} under a pointer event whose (x,y) are relative to the RichEdit
+     *  obj top-left (lesson 153). Accounts for the rendered window start + font metrics. */
+    public static int[] pointerToPosition(RichEditController ctl, EditorModel m, int viewportH, int x, int y) {
+        int lh = Math.max(1, ctl.lineHeight);
+        int vc = visibleCount(viewportH, lh);
+        int lineCount = m.lineCount();
+        int first = clampScroll(ctl.scrollLine.get(), lineCount, vc);
+        boolean full = lineCount <= FULL_RENDER_MAX;
+        int overscan = full ? 0 : Math.max(vc, 8);
+        int renderFirst = full ? 0 : Math.max(0, first - overscan);
+        int line = clampScroll(renderFirst + Math.max(0, y) / lh, lineCount, 1);
+        int adv = Math.max(1, ctl.advance);
+        int col = Math.min(Math.max(0, Math.round((float) Math.max(0, x) / adv)), m.lineText(line).length());
+        return new int[]{line, col};
+    }
+
     /**
      * Render the editor view: a gutter (gutterW) + a natively-scrolling editor (contentW),
      * both viewportH tall. {@code ctl.lineHeight} must be set (from FONT_METRICS).
@@ -117,6 +133,12 @@ public final class RichEditView {
                 .focusable();
         if (onKey != null) re = re.onKey(onKey);
         if (metricsPull > 0) re = re.fontMetrics(metricsPull);
+        // pointer interaction (lesson 153): tap=cursor, long-press+drag=selection
+        if (ctl.onTap != null) re = re.onValue(EventMask.CLICKED, ctl.onTap);
+        if (ctl.onLongPress != null) re = re.onValue(EventMask.LONG_PRESSED, ctl.onLongPress);
+        if (ctl.onPressing != null) re = re.onValue(EventMask.PRESSING, ctl.onPressing);
+        if (ctl.onReleased != null) re = re.onValue(EventMask.RELEASED, ctl.onReleased);
+        final boolean canScroll = !ctl.selecting.get();   // selecting disables scroll
 
         El.PointHandler onScroll = (sx, sy) -> {
             ctl.scrollY = sy;
@@ -134,7 +156,7 @@ public final class RichEditView {
             re = re.height(Math.max(lh, lineCount * lh));
             scrollRegion = El.column(0).width(contentW).height(viewportH)
                     .padAll(0).bgColor(0xFF1E1E2E)
-                    .scrollable(true).scrollMode(DIR_VER).scrollOnFocus(false)
+                    .scrollable(canScroll).scrollMode(DIR_VER).scrollOnFocus(false)
                     .ref(node -> ctl.viewport = node)
                     .onValue(EventMask.SCROLL, onScroll)
                     .children(re)
@@ -148,7 +170,7 @@ public final class RichEditView {
                     .padAll(0).bgColor(0xFF1E1E2E).scrollable(false).children(topSpacer, re, bottomSpacer);
             scrollRegion = El.column(0).width(contentW).height(viewportH)
                     .padAll(0).bgColor(0xFF1E1E2E)
-                    .scrollable(true).scrollMode(DIR_VER).scrollOnFocus(false)
+                    .scrollable(canScroll).scrollMode(DIR_VER).scrollOnFocus(false)
                     .ref(node -> ctl.viewport = node)
                     .onValue(EventMask.SCROLL, onScroll)
                     .children(content)

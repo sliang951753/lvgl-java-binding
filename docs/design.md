@@ -1959,5 +1959,20 @@ wire IDs; per-type C vtable; facades stay state-only).
     virtualized file: aggressive flings (top 15/18/79) uniformly dark, NO white flash, no blank
     text-lag. Gate: Java 401, ALL EXAMPLES OK, ctest 3/3.
 
+153. RichEdit B5 — pointer interaction: tap places cursor, long-press+drag selects (user:
+    cursor didn't follow touch, no selection). The framework already forwards pointer coords
+    (PRESSED/PRESSING/CLICKED payload0/1 = pointer minus obj top-left, local_coords). Added:
+    EditorModel.setCursor(line,col,extend) absolute placement (anchor-based selection);
+    RichEditView.pointerToPosition(ctl,m,viewportH,x,y) -> {line,col} (renderFirst + y/lh,
+    round(x/advance), clamped); RichEditController.advance + selecting State + onTap/
+    onLongPress/onPressing/onReleased PointHandlers. render attaches CLICKED/LONG_PRESSED/
+    PRESSING/RELEASED to the RichEdit and sets viewport.scrollable(!selecting) so a selection
+    drag doesn't scroll. Demo wires: tap=collapse+place; long-press=anchor+selecting=true;
+    pressing=extend; released=selecting=false. Normal drag still scrolls (selecting=false).
+    Tests: setCursorAbsoluteAndSelection, pointerToPositionFullMode; demo synthesizes CLICKED
+    (tap 3,5) + LONG_PRESSED/PRESSING (selection) headless. Verified live: tap -> caret at
+    Ln8/Col17; long-press drag -> selection band behind 'private int count = 0;'. Gate: Java
+    403, ALL EXAMPLES OK, base-only OK, ctest 3/3.
+
 
 

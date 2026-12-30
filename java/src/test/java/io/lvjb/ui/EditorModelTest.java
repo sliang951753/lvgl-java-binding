@@ -40,6 +40,21 @@ class EditorModelTest {
         assertEquals(0, m.cursorLine());
     }
 
+    @Test void setCursorAbsoluteAndSelection() {
+        EditorModel m = EditorModel.of("hello\nworld\nfoo");
+        m.setCursor(1, 3, false);                 // tap places cursor, collapses selection
+        assertEquals(1, m.cursorLine());
+        assertEquals(3, m.cursorCol());
+        assertFalse(m.hasSelection());
+        m.setCursor(1, 5, true);                  // extend from anchor -> selection
+        assertTrue(m.hasSelection());
+        assertEquals(1, m.selectionRects().size());
+        m.setCursor(99, 99, false);               // clamped to last line / length
+        assertEquals(2, m.cursorLine());
+        assertEquals(3, m.cursorCol());
+        assertFalse(m.hasSelection());
+    }
+
     @Test void selectionRectsSingleAndMultiLine() {
         EditorModel m = EditorModel.of("hello\nworld");
         m.moveCursor(0, 1, false);          // col 1

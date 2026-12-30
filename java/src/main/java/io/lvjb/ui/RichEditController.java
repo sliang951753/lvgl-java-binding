@@ -20,10 +20,20 @@ public final class RichEditController {
     int commandedY;
     /** Monospace line height (from FONT_METRICS); set before/at render. */
     public int lineHeight = 24;
+    /** Monospace glyph advance (from FONT_METRICS); for pointer column math. */
+    public int advance = 11;
     int lineCount;
     int visibleCount = 1;
 
     final State<Integer> scrollLine = State.of(0);
+    /** True while a long-press drag is selecting text (disables viewport scroll). */
+    public final State<Boolean> selecting = State.of(false);
+
+    /** Pointer handlers (lesson 153): tap places cursor; long-press+drag selects. */
+    public El.PointHandler onTap;
+    public El.PointHandler onLongPress;
+    public El.PointHandler onPressing;
+    public El.PointHandler onReleased;
 
     /** Current top visible line. */
     public int scrollLine() { return scrollLine.get(); }
