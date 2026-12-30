@@ -1907,5 +1907,35 @@ wire IDs; per-type C vtable; facades stay state-only).
     line — no blank strips. Java-only (RichEditView), no C/wire change. Gate: Java 400/400,
     base-only OK, ALL EXAMPLES OK, ctest 3/3.
 
+149. RichEdit B5 FIX — fast-scroll flicker + a real C bug. Overscan (148) still flickered on
+    FAST flings: virtualization re-renders the window ASYNC via the frame pump, so native
+    scroll outruns the rendered window -> blank areas. Robust fix: render the FULL document
+    in the RichEdit and let IT scroll natively; span content is static during scroll so there
+    is NO Java re-render on scroll (pure LVGL bit-blit, like IntelliJ's copyArea) -> never
+    flickers. Cursor/selection switched to ABSOLUTE line indices (C subtracts the RichEdit's
+    own scroll_y; off-screen rects clipped). This exposed a latent C bug: re_release_fonts
+    looped i<nfonts over a FIXED fonts[256] array, but nfonts==span count; a full doc (>256
+    spans) read/wrote out of bounds -> SEGFAULT on replace/delete. Fix: fonts[] is now a
+    dynamic realloc'd array (re_ensure_font_cap grows to span count; release frees it).
+    Regression test_richedit_many_spans (300 spans apply/replace/delete). Note: test helper
+    blob_update() truncates blobs to 512B — use big_blob_update() for large SPANS. Gate:
+    Java 400, ctest 3/3, demo headless OK (was segfault before the C fix).
+
+150. RichEdit B5 — hybrid lazy loading for huge files (user: full render needs lazy load for
+    very large files; compare IntelliJ IDEA). RichEditView now: lineCount <= FULL_RENDER_MAX
+    (1500) -> full render (smooth, lesson 149); above -> LAZY virtualization (viewport +
+    topSpacer + visible-window RichEdit + bottomSpacer, overscan=max(vc,8), cursor window-
+    relative) so memory/layout stay bounded regardless of file size. Contract test
+    hybridFullVsLazyVirtualization inspects the El tree: small doc renders all lines; 2000-line
+    doc renders a bounded window (3-child content = spacers+re). IntelliJ parallels: viewport
+    painting (only visible lines, synchronous in paint), copyArea bit-blit on scroll + repaint
+    only the exposed strip (== our static-content native scroll), restartable single-int-state
+    lexer relexing only changed regions (== our per-line tokenizer cache, though ours is
+    per-line not offset-checkpointed), ImmutableText rope + LineSet offset index for O(log n)
+    edits, and large-file degradation (drop heavy PSI analysis above a size threshold == our
+    FULL_RENDER_MAX split). Key difference: IntelliJ renders synchronously in the EDT paint
+    coupled to scroll; our Java->C diff is async, so huge-file virtualization trades some
+    smoothness for bounded memory. Gate: Java 401, base-only OK, ALL EXAMPLES OK, ctest 3/3.
+
 
 

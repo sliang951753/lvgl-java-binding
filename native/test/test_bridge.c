@@ -3226,6 +3226,64 @@ static void test_richedit_metrics(void)
 #endif
 }
 
+/* --- B5 fix (lesson 149): >256 spans must not overflow the font side-table -----
+ * A full-document RichEdit can hold thousands of spans. The old fixed fonts[256]
+ * array was indexed by span count in re_release_fonts -> out-of-bounds crash on
+ * replace/delete. Regression: apply 300 spans, replace (releases 300 fonts), delete. */
+static void test_richedit_many_spans(void)
+{
+#if LVJB_PORT_HEADLESS
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {320, 240, "richedit-many"};
+    CHECK(port->init(&cfg) == 0);
+
+    static uint8_t u[8192];
+    static uint8_t blob[8192];
+    uint32_t n = name_blob(blob, 0, "mono", LVJB_TEST_MAPLE_PATH);
+    CHECK(lvjb_apply_batch(u, font_cfg_update(u, LVJB_PROP_FONT_SRC, blob, n)) == 0);
+
+    uint8_t b[128] = {0};
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=2;
+    b[16]=LVJB_OP_CREATE; b[17]=170; b[25]=LVJB_WIDGET_SPAN;
+    b[31]=LVJB_OP_UPDATE; b[32]=170; b[36]=2;
+    uint32_t o = 38;
+    b[o++]=LVJB_PROP_WIDTH; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=280&0xFF; b[o++]=(280>>8)&0xFF; o+=2;
+    b[o++]=LVJB_PROP_HEIGHT; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=200; o+=3;
+    CHECK(lvjb_apply_batch(b, o) == 0);
+    lv_obj_t *re = lvjb_registry_get(170);
+    CHECK(re != NULL);
+
+    enum { COUNT = 300 };                       /* > RE_MAX_FONTS (256) */
+    static uint32_t argbs[COUNT];
+    static uint16_t sizes[COUNT], flags[COUNT];
+    static const char *texts[COUNT];
+    for (int i = 0; i < COUNT; i++) { argbs[i]=0xFFCDD6F4; sizes[i]=18; flags[i]=0; texts[i]="x"; }
+    n = spans_blob(blob, COUNT, argbs, sizes, flags, texts);
+    CHECK(lvjb_apply_batch(u, big_blob_update(u, 170, LVJB_PROP_SPANS, blob, n)) == 0);
+    lv_obj_update_layout(lv_screen_active());
+    CHECK(lv_spangroup_get_span_count(re) == COUNT);
+
+    /* replace with a different count -> re_release_fonts must release all 300 fonts
+     * without reading past the (now dynamic) array. */
+    n = spans_blob(blob, 280, argbs, sizes, flags, texts);
+    CHECK(lvjb_apply_batch(u, big_blob_update(u, 170, LVJB_PROP_SPANS, blob, n)) == 0);
+    lv_obj_update_layout(lv_screen_active());
+    CHECK(lv_spangroup_get_span_count(re) == 280);
+
+    /* delete the node -> release path again, no crash */
+    uint8_t d[64] = {0};
+    d[0]='L'; d[1]='J'; d[2]='B'; d[3]='1'; d[4]=1; d[6]=1;
+    d[16]=LVJB_OP_DELETE; d[17]=170;
+    CHECK(lvjb_apply_batch(d, 24) == 0);
+    CHECK(lvjb_registry_get(170) == NULL);
+    lvjb_core_deinit();
+    port->deinit();
+#else
+    CHECK(1);
+#endif
+}
+
 /* --- D1e: complete native draw family (ops 21..29) ---------------------------
  * Every public lv_draw_* entry point gets a wire op. Assertions: draw-task
  * type counts via DRAW_TASK_ADDED (public getter) + pixel readback. */
@@ -6367,6 +6425,7 @@ int main(int argc, char **argv)
     test_richedit_cursor();
     printf("RUN RichEdit FONT_METRICS pull (lesson 146)\n");
     test_richedit_metrics();
+    test_richedit_many_spans();
 
     printf("RUN complete draw family (D1e)\n");
     test_draw_family();

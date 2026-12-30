@@ -34,8 +34,9 @@
 typedef struct {
     lv_obj_t *obj;                       /* NULL = free slot */
     char family[RE_FAMILY_MAX];          /* FontRegistry name/chain, default "mono" */
-    lv_font_t *fonts[RE_MAX_FONTS];      /* acquired manager fonts (parallel to spans) */
-    uint16_t nfonts;
+    lv_font_t **fonts;                   /* acquired manager fonts (parallel to spans), dynamic */
+    uint32_t nfonts;
+    uint32_t font_cap;                   /* allocated capacity of fonts[] (lesson 149: >256 spans) */
     /* B4 (lesson 145): cursor/selection overlay state (Java owns line/col logic) */
     uint16_t cur_line, cur_col, cur_flags;   /* cur_flags bit0 = visible */
     uint16_t edit_size;                      /* metric-grid font size (from CURSOR_POS) */
@@ -61,7 +62,9 @@ static re_state *re_alloc(lv_obj_t *obj)
     for (int i = 0; i < RE_MAX_INST; i++) {
         if (g_re[i].obj == NULL) {
             g_re[i].obj = obj;
+            g_re[i].fonts = NULL;
             g_re[i].nfonts = 0;
+            g_re[i].font_cap = 0;
             snprintf(g_re[i].family, RE_FAMILY_MAX, "mono");
             g_re[i].cur_line = g_re[i].cur_col = g_re[i].cur_flags = 0;
             g_re[i].edit_size = 18;
@@ -74,12 +77,28 @@ static re_state *re_alloc(lv_obj_t *obj)
     return NULL;
 }
 
+/* Grow the parallel font array to hold at least `need` entries (lesson 149: a
+ * full-document RichEdit can have thousands of spans, far beyond the old fixed 256). */
+static void re_ensure_font_cap(re_state *s, uint32_t need)
+{
+    if (need <= s->font_cap) return;
+    uint32_t cap = s->font_cap ? s->font_cap : 64;
+    while (cap < need) cap *= 2;
+    lv_font_t **nf = realloc(s->fonts, (size_t)cap * sizeof(lv_font_t *));
+    if (!nf) return;                       /* keep old array; callers bounds-check via nfonts */
+    for (uint32_t i = s->font_cap; i < cap; i++) nf[i] = NULL;
+    s->fonts = nf;
+    s->font_cap = cap;
+}
+
 static void re_release_fonts(re_state *s)
 {
-    for (uint16_t i = 0; i < s->nfonts; i++) {
+    for (uint32_t i = 0; i < s->nfonts; i++) {
         if (s->fonts[i]) lvjb_fonts_release(s->fonts[i]);
-        s->fonts[i] = NULL;
     }
+    free(s->fonts);
+    s->fonts = NULL;
+    s->font_cap = 0;
     s->nfonts = 0;
 }
 
@@ -147,7 +166,8 @@ static void re_style_span(re_state *s, lv_span_t *span, uint16_t index,
     lv_style_set_text_decor(st, (flags & 4u) ? LV_TEXT_DECOR_UNDERLINE : LV_TEXT_DECOR_NONE);
     lv_font_t *font = re_acquire_font(s->family, size, flags);
     if (font) lv_style_set_text_font(st, font);
-    if (index < RE_MAX_FONTS) s->fonts[index] = font;   /* may be NULL */
+    re_ensure_font_cap(s, (uint32_t)index + 1);
+    if (index < s->font_cap) s->fonts[index] = font;   /* may be NULL */
 }
 
 /* --- SPANS full replace ---------------------------------------------------- */
@@ -238,7 +258,7 @@ static bool re_delete_span_at(lv_obj_t *obj, re_state *s, uint16_t index)
     lv_span_t *span = lv_spangroup_get_child(obj, index);
     if (!span) return false;
     if (index < s->nfonts && s->fonts[index]) lvjb_fonts_release(s->fonts[index]);
-    for (uint16_t i = index; i + 1 < s->nfonts; i++) s->fonts[i] = s->fonts[i + 1];
+    for (uint32_t i = index; i + 1 < s->nfonts; i++) s->fonts[i] = s->fonts[i + 1];
     if (s->nfonts > 0) s->fonts[--s->nfonts] = NULL;    /* clear stale tail */
     lv_spangroup_delete_span(obj, span);
     lv_spangroup_refresh(obj);

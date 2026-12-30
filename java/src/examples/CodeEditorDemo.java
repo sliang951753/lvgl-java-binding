@@ -110,11 +110,9 @@ public final class CodeEditorDemo {
         ByteBuffer eventBuf = ByteBuffer.allocateDirect(64 * EventRecord.SIZE)
                 .order(ByteOrder.LITTLE_ENDIAN);
         submit(host.frame(null));
-        // richEdit node = editor.children[1](viewport).children[0](content).children[1]
+        // richEdit node = editor.children[1] (gutter is [0]); full-document scrollable RichEdit
         Node editor = host.rootNode().children().get(1);
-        Node viewport = editor.children().get(1);
-        Node content = viewport.children().get(0);
-        Node re = content.children().get(1);
+        Node re = editor.children().get(1);
         // pollMetrics pumps the mount frame AND reads the FONT_METRICS record (do not
         // pre-pump here — that would consume the metrics record before we read it).
 

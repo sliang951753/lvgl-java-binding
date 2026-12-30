@@ -54,4 +54,37 @@ class RichEditViewTest {
         assertEquals(180, PropId.FONT_METRICS);
         assertEquals(11, EventRecord.TYPE_FONT_METRICS);
     }
+
+    /** lesson 150: normal files render in full; huge files lazy-virtualize (bounded spans). */
+    @Test void hybridFullVsLazyVirtualization() {
+        // small file (<= FULL_RENDER_MAX) -> full render: scroll region IS the RichEdit
+        EditorModel small = EditorModel.of(lines(100));
+        RichEditController c1 = new RichEditController(); c1.lineHeight = 24;
+        El smallTree = RichEditView.render(c1, small, 18, 240, 56, 400, 0, null);
+        El smallRe = smallTree.children.get(1);                 // full: RichEdit directly
+        int smallCount = spanCount((byte[]) smallRe.props.get(PropId.SPANS));
+        assertTrue(smallCount >= 100, "full render must include all lines, got " + smallCount);
+
+        // huge file (> FULL_RENDER_MAX) -> viewport > content > [topSpacer, re, bottomSpacer]
+        EditorModel huge = EditorModel.of(lines(2000));
+        RichEditController c2 = new RichEditController(); c2.lineHeight = 24;
+        El hugeTree = RichEditView.render(c2, huge, 18, 240, 56, 400, 0, null);
+        El viewport = hugeTree.children.get(1);
+        El content = viewport.children.get(0);
+        assertEquals(3, content.children.size(), "virtualized content = topSpacer + re + bottomSpacer");
+        El hugeRe = content.children.get(1);
+        int hugeCount = spanCount((byte[]) hugeRe.props.get(PropId.SPANS));
+        assertTrue(hugeCount < 200, "virtualized render must be bounded, got " + hugeCount);
+        assertTrue(hugeCount < smallCount, "huge file renders far fewer spans than the small full doc");
+    }
+
+    private static String lines(int n) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < n; i++) { sb.append('x'); if (i < n - 1) sb.append('\n'); }
+        return sb.toString();
+    }
+
+    private static int spanCount(byte[] blob) {
+        return (blob[2] & 0xFF) | ((blob[3] & 0xFF) << 8);   // ver,pad,count u16 LE
+    }
 }
