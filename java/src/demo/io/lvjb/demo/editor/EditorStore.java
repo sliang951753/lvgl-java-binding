@@ -56,7 +56,7 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
         EditorState s = state.peek();
         EditorState.Builder b = s.toBuilder();
         for (Doc d : b.docs) { d.ctl.lineHeight = lineHeight; d.ctl.advance = advance; }
-        b.rev = s.rev + 1;
+        b.fontLineHeight = lineHeight; b.fontAdvance = advance;   // observable grid drives recomposition
         state.set(b.build());
     }
 
@@ -65,7 +65,6 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
         if (intent == null) return;
         EditorState s = state.peek();
         EditorState.Builder b = s.toBuilder();
-        b.rev = s.rev + 1;
 
         if (intent instanceof EditorIntent.OpenFile) {
             openFile(b, ((EditorIntent.OpenFile) intent).fileIndex);

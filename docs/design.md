@@ -2120,5 +2120,26 @@ wire IDs; per-type C vtable; facades stay state-only).
     base-only OK, ctest 3/3 (no C change). Verified live: Save toast, Go to Line 12 jump
     (Ln 12 Col 1), About dialog, OUTPUT panel with monospace simulated javac/java output.
 
+160. Reactive snapshot purified to a true value object (user item 2; guideline Rule 4 /
+    §5 "no manual *Version bump counters"). Removed the EditorState.rev counter and every
+    `b.rev = s.rev + 1` bump in the reducer. EditorState + Doc now implement equals/hashCode
+    over their OBSERVABLE fields only; State.set already dedupes by Objects.equals, so an
+    intent that changes nothing observable yields an equal snapshot and triggers no
+    recomposition — recomposition is driven purely by value change, no manual invalidation.
+    The performant mutable EditorModel buffers + RichEditController scroll handles remain
+    Store-owned RENDER CACHES excluded from identity; Doc.editSeq is the faithful content
+    version (bumped on every buffer mutation) that participates in equality, so equal
+    projections imply equal rendered content without copying the buffer (preserves the
+    zero-copy large-file path). The shared monospace grid (fontLineHeight/fontAdvance) was
+    moved INTO the snapshot so setFontMetrics produces a distinct snapshot that recomposes
+    (metrics are plain ctl fields, otherwise invisible to reactivity). Scroll recomposition
+    is unaffected: Host subscribes to every State.get() read during render, including
+    ctl.scrollLine inside RichEditView, so native scroll still re-renders the gutter without
+    a dispatch. Tests: replaced the rev test with 4 value-semantics contracts (no-op dedup
+    assertSame, distinct snapshots unequal, equal projections equal across independent
+    stores, unmodifiable docs) — 438 total. Gate: Java 438, ALL EXAMPLES OK, base-only OK,
+    ctest 3/3. Verified live: Go to Line places cursor + correct line spacing (short files
+    fit the viewport so no scroll is needed — correct scrollToCursor behavior).
+
 
 

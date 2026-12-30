@@ -7,6 +7,7 @@ import io.lvjb.ui.SyntaxHighlighter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 
 /**
  * Lesson 158: pure immutable UI state snapshot for the VSCode editor (MVI model).
@@ -42,6 +43,24 @@ public final class EditorState {
         Doc withCursor(int line, int col, int scroll, long seq) {
             return new Doc(name, lang, hl, model, ctl, line, col, scroll, seq);
         }
+
+        /**
+         * Value equality over the observable projections only (lesson 160, Rule 4). The
+         * mutable {@code model}/{@code ctl} are Store-owned render caches excluded from
+         * identity; {@code editSeq} is the faithful content version (incremented on every
+         * buffer mutation), so equal projections imply equal rendered content.
+         */
+        @Override public boolean equals(Object o) {
+            if (this == o) return true;
+            if (!(o instanceof Doc)) return false;
+            Doc d = (Doc) o;
+            return cursorLine == d.cursorLine && cursorCol == d.cursorCol
+                    && scrollLine == d.scrollLine && editSeq == d.editSeq
+                    && Objects.equals(name, d.name) && Objects.equals(lang, d.lang);
+        }
+        @Override public int hashCode() {
+            return Objects.hash(name, lang, cursorLine, cursorCol, scrollLine, editSeq);
+        }
     }
 
     public final List<Doc> docs;          // unmodifiable, in tab order
@@ -58,7 +77,8 @@ public final class EditorState {
     public final boolean aboutVisible;    // About modal open
     public final String bottomPanel;      // null, "output" (Run) or "terminal"
     public final String panelText;        // content shown in the bottom panel
-    public final long rev;                // reducer revision (distinct snapshot per dispatch)
+    public final int fontLineHeight;      // shared monospace grid (0 until FONT_METRICS measured)
+    public final int fontAdvance;
 
     private EditorState(Builder b) {
         this.docs = Collections.unmodifiableList(new ArrayList<>(b.docs));
@@ -75,13 +95,40 @@ public final class EditorState {
         this.aboutVisible = b.aboutVisible;
         this.bottomPanel = b.bottomPanel;
         this.panelText = b.panelText;
-        this.rev = b.rev;
+        this.fontLineHeight = b.fontLineHeight;
+        this.fontAdvance = b.fontAdvance;
     }
 
     public static EditorState initial() { return new Builder().build(); }
 
     /** The active document, or null when no tab is open. */
     public Doc activeDoc() { return active >= 0 && active < docs.size() ? docs.get(active) : null; }
+
+    /**
+     * Value equality over every observable field (lesson 160, Rule 4). {@code State.set}
+     * dedupes by {@code Objects.equals}, so an intent that changes nothing observable
+     * produces an equal snapshot and triggers no recomposition — no manual revision
+     * counter is needed. The performant buffers live in {@link Doc#model} (render caches)
+     * and are compared via their {@code editSeq} content version, not by reference.
+     */
+    @Override public boolean equals(Object o) {
+        if (this == o) return true;
+        if (!(o instanceof EditorState)) return false;
+        EditorState s = (EditorState) o;
+        return active == s.active && sidebarVisible == s.sidebarVisible
+                && keyboardVisible == s.keyboardVisible && readOnly == s.readOnly
+                && selecting == s.selecting && activity == s.activity
+                && gotoLineVisible == s.gotoLineVisible && aboutVisible == s.aboutVisible
+                && fontLineHeight == s.fontLineHeight && fontAdvance == s.fontAdvance
+                && Objects.equals(docs, s.docs) && Objects.equals(openMenu, s.openMenu)
+                && Objects.equals(toast, s.toast) && Objects.equals(gotoLineText, s.gotoLineText)
+                && Objects.equals(bottomPanel, s.bottomPanel) && Objects.equals(panelText, s.panelText);
+    }
+    @Override public int hashCode() {
+        return Objects.hash(docs, active, sidebarVisible, keyboardVisible, readOnly, selecting,
+                openMenu, activity, toast, gotoLineVisible, gotoLineText, aboutVisible,
+                bottomPanel, panelText, fontLineHeight, fontAdvance);
+    }
 
     Builder toBuilder() {
         Builder b = new Builder();
@@ -99,7 +146,8 @@ public final class EditorState {
         b.aboutVisible = aboutVisible;
         b.bottomPanel = bottomPanel;
         b.panelText = panelText;
-        b.rev = rev;
+        b.fontLineHeight = fontLineHeight;
+        b.fontAdvance = fontAdvance;
         return b;
     }
 
@@ -118,7 +166,8 @@ public final class EditorState {
         boolean aboutVisible = false;
         String bottomPanel = null;
         String panelText = "";
-        long rev = 0;
+        int fontLineHeight = 0;
+        int fontAdvance = 0;
         Builder() {}
         EditorState build() { return new EditorState(this); }
     }

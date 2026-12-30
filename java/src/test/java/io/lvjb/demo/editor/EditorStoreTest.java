@@ -152,11 +152,37 @@ class EditorStoreTest {
         assertEquals('X', s(st).activeDoc().model.lineText(0).charAt(0));
     }
 
-    @Test void revisionIncrementsAndDocsListIsUnmodifiable() {
+    @Test void snapshotIsValueObjectAndDedupsNoOp() {
         EditorStore st = new EditorStore();
-        long r0 = s(st).rev;
         st.dispatch(new EditorIntent.OpenFile(0));
-        assertTrue(s(st).rev > r0);
+        EditorState before = s(st);
+        st.dispatch(new EditorIntent.ActivateTab(0));   // no observable change
+        assertSame(before, s(st));                       // State.set deduped by value (Rule 4)
+        assertEquals(before, s(st));
+    }
+
+    @Test void distinctSnapshotsAreUnequal() {
+        EditorStore st = new EditorStore();
+        st.dispatch(new EditorIntent.OpenFile(0));
+        EditorState a = s(st);
+        st.dispatch(new EditorIntent.ToggleReadOnly());
+        EditorState b = s(st);
+        assertNotEquals(a, b);
+        assertNotSame(a, b);
+    }
+
+    @Test void equalProjectionsEqualAcrossIndependentStores() {
+        // value semantics: same observable content => equal snapshots, even though the
+        // underlying mutable buffers are distinct instances (render caches, not identity)
+        EditorStore a = new EditorStore(); a.dispatch(new EditorIntent.OpenFile(0));
+        EditorStore b = new EditorStore(); b.dispatch(new EditorIntent.OpenFile(0));
+        assertEquals(s(a), s(b));
+        assertEquals(s(a).hashCode(), s(b).hashCode());
+    }
+
+    @Test void docsListIsUnmodifiable() {
+        EditorStore st = new EditorStore();
+        st.dispatch(new EditorIntent.OpenFile(0));
         assertThrows(UnsupportedOperationException.class, () -> s(st).docs.add(null));
     }
 
