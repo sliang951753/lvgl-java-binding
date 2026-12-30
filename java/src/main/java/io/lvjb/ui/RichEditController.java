@@ -43,6 +43,9 @@ public final class RichEditController {
     /** Current top visible line. */
     public int scrollLine() { return scrollLine.get(); }
 
+    /** Whole lines fitting the viewport (set by RichEditView.render from FONT_METRICS). */
+    public int visibleCount() { return visibleCount; }
+
     /** The scroll-line State (read in a render lambda to subscribe to scroll changes). */
     public State<Integer> scrollLineState() { return scrollLine; }
 

@@ -40,14 +40,14 @@ if [ -d java/src/demo ]; then
     javac --release 11 -cp build/classes -d build/demo-classes \
         $(find java/src/demo -name '*.java')
 fi
-javac --release 11 -cp "build/classes:$JUNIT_JAR" -d build/test-classes \
+javac --release 11 -cp "build/classes:build/demo-classes:$JUNIT_JAR" -d build/test-classes \
     $(find java/src/test/java -name '*.java')
 
 echo "== java.base-only gate =="
 bash tools/check-base-only.sh build/classes
 
 echo "== JUnit =="
-java -jar "$JUNIT_JAR" execute -cp build/classes:build/test-classes \
+java -jar "$JUNIT_JAR" execute -cp build/classes:build/demo-classes:build/test-classes \
     --scan-classpath=build/test-classes --fail-if-no-tests
 
 echo "== codegen parser tests =="

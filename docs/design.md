@@ -2066,5 +2066,34 @@ wire IDs; per-type C vtable; facades stay state-only).
     + x/y; to vertical-center in a bar use align(LEFT_MID) + x offset. Gate: Java 416,
     ALL EXAMPLES OK (CodeEditorApp selftest), base-only OK, ctest 3/3 (no C change).
 
+158. CodeEditorApp rebuilt as a pure MVI app + multi-document + functional menus/buttons
+    (user: "菜单和按钮都没实现…编辑窗口需要多文档…设计模式遵循MVI"). Follows
+    docs/ui-architecture-guideline.md (UDF/MVI, Rules 1–6), mirroring the Schneider
+    ConfigStore/ConfigState/ConfigIntent trio:
+    - EditorState: immutable snapshot + Builder (toBuilder/build), unmodifiable docs list;
+      carries every observable field (open docs, active tab, openMenu, activity, sidebar/
+      keyboard/readOnly/selecting toggles, per-doc cursor/scroll/editSeq projections).
+    - EditorIntent: typed Java 11 interface hierarchy (OpenFile/ActivateTab/CloseTab/Key/
+      SetCursor/StartSelect/EndSelect/ToggleMenu/MenuAction/SetActivity/Toggle*/ScrollBy/
+      Undo/Redo/MetricsReady).
+    - EditorStore implements Store<EditorState,EditorIntent>: private State cell, ReadState
+      exposure, single dispatch reducer owning all invariants + cross-cutting policies
+      (editing/navigation dismiss the open menu; multi-doc open/activate/close; read-only
+      gating). The performant EditorModel buffers + RichEditController scroll handles are
+      domain objects owned by the Store; the snapshot carries their projections.
+    - EditorView: pure render(state, dispatch, W, H, files) — zero State.set, zero revision
+      bump, zero I/O. Functional drop-down menus (File/Edit/Selection/View/Go/Run/Terminal/
+      Help), multi-tab bar (activate + close x), activity-bar view switching, window
+      controls, status-bar toggles — every interaction dispatches a named intent.
+    Recomposition: State.set dedupes by Objects.equals; EditorState uses reference identity
+    (no equals override) so each dispatch's new snapshot notifies — no manual rev bump in
+    the view (Rule 4). Shared mono FONT_METRICS applied to all docs via Store.setFontMetrics.
+    Added RichEditController.visibleCount() public getter (cross-package reducer access).
+    Tests: 14 pure JUnit MVI contracts (no native) — run-java-tests.sh extended to compile
+    and run tests against build/demo-classes. Gate: Java 430, ALL EXAMPLES OK (MVI selftest:
+    multi-doc tabs, menu open/action-dismiss, read-only, keyboard, activity, close-tab),
+    base-only OK, ctest 3/3. Verified live: 3 tabs, File dropdown, Close Tab action switches
+    active doc + status-bar language.
+
 
 

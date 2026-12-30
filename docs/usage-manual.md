@@ -1021,3 +1021,34 @@ For VSCode-style icons register `"fa"` → `fa-solid-900.ttf` and use
 and x/y are offsets from it** — to center a glyph in a cell, wrap it in a
 positioned box and `align(CENTER)` the child inside; `align(CENTER)+x/y` on a bar
 child piles icons mid-bar or flies them off-screen (lesson 157).
+
+### 8.12 MVI multi-document editor (lesson 158)
+
+`CodeEditorApp` is a pure **MVI** app (see `ui-architecture-guideline.md`), the reference
+for complex screens. Four pieces, mirroring the Schneider `Config*` trio:
+
+```java
+EditorStore store = new EditorStore();                 // Store<EditorState, EditorIntent>
+store.dispatch(new EditorIntent.OpenFile(0));          // intents flow up
+// pure view: state flows down, every interaction dispatches an intent
+El root = EditorView.render(store.state().get(), store, W, H, store.files());
+```
+
+- **`EditorState`** — immutable snapshot + `Builder` (`toBuilder()`/`build()`), unmodifiable
+  `docs` list; carries open docs, active tab, `openMenu`, activity, toggles, and per-doc
+  cursor/scroll projections. No `equals` override → each dispatch's new instance notifies
+  `State.set` (which dedupes by `Objects.equals`), so **no manual revision bump** (Rule 4).
+- **`EditorIntent`** — typed Java 11 hierarchy (`OpenFile`, `ActivateTab`, `CloseTab`, `Key`,
+  `SetCursor`, `ToggleMenu`, `MenuAction`, `SetActivity`, `Toggle*`, `Undo`/`Redo`, …).
+- **`EditorStore`** — private `State` cell, exposes `ReadState`, single `dispatch` reducer
+  owns all invariants + cross-cutting policies (editing/navigation dismiss the open menu).
+  The performant `EditorModel` buffers + `RichEditController` scroll handles are domain
+  objects owned here; the snapshot carries their observable projections.
+- **`EditorView`** — pure `render(state, dispatch, W, H, files)`: zero `State.set`, zero I/O.
+  Functional drop-down menus, multi-tab bar (activate + close ×), activity-bar switching,
+  window controls and status-bar toggles all dispatch named intents.
+
+Multi-document: opening explorer files accumulates tabs; `ActivateTab`/`CloseTab` manage
+them; the active doc drives the editor, title bar and status-bar language. Shared monospace
+`FONT_METRICS` are applied to every doc via `store.setFontMetrics(...)`. The reducer is
+covered by pure JUnit contracts (`EditorStoreTest`, no native library).
