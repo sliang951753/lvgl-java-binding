@@ -2340,6 +2340,19 @@ wire IDs; per-type C vtable; facades stay state-only).
     clean 1px borders. Gate: 472/472 JUnit 5, java.base only OK, DEMO_SELFTEST=1 OK, live
     Win32 Light Mode screenshots visually verified completely flat.
 
+172. CodeEditorApp right-aligned gutter line numbers & exact StatusBar flyout alignment:
+    - RichEditView: gutter line-number labels now use StyleDescriptor.text(16,
+      LvTextAlign.ALIGN_RIGHT, 0, 0) with x=0, width=gutterW-10 so 1-digit and multi-digit
+      line numbers align cleanly on the right edge of the gutter.
+    - OverlaysView.statusFlyout: replaced stale hardcoded W-440/W-360 offsets with the exact
+      right-to-left StatusBarView pill coordinate formula (roX/langX/encX/indX) so INDENTATION,
+      FILE ENCODING, LANGUAGE MODE, and WRITE PROTECTION flyouts center directly above their
+      corresponding StatusBar buttons at any window width.
+    Gate: 472/472 JUnit 5, java.base only OK, DEMO_SELFTEST=1 OK; end-to-end live Win32 test
+    against M:\TestCodeEditor verified creating .py/.md files, editing, smooth scrolling,
+    right-aligned 1..63 line numbers, centered StatusBar flyout, and Find & Replace All
+    ("Replaced 61 match(es)").
+
 
 
 

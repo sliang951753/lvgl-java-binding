@@ -118,11 +118,14 @@ public final class RichEditView {
         int gutFirst = Math.max(0, scrollPx / lh);
         int gutLast = Math.min(lineCount, (scrollPx + viewportH + lh - 1) / lh);
 
-        // gutter: visible line numbers aligned pixel-for-pixel with native scrollY
+        // gutter: visible line numbers right-aligned and aligned pixel-for-pixel with native scrollY
+        byte[] gutterRightStyle = io.lvjb.runtime.StyleDescriptor.text(
+                16, io.lvjb.generated.LvTextAlign.ALIGN_RIGHT, 0, 0);
         List<El> gutter = new ArrayList<>();
         for (int l = gutFirst; l < gutLast; l++) {
-            gutter.add(El.label().x(6).y(l * lh - scrollPx)
-                    .width(gutterW - 12).height(lh)
+            gutter.add(El.label().x(0).y(l * lh - scrollPx)
+                    .width(gutterW - 10).height(lh)
+                    .textStyle(gutterRightStyle)
                     .text(String.valueOf(l + 1)).textColor(l == curLine ? ctl.gutterActive : ctl.gutterText));
         }
 

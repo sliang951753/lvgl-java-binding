@@ -407,6 +407,12 @@ public final class OverlaysView {
         String which = s.statusFlyout;
         List<El> rows = new ArrayList<>();
         int fw = 260, fh = 180, fx = 10;
+        // Exact StatusBar right-to-left pill positions (mirrors StatusBarView.render)
+        int roW = s.readOnly ? 124 : 118;
+        int roX = W - 8 - roW;
+        int langX = roX - 84 - 96 - 88;
+        int encX = langX - 72;
+        int indX = encX - 84;
 
         if ("branch".equals(which)) {
             fx = 8; fw = 250;
@@ -425,7 +431,7 @@ public final class OverlaysView {
                     .children(FluentTokens.uiBoldLabel("+ Create New Branch", 11, t.accentOnBrand).align(LvAlign.CENTER)));
             fh = ry + 44;
         } else if ("indent".equals(which)) {
-            fx = W - 440; fw = 230;
+            fw = 230; fx = indX + 40 - fw / 2;
             rows.add(FluentTokens.uiBoldLabel("INDENTATION", 11, t.textSecondary).x(12).y(10));
             Doc d = s.activeDoc();
             int curSp = d != null ? d.indentSpaces : 4;
@@ -440,7 +446,7 @@ public final class OverlaysView {
                     () -> dispatch.accept(new EditorIntent.SetIndent(4, false))));
             fh = 158;
         } else if ("encoding".equals(which)) {
-            fx = W - 360; fw = 220;
+            fw = 220; fx = encX + 34 - fw / 2;
             rows.add(FluentTokens.uiBoldLabel("FILE ENCODING", 11, t.textSecondary).x(12).y(10));
             Doc d = s.activeDoc();
             String enc = d != null ? d.encoding : "UTF-8";
@@ -453,7 +459,7 @@ public final class OverlaysView {
             }
             fh = ry + 8;
         } else if ("language".equals(which)) {
-            fx = W - 360; fw = 240;
+            fw = 240; fx = langX + 42 - fw / 2;
             rows.add(FluentTokens.uiBoldLabel("SELECT LANGUAGE MODE", 11, t.textSecondary).x(12).y(10));
             Doc d = s.activeDoc();
             String curLang = d != null ? d.lang : "Plain Text";
@@ -466,7 +472,7 @@ public final class OverlaysView {
             }
             fh = ry + 8;
         } else if ("readonly".equals(which)) {
-            fx = W - 280; fw = 268; fh = 136;
+            fw = 268; fx = W - 8 - fw; fh = 136;
             rows.add(FluentTokens.uiBoldLabel("WRITE PROTECTION", 11, t.textSecondary).x(12).y(10));
             rows.add(FluentTokens.uiLabel(
                     s.readOnly ? "Editor is locked (Read-only ON)." : "Editor is writable (Read-only OFF).",
