@@ -340,8 +340,9 @@ public final class OverlaysView {
         int col = d != null ? d.cursorCol : 4;
 
         int listW = 268, docW = 304;
-        int itemCount = Math.min(s.intelliSenseItems.size(), 6);
-        int listH = itemCount * 32 + 8;
+        int totalItems = s.intelliSenseItems.size();
+        int visibleRows = Math.min(totalItems, 6);
+        int listH = visibleRows * 32 + 10;
         int docH = Math.max(142, listH);
 
         int px = Math.max(8, Math.min(W - listW - 12, editorX + 60 + col * adv));
@@ -351,8 +352,9 @@ public final class OverlaysView {
         int py = (belowY + listH <= maxBottom) ? belowY
                 : (aboveY >= FluentTokens.TITLE_H + 4 ? aboveY : Math.max(FluentTokens.TITLE_H + 4, maxBottom - listH));
 
+        int rowW = listW - 12;
         List<El> rows = new ArrayList<>();
-        for (int i = 0; i < itemCount; i++) {
+        for (int i = 0; i < totalItems; i++) {
             final int idx = i;
             IntelliSenseProvider.Item it = s.intelliSenseItems.get(i);
             boolean sel = i == s.intelliSenseSelected;
@@ -365,20 +367,21 @@ public final class OverlaysView {
                     sel ? t.accentPrimary : t.textSecondary).x(10).y(0).align(LvAlign.LEFT_MID));
             String lbl = it.label.length() > 22 ? (it.label.substring(0, 20) + "..") : it.label;
             rk.add(FluentTokens.monoLabel(lbl, 12, sel ? t.textPrimary : t.textSecondary)
-                    .x(26).y(0).width(listW - 94).align(LvAlign.LEFT_MID));
+                    .x(26).y(0).width(rowW - 90).align(LvAlign.LEFT_MID));
             rk.add(FluentTokens.uiLabel(it.returnType, 10, t.textDisabled)
-                    .x(listW - 64).y(0).align(LvAlign.LEFT_MID));
+                    .x(rowW - 60).y(0).align(LvAlign.LEFT_MID));
 
-            rows.add(El.button().x(4).y(4 + i * 32).width(listW - 8).height(30)
+            rows.add(El.button().width(rowW).height(30)
                     .bgColor(sel ? t.fillSelected : t.surfaceFlyout)
                     .borderWidth(sel ? 1 : 0).borderColor(t.accentPrimary).radius(4).padAll(0)
                     .onClicked(() -> dispatch.accept(new EditorIntent.AcceptIntelliSense(idx)))
                     .children(rk.toArray(new El[0])));
         }
 
-        El listCard = El.box().x(px).y(py).width(listW).height(listH)
+        El listCard = El.column(2).x(px).y(py).width(listW).height(listH)
                 .bgColor(t.surfaceFlyout).borderWidth(1).borderColor(t.strokeFlyout)
-                .radius(FluentTokens.RADIUS_CARD).padAll(0).scrollable(false)
+                .radius(FluentTokens.RADIUS_CARD).padAll(4)
+                .scrollable(true).scrollMode(DIR_VER).scrollOnFocus(false)
                 .children(rows.toArray(new El[0]));
 
         // Documentation Flyout next to listCard (auto-flip left if right overflows; clamp Y)
@@ -388,7 +391,8 @@ public final class OverlaysView {
                 Math.max(0, Math.min(s.intelliSenseSelected, s.intelliSenseItems.size() - 1)));
         El docCard = El.box().x(docX).y(docY).width(docW).height(docH)
                 .bgColor(t.surfaceFlyout).borderWidth(1).borderColor(t.strokeFlyout)
-                .radius(FluentTokens.RADIUS_CARD).padAll(0).scrollable(false)
+                .radius(FluentTokens.RADIUS_CARD).padAll(0)
+                .scrollable(true).scrollMode(DIR_VER).scrollOnFocus(false)
                 .children(
                         FluentTokens.monoLabel(selItem.label + " : " + selItem.returnType, 12, t.accentPrimary)
                                 .x(12).y(10).width(docW - 24),

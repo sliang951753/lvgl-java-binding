@@ -2324,6 +2324,13 @@ wire IDs; per-type C vtable; facades stay state-only).
     markdownHighlighterAndIntelliSenseWorkEndToEnd, currentLineBandTracksSubLineScrollOffset).
     Gate: 472/472 JUnit 5, java.base only OK, DEMO_SELFTEST=1 OK, live Win32 visual check OK.
 
+170. CodeEditorApp scrollable IntelliSense completion & documentation popup:
+    OverlaysView.intelliSensePopup previously truncated completions to 6 items and set
+    scrollable(false). Converted listCard to a vertically scrollable El.column(2) (DIR_VER,
+    capped at 6 visible rows) rendering all s.intelliSenseItems, and enabled vertical scroll
+    on docCard as well. Gate: 472/472 JUnit 5, java.base only OK, DEMO_SELFTEST=1 OK,
+    live Win32 drag-scroll verified scrolling from document headings to Markdown snippets.
+
 
 
 
