@@ -59,15 +59,22 @@ public final class RichEditView {
         ctl.visibleCount = vc;
         int first = clampScroll(ctl.scrollLine.get(), lineCount, vc);
         int last = Math.min(first + vc, lineCount);
+        // Overscan: render extra lines above/below the snapped window so the partial
+        // lines at the viewport's top/bottom edges (continuous native scroll between line
+        // boundaries) are covered — eliminates edge flicker (lesson 148).
+        final int overscan = 2;
+        int renderFirst = Math.max(0, first - overscan);
+        int renderLast = Math.min(lineCount, last + overscan);
+        int renderCount = renderLast - renderFirst;
 
-        // visible-window spans (tokens per line + newline separators)
+        // rendered-window spans (tokens per line + newline separators)
         List<String> texts = new ArrayList<>();
         List<Integer> argbs = new ArrayList<>(), sizes = new ArrayList<>(), flags = new ArrayList<>();
-        for (int l = first; l < last; l++) {
+        for (int l = renderFirst; l < renderLast; l++) {
             for (EditorModel.Span sp : m.lineSpans(l)) {
                 texts.add(sp.text); argbs.add(sp.argb); sizes.add(fontSize); flags.add(sp.flags);
             }
-            if (l < last - 1) { texts.add("\n"); argbs.add(0xFFCDD6F4); sizes.add(fontSize); flags.add(0); }
+            if (l < renderLast - 1) { texts.add("\n"); argbs.add(0xFFCDD6F4); sizes.add(fontSize); flags.add(0); }
         }
         if (texts.isEmpty()) { texts.add(" "); argbs.add(0xFFCDD6F4); sizes.add(fontSize); flags.add(0); }
         int n = texts.size();
@@ -83,16 +90,16 @@ public final class RichEditView {
                     .text(String.valueOf(l + 1)).textColor(0xFF585B70));
         }
 
-        // window-relative cursor + selection
-        int relCur = m.cursorLine() - first;
-        boolean curVisible = relCur >= 0 && relCur < vc;
+        // window-relative cursor + selection (relative to the rendered window start)
+        int relCur = m.cursorLine() - renderFirst;
+        boolean curVisible = relCur >= 0 && relCur < renderCount;
         List<int[]> relSel = new ArrayList<>();
         for (int[] r : m.selectionRects()) {
-            int rel = r[0] - first;
-            if (rel >= 0 && rel < vc) relSel.add(new int[]{rel, r[1], r[2]});
+            int rel = r[0] - renderFirst;
+            if (rel >= 0 && rel < renderCount) relSel.add(new int[]{rel, r[1], r[2]});
         }
 
-        El re = El.richEdit().width(contentW).height(Math.max(lh, (last - first) * lh))
+        El re = El.richEdit().width(contentW).height(Math.max(lh, renderCount * lh))
                 .padAll(0).bgColor(0xFF1E1E2E).fontFamily("mono")
                 .spans(spansBlob)
                 .cursorPos(Display.cursorPos(Math.max(0, relCur), m.cursorCol(), curVisible, fontSize))
@@ -101,9 +108,9 @@ public final class RichEditView {
         if (onKey != null) re = re.onKey(onKey);
         if (metricsPull > 0) re = re.fontMetrics(metricsPull);
 
-        // content = topSpacer + visible RichEdit + bottomSpacer (full document height)
-        El topSpacer = El.box().width(contentW).height(first * lh).scrollable(false);
-        El bottomSpacer = El.box().width(contentW).height(Math.max(0, (lineCount - last) * lh)).scrollable(false);
+        // content = topSpacer + rendered RichEdit + bottomSpacer (full document height)
+        El topSpacer = El.box().width(contentW).height(renderFirst * lh).scrollable(false);
+        El bottomSpacer = El.box().width(contentW).height(Math.max(0, (lineCount - renderLast) * lh)).scrollable(false);
         El content = El.column(0).width(contentW).height(Layout.contentSize())
                 .padAll(0).scrollable(false)
                 .children(topSpacer, re, bottomSpacer);

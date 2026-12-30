@@ -1894,5 +1894,18 @@ wire IDs; per-type C vtable; facades stay state-only).
     confirms native scroll works for real input. No C/wire change (SCROLL/SCROLL_TO existed).
     Gate: Java 400/400, base-only OK, ALL EXAMPLES OK, ctest 3/3.
 
+148. RichEdit B5 FIX — edge flicker (user-reported: top/bottom edges flicker while scrolling).
+    Root cause: the virtualized window snaps to line boundaries (scrollLine = round(sy/lh))
+    but native scroll is CONTINUOUS, so the partial line at the viewport's top/bottom edge
+    fell in the blank spacer region (not rendered) -> blank strips flickering as scroll
+    crossed line boundaries. FIX: overscan — render 2 extra lines above AND below the
+    snapped window (renderFirst = max(0, first-2), renderLast = min(lineCount, last+2));
+    topSpacer = renderFirst*lh, bottomSpacer = (lineCount-renderLast)*lh, RichEdit height =
+    renderCount*lh; cursor/selection are relative to renderFirst (not first). The gutter
+    still shows the snapped visible window [first,last). Verified live: deep-scroll top edge
+    shows a rendered partial '}' (text present, clipped by border), bottom edge a rendered
+    line — no blank strips. Java-only (RichEditView), no C/wire change. Gate: Java 400/400,
+    base-only OK, ALL EXAMPLES OK, ctest 3/3.
+
 
 
