@@ -18,6 +18,9 @@ import java.util.function.Consumer;
 public final class EditorView {
     private EditorView() {}
 
+    private static final java.util.concurrent.atomic.AtomicInteger ROOT_NODE_ID =
+            new java.util.concurrent.atomic.AtomicInteger(0);
+
     public static El render(EditorState s, Consumer<EditorIntent> dispatch, int W, int H,
                             EditorStore.FileEntry[] files) {
         return io.lvjb.ui.FocusGroupScope.provide(1, () -> {
@@ -52,9 +55,16 @@ public final class EditorView {
             }
             kids.add(StatusBarView.render(s, dispatch, W, H, t));
 
-            // Optional draggable floating native virtual keyboard (status-bar toggle)
+            // Mutually exclusive Flyouts & Modals
+            OverlaysView.appendOverlays(s, dispatch, W, H, editorX, topY + FluentTokens.TAB_H, editorW, t, kids);
+
+            // Optional draggable floating native virtual keyboard (ALWAYS top Z-order so it works over Find/Modals/Search!)
             Doc activeDoc = s.activeDoc();
-            if (s.keyboardVisible && activeDoc != null && activeDoc.ctl.editorNode != null) {
+            int kbTargetId = ROOT_NODE_ID.get();
+            if (kbTargetId <= 0 && activeDoc != null && activeDoc.ctl.editorNode != null) {
+                kbTargetId = activeDoc.ctl.editorNode.id();
+            }
+            if (s.keyboardVisible && kbTargetId > 0) {
                 int kbW = Math.min(760, Math.max(460, editorW - 24));
                 int kbHeaderH = 30;
                 int kbTotalH = kbHeaderH + FluentTokens.KB_H + 2;
@@ -91,7 +101,7 @@ public final class EditorView {
 
                 El keyboard = El.keyboard().width(kbW - 2).height(FluentTokens.KB_H).fontSize(16)
                         .floating(true).align(LvAlign.BOTTOM_MID)
-                        .kbTarget(activeDoc.ctl.editorNode.id())
+                        .kbTarget(kbTargetId)
                         .kbMode(io.lvjb.generated.LvKeyboardMode.MODE_TEXT_LOWER);
 
                 kids.add(El.box().x(kbX).y(kbY).width(kbW).height(kbTotalH)
@@ -100,11 +110,10 @@ public final class EditorView {
                         .children(dragHandle, closeBtn, keyboard));
             }
 
-            // Mutually exclusive Flyouts & Modals (top Z-order)
-            OverlaysView.appendOverlays(s, dispatch, W, H, editorX, topY + FluentTokens.TAB_H, editorW, t, kids);
-
             return El.box().width(W).height(H).bgColor(t.surfaceBase).padAll(0)
                     .borderWidth(0).radius(0).scrollable(false)
+                    .ref(n -> ROOT_NODE_ID.set(n == null ? 0 : n.id()))
+                    .onKey(k -> dispatch.accept(new EditorIntent.VirtualKey(k)))
                     .children(kids.toArray(new El[0]));
         });
     }

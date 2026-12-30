@@ -257,6 +257,7 @@ public final class OverlaysView {
                 .children(El.textArea().key("find-input").x(4).y(2).width(134).height(24).oneLine(true)
                         .text(s.findQuery).bgColor(t.surfaceInput).textColor(t.textPrimary)
                         .borderWidth(0).padAll(2).focusable().autoFocus(1)
+                        .onFocused(() -> dispatch.accept(new EditorIntent.SetInputFocus("find")))
                         .onTextChanged(v -> dispatch.accept(new EditorIntent.UpdateFindQuery(v)))
                         .onKey(k -> {
                             if (k == io.lvjb.ui.KeyCode.ENTER) dispatch.accept(new EditorIntent.FindStep(1));
@@ -290,6 +291,7 @@ public final class OverlaysView {
                     .children(El.textArea().key("replace-input").x(4).y(2).width(214).height(24).oneLine(true)
                             .text(s.replaceQuery).bgColor(t.surfaceInput).textColor(t.textPrimary)
                             .borderWidth(0).padAll(2).focusable()
+                            .onFocused(() -> dispatch.accept(new EditorIntent.SetInputFocus("replace")))
                             .onTextChanged(v -> dispatch.accept(new EditorIntent.UpdateReplaceQuery(v)))
                             .onKey(k -> {
                                 if (k == io.lvjb.ui.KeyCode.ENTER) dispatch.accept(new EditorIntent.ReplaceCurrent());

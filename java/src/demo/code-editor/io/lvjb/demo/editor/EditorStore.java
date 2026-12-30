@@ -56,6 +56,7 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
     private int terminalHistoryPos = -1;
     private boolean kbDragging = false;
     private int kbDragOffX = 0, kbDragOffY = 0;
+    private String inputFocus = "editor"; // "editor", "find", "replace", "sidebarSearch", "terminal"
 
     public EditorStore() { this(new InMemoryFileOps()); }
 
@@ -167,6 +168,11 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
         } else if (intent instanceof EditorIntent.EndDragKeyboard) {
             kbDragging = false;
             return;
+        } else if (intent instanceof EditorIntent.SetInputFocus) {
+            inputFocus = ((EditorIntent.SetInputFocus) intent).target;
+            return;
+        } else if (intent instanceof EditorIntent.VirtualKey) {
+            handleVirtualKey(b, s, ((EditorIntent.VirtualKey) intent).keyCode);
         } else if (intent instanceof EditorIntent.OpenNewFileDialog) {
             clearAllOverlays(b);
             b.newFileVisible = true;
@@ -184,6 +190,7 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
             handleTerminalKey(b, ((EditorIntent.TerminalKey) intent).keyCode);
         } else if (intent instanceof EditorIntent.FocusTerminal) {
             b.terminalFocusSeq++;
+            inputFocus = "terminal";
         } else if (intent instanceof EditorIntent.UpdateTerminalInput) {
             b.terminalInput = ((EditorIntent.UpdateTerminalInput) intent).input;
         } else if (intent instanceof EditorIntent.RunTerminalCommand) {
@@ -214,6 +221,7 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
             b.openMenu = null; b.statusFlyout = null; b.contextMenuFileIndex = -1; b.toast = null;
             handleKey(b, ((EditorIntent.Key) intent).keyCode);
         } else if (intent instanceof EditorIntent.SetCursor) {
+            inputFocus = "editor";
             EditorIntent.SetCursor sc = (EditorIntent.SetCursor) intent;
             int idx = activeIndex(b);
             Doc d = docAt(b, idx);
@@ -238,6 +246,7 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
             clearTransientOverlays(b);
             b.activity = idx;
             b.sidebarVisible = true;
+            inputFocus = (idx == 1) ? "sidebarSearch" : "editor";
             if (idx == 2 && fileOps.isRealFilesystem()) refreshGitInfo(b);
         } else if (intent instanceof EditorIntent.ToggleSidebar) {
             b.sidebarVisible = !s.sidebarVisible; clearTransientOverlays(b);
@@ -313,11 +322,11 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
             Doc d = active(b); if (d != null) d.ctl.focusSeq++;
         } else if (intent instanceof EditorIntent.TogglePanel) {
             String which = ((EditorIntent.TogglePanel) intent).which;
-            if (which.equals(s.bottomPanel)) { b.bottomPanel = null; b.panelMaximized = false; }
+            if (which.equals(s.bottomPanel)) { b.bottomPanel = null; b.panelMaximized = false; inputFocus = "editor"; }
             else {
                 b.bottomPanel = which;
                 b.panelText = panelContent(b, which);
-                if ("terminal".equals(which)) b.terminalFocusSeq++;
+                if ("terminal".equals(which)) { b.terminalFocusSeq++; inputFocus = "terminal"; }
             }
         } else if (intent instanceof EditorIntent.TogglePanelMaximize) {
             if (b.bottomPanel != null) b.panelMaximized = !b.panelMaximized;
@@ -374,11 +383,13 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
             clearTransientOverlays(b);
             b.findOpen = true;
             b.replaceOpen = withRep;
+            inputFocus = "find";
             recomputeFindMatches(b, false);
         } else if (intent instanceof EditorIntent.CloseFind) {
             b.findOpen = false; b.replaceOpen = false;
             b.findMatchCount = 0; b.findMatchIndex = -1;
             clearFindHighlights(b);
+            inputFocus = "editor";
             Doc d = active(b); if (d != null) d.ctl.focusSeq++;
         } else if (intent instanceof EditorIntent.UpdateFindQuery) {
             b.findQuery = ((EditorIntent.UpdateFindQuery) intent).query;
@@ -683,6 +694,134 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
     }
 
     // --- overlay hygiene ----------------------------------------------------
+    private static String applyTextKey(String cur, int keyCode) {
+        String s = cur == null ? "" : cur;
+        if (keyCode == KeyCode.BACKSPACE) {
+            return s.isEmpty() ? s : s.substring(0, s.length() - 1);
+        }
+        if (keyCode >= 32 && keyCode <= 126) {
+            return s + (char) keyCode;
+        }
+        return s;
+    }
+
+    private void handleVirtualKey(EditorState.Builder b, EditorState s, int keyCode) {
+        if (keyCode == KeyCode.ESC) {
+            if (b.commandPaletteOpen || b.fileBrowserMode != null || b.newFileVisible
+                    || b.gotoLineVisible || b.aboutVisible) {
+                clearAllOverlays(b);
+                inputFocus = "editor";
+            } else if (b.renamingFileIndex >= 0) {
+                b.renamingFileIndex = -1; b.renameText = "";
+                inputFocus = "editor";
+            } else if (b.findOpen) {
+                b.findOpen = false; b.replaceOpen = false;
+                b.findMatchCount = 0; b.findMatchIndex = -1;
+                clearFindHighlights(b);
+                inputFocus = "editor";
+            } else {
+                b.keyboardVisible = false;
+            }
+            return;
+        }
+        // 1. Active modal dialogs take top focus priority
+        if (b.commandPaletteOpen) {
+            if (keyCode == KeyCode.ENTER || keyCode == 13) {
+                List<CommandEntry> m = filterCommands(b.commandQuery, b.workspaceNames);
+                if (!m.isEmpty()) {
+                    int idx = Math.max(0, Math.min(b.commandSelectedIndex, m.size() - 1));
+                    clearAllOverlays(b);
+                    executePaletteCommand(b, m.get(idx).id);
+                }
+            } else if (keyCode == KeyCode.UP || keyCode == KeyCode.DOWN) {
+                int total = filterCommands(b.commandQuery, b.workspaceNames).size();
+                if (total > 0) b.commandSelectedIndex = Math.floorMod(
+                        b.commandSelectedIndex + (keyCode == KeyCode.DOWN ? 1 : -1), total);
+            } else {
+                b.commandQuery = applyTextKey(b.commandQuery, keyCode);
+                b.commandSelectedIndex = 0;
+            }
+            return;
+        }
+        if (b.fileBrowserMode != null) {
+            if (keyCode == KeyCode.ENTER || keyCode == 13) {
+                String p = b.browserPathInput == null ? "" : b.browserPathInput.trim();
+                clearAllOverlays(b);
+                if (!p.isEmpty()) openLocalPath(b, p);
+            } else {
+                b.browserPathInput = applyTextKey(b.browserPathInput, keyCode);
+            }
+            return;
+        }
+        if (b.newFileVisible) {
+            if (keyCode == KeyCode.ENTER || keyCode == 13) confirmNewFile(b);
+            else b.newFileName = applyTextKey(b.newFileName, keyCode);
+            return;
+        }
+        if (b.gotoLineVisible) {
+            if (keyCode == KeyCode.ENTER || keyCode == 13) {
+                int idx = activeIndex(b);
+                Doc d = docAt(b, idx);
+                if (d != null && !b.gotoLineText.isEmpty()) {
+                    int line;
+                    try { line = Integer.parseInt(b.gotoLineText); } catch (NumberFormatException e) { line = 1; }
+                    line = Math.max(1, Math.min(line, d.model.lineCount()));
+                    d.model.setCursor(line - 1, 0, false);
+                    int vc = Math.max(1, d.ctl.visibleCount());
+                    d.ctl.scrollToLine(RichEditView.scrollToCursor(d.ctl.scrollLine(), line - 1, d.model.lineCount(), vc));
+                    syncDoc(b, idx, false);
+                    b.toast = "Ln " + line;
+                }
+                b.gotoLineVisible = false; b.gotoLineText = "";
+            } else if (keyCode == KeyCode.BACKSPACE) {
+                if (!b.gotoLineText.isEmpty()) b.gotoLineText = b.gotoLineText.substring(0, b.gotoLineText.length() - 1);
+            } else if (keyCode >= '0' && keyCode <= '9' && b.gotoLineText.length() < 6) {
+                b.gotoLineText = b.gotoLineText + (char) keyCode;
+            }
+            return;
+        }
+        if (b.renamingFileIndex >= 0) {
+            if (keyCode == KeyCode.ENTER || keyCode == 13) commitRename(b);
+            else b.renameText = applyTextKey(b.renameText, keyCode);
+            return;
+        }
+        // 2. Find & Replace widget
+        if (b.findOpen && ("find".equals(inputFocus) || "replace".equals(inputFocus))) {
+            if ("replace".equals(inputFocus) && b.replaceOpen) {
+                if (keyCode == KeyCode.ENTER || keyCode == 13) replaceCurrentMatch(b);
+                else b.replaceQuery = applyTextKey(b.replaceQuery, keyCode);
+            } else {
+                if (keyCode == KeyCode.ENTER || keyCode == 13) stepFindMatch(b, 1);
+                else {
+                    b.findQuery = applyTextKey(b.findQuery, keyCode);
+                    recomputeFindMatches(b, true);
+                }
+            }
+            return;
+        }
+        // 3. Sidebar cross-file Search
+        if (b.sidebarVisible && b.activity == 1 && "sidebarSearch".equals(inputFocus)) {
+            if (keyCode == KeyCode.ENTER || keyCode == 13) {
+                if (!b.searchResults.isEmpty()) {
+                    SearchHit first = b.searchResults.get(0);
+                    jumpToLocation(b, first.fileName, first.line, first.col);
+                    inputFocus = "editor";
+                }
+            } else {
+                b.searchQuery = applyTextKey(b.searchQuery, keyCode);
+                recomputeSidebarSearch(b);
+            }
+            return;
+        }
+        // 4. Terminal console
+        if ("terminal".equals(b.bottomPanel) && "terminal".equals(inputFocus)) {
+            handleTerminalKey(b, keyCode);
+            return;
+        }
+        // 5. Active code editor
+        handleKey(b, keyCode);
+    }
+
     private void clearTransientOverlays(EditorState.Builder b) {
         b.openMenu = null;
         b.statusFlyout = null;

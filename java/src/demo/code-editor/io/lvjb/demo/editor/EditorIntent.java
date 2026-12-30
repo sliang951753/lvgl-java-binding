@@ -122,6 +122,18 @@ public interface EditorIntent {
     }
     final class EndDragKeyboard implements EditorIntent {}
 
+    /** Track which text surface currently holds input focus ("editor", "find", "replace", "sidebarSearch", "terminal"). */
+    final class SetInputFocus implements EditorIntent {
+        public final String target;
+        public SetInputFocus(String target) { this.target = target == null ? "editor" : target; }
+    }
+
+    /** Key press coming from the floating virtual keyboard; routed to the active focused input. */
+    final class VirtualKey implements EditorIntent {
+        public final int keyCode;
+        public VirtualKey(int keyCode) { this.keyCode = keyCode; }
+    }
+
     // --- Explorer inline rename & context menu (Module A) ---
     final class OpenContextMenu implements EditorIntent {
         public final int fileIndex;

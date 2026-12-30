@@ -2281,6 +2281,23 @@ wire IDs; per-type C vtable; facades stay state-only).
     Gate: 468/468 JUnit 5, java.base only OK, DEMO_SELFTEST=1 OK, live Win32 drag
     visually verified moving (423,520) -> (73,205).
 
+168. CodeEditorApp virtual keyboard focus-aware routing (Find/Replace, Sidebar Search, Modals,
+    Terminal, Editor):
+    Previously El.keyboard().kbTarget(...) was hardcoded to activeDoc.ctl.editorNode.id(), so
+    tapping virtual keyboard keys while Find, Sidebar Search, Command Palette, New File, Open
+    Folder, Rename, or Terminal was focused typed into the code editor (or nowhere when on the
+    Welcome screen). Fix (zero C/LVGL edits): EditorView captures the root El.box() node id
+    (null-safe on unmount!) as the permanent kbTarget + attaches .onKey(VirtualKey), and places
+    the draggable keyboard card AFTER OverlaysView.appendOverlays so it floats above modals/find.
+    EditorStore tracks inputFocus ("editor"|"find"|"replace"|"sidebarSearch"|"terminal", updated
+    via SetInputFocus on textArea focus and panel/find/activity transitions) and routes
+    EditorIntent.VirtualKey to the active modal, Find/Replace, Sidebar Search, Terminal, or
+    RichEdit with live query/match updates.
+    Tests: +1 JUnit 5 contract (virtualKeyboardRoutesToFocusedFindReplaceSidebarPaletteAndEditor).
+    Gate: 469/469 JUnit 5, java.base only OK, DEMO_SELFTEST=1 OK, live Win32 visual check
+    verified tapping virtual keyboard keys types into Find ("fir" -> 1/3) and Sidebar Search
+    ("hc" -> 25 results) without touching editor content.
+
 
 
 

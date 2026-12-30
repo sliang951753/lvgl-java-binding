@@ -174,6 +174,7 @@ public final class SideBarView {
                         El.textArea().x(4).y(2).width(w - 54).height(24).oneLine(true)
                                 .text(s.searchQuery).bgColor(t.surfaceInput).textColor(t.textPrimary)
                                 .borderWidth(0).padAll(2).focusable().autoFocus(1)
+                                .onFocused(() -> dispatch.accept(new EditorIntent.SetInputFocus("sidebarSearch")))
                                 .onTextChanged(v -> dispatch.accept(new EditorIntent.UpdateSidebarSearch(v)))
                                 .onKey(k -> {
                                     if (k == io.lvjb.ui.KeyCode.ENTER && !s.searchResults.isEmpty()) {

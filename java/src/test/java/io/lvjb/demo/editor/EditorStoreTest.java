@@ -591,4 +591,42 @@ class EditorStoreTest {
         assertEquals(600, s(st).kbX);
         assertEquals(540, s(st).kbY);
     }
+
+    @Test void virtualKeyboardRoutesToFocusedFindReplaceSidebarPaletteAndEditor() {
+        EditorStore st = new EditorStore();
+        st.dispatch(new EditorIntent.OpenFile(0)); // Main.java
+        String initialText = s(st).activeDoc().model.text();
+
+        // 1. Find box open -> VirtualKey types into findQuery, NOT into editor!
+        st.dispatch(new EditorIntent.OpenFind(true));
+        for (char c : "count".toCharArray()) st.dispatch(new EditorIntent.VirtualKey(c));
+        assertEquals("count", s(st).findQuery);
+        assertTrue(s(st).findMatchCount >= 3);
+        assertEquals(initialText, s(st).activeDoc().model.text());
+
+        // 2. Focus Replace box -> VirtualKey types into replaceQuery
+        st.dispatch(new EditorIntent.SetInputFocus("replace"));
+        for (char c : "sum".toCharArray()) st.dispatch(new EditorIntent.VirtualKey(c));
+        assertEquals("sum", s(st).replaceQuery);
+
+        // 3. Close Find, switch to Sidebar Search -> VirtualKey types into searchQuery
+        st.dispatch(new EditorIntent.CloseFind());
+        st.dispatch(new EditorIntent.SetActivity(1));
+        for (char c : "Main".toCharArray()) st.dispatch(new EditorIntent.VirtualKey(c));
+        assertEquals("Main", s(st).searchQuery);
+        assertFalse(s(st).searchResults.isEmpty());
+
+        // 4. Command Palette open -> VirtualKey types into commandQuery
+        st.dispatch(new EditorIntent.OpenCommandPalette(""));
+        st.dispatch(new EditorIntent.VirtualKey('t'));
+        st.dispatch(new EditorIntent.VirtualKey('h'));
+        assertEquals("th", s(st).commandQuery);
+        st.dispatch(new EditorIntent.VirtualKey(KeyCode.ESC));
+        assertFalse(s(st).commandPaletteOpen);
+
+        // 5. Back to Editor -> VirtualKey types into active code document
+        st.dispatch(new EditorIntent.SetCursor(0, 0, false));
+        st.dispatch(new EditorIntent.VirtualKey('Z'));
+        assertTrue(s(st).activeDoc().model.lineText(0).startsWith("Z"));
+    }
 }
