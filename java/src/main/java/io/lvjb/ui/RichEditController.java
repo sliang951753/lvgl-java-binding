@@ -1,0 +1,56 @@
+package io.lvjb.ui;
+
+import io.lvjb.runtime.Node;
+import io.lvjb.runtime.PropId;
+
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+
+/**
+ * B5 fix (lesson 147): scroll handle for a {@link RichEditView} viewport, mirroring
+ * {@link LazyListController}. The viewport scrolls NATIVELY (wheel / drag / scrollbar /
+ * inertia); SCROLL feedback derives the visible window. {@link #scrollToLine} issues a
+ * relative {@link PropId#SCROLL_TO} command so buttons / cursor auto-scroll position the
+ * native scrollbar too (not just the Java window).
+ */
+public final class RichEditController {
+    Node viewport;
+    int scrollY;
+    /** Absolute Y last commanded (resynced from SCROLL feedback) for relative deltas. */
+    int commandedY;
+    /** Monospace line height (from FONT_METRICS); set before/at render. */
+    public int lineHeight = 24;
+    int lineCount;
+    int visibleCount = 1;
+
+    final State<Integer> scrollLine = State.of(0);
+
+    /** Current top visible line. */
+    public int scrollLine() { return scrollLine.get(); }
+
+    /** The scroll-line State (read in a render lambda to subscribe to scroll changes). */
+    public State<Integer> scrollLineState() { return scrollLine; }
+
+    /** Scroll so {@code line} is at the top of the viewport (clamped); positions the
+     *  native scrollbar via a relative SCROLL_TO command and updates the window. */
+    public void scrollToLine(int line) {
+        int max = Math.max(0, lineCount - visibleCount);
+        int clamped = Math.max(0, Math.min(line, max));
+        int target = clamped * lineHeight;
+        int delta = commandedY - target;   // lv_obj_scroll_by: positive = scroll up
+        commandedY = target;
+        if (scrollLine.get() != clamped) scrollLine.set(clamped);
+        if (viewport != null && delta != 0) {
+            ByteBuffer b = ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN);
+            b.putInt(0).putInt(delta).putInt(0);
+            viewport.command(PropId.SCROLL_TO, b.array());
+        }
+    }
+
+    /** Scroll by a number of lines (page up/down). */
+    public void scrollByLines(int deltaLines) {
+        scrollToLine(scrollLine.get() + deltaLines);
+    }
+
+    static int clamp(int v, int lo, int hi) { return v < lo ? lo : (v > hi ? hi : v); }
+}

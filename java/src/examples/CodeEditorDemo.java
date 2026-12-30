@@ -12,6 +12,7 @@ import io.lvjb.ui.EditorModel;
 import io.lvjb.ui.El;
 import io.lvjb.ui.Host;
 import io.lvjb.ui.KeyCode;
+import io.lvjb.ui.RichEditController;
 import io.lvjb.ui.RichEditView;
 import io.lvjb.ui.State;
 
@@ -19,11 +20,12 @@ import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 
 /**
- * Feature: RichEdit B5 (lesson 146) — a virtualized, scrolling, line-numbered code
- * editor demo. Only the visible window of lines is rendered (a 120-line file costs
- * the same as a screenful); FONT_METRICS supplies the monospace grid; the gutter
- * shows visible line numbers; cursor/selection are window-relative; auto-scroll
- * keeps the cursor visible.
+ * Feature: RichEdit B5 (lesson 146) + native-scroll fix (lesson 147) — a virtualized,
+ * scrolling, line-numbered code editor demo. Only the visible window of lines is
+ * rendered; the viewport scrolls NATIVELY (mouse wheel / drag / scrollbar / inertia)
+ * over a full-document-height spacer content; FONT_METRICS supplies the monospace grid;
+ * the gutter shows visible line numbers; cursor/selection are window-relative;
+ * auto-scroll keeps the cursor visible.
  *
  * Keys: arrows move (auto-scroll), HOME/END top/bottom, type/backspace/enter edit.
  * Buttons: PgUp/PgDn scroll a page, Undo/Redo. Resolution: -Dcodeeditor.width/height
@@ -57,13 +59,12 @@ public final class CodeEditorDemo {
         EventDispatcher dispatcher = new EventDispatcher();
         EditorModel model = EditorModel.of(sampleSource());
 
-        State<Integer> scrollLine = State.of(0);
-        State<Integer> lineHeight = State.of(24);      // provisional until FONT_METRICS pull
+        RichEditController ctl = new RichEditController();   // lineHeight provisional 24
         State<Integer> rev = State.of(0);
         State<Boolean> pulling = State.of(true);
 
         El.IntHandler keyHandler = k -> {
-            int vc = RichEditView.visibleCount(viewportH, lineHeight.get());
+            int vc = RichEditView.visibleCount(viewportH, ctl.lineHeight);
             if (k == KeyCode.LEFT) model.moveCursor(0, -1, false);
             else if (k == KeyCode.RIGHT) model.moveCursor(0, 1, false);
             else if (k == KeyCode.UP) model.moveCursor(-1, 0, false);
@@ -73,33 +74,30 @@ public final class CodeEditorDemo {
             else if (k == KeyCode.HOME) model.moveCursor(-model.lineCount(), 0, false);
             else if (k == KeyCode.END) model.moveCursor(model.lineCount(), 0, false);
             else if (k >= 32 && k < 127) model.insertChar((char) k);
-            scrollLine.set(RichEditView.scrollToCursor(scrollLine.get(), model.cursorLine(),
+            ctl.scrollToLine(RichEditView.scrollToCursor(ctl.scrollLine(), model.cursorLine(),
                     model.lineCount(), vc));
             rev.set(rev.get() + 1);
         };
 
         Host host = new Host(store, dispatcher, () -> {
-            rev.get(); lineHeight.get(); scrollLine.get(); pulling.get();
-            int lh = lineHeight.get();
-            int vc = RichEditView.visibleCount(viewportH, lh);
-            El editor = RichEditView.render(model, scrollLine.get(), lh, viewportH, SIZE,
-                    GUTTER, contentW, pulling.get() ? SIZE : 0, keyHandler).x(0).y(24);
+            rev.get(); ctl.scrollLineState().get(); pulling.get();
+            int vc = RichEditView.visibleCount(viewportH, ctl.lineHeight);
+            El editor = RichEditView.render(ctl, model, SIZE, viewportH, GUTTER, contentW,
+                    pulling.get() ? SIZE : 0, keyHandler).x(0).y(24);
             String status = "Ln " + (model.cursorLine() + 1) + ", Col " + (model.cursorCol() + 1)
-                    + "  |  top " + (scrollLine.get() + 1) + "  |  " + model.lineCount()
+                    + "  |  top " + (ctl.scrollLine() + 1) + "  |  " + model.lineCount()
                     + " lines  |  window " + vc;
             return El.box().width(W).height(H).bgColor(0xFF1E1E2E).padAll(12)
                     .children(
-                            El.label().x(0).y(0).text("CodeEditorDemo (B5) - virtualized scrolling editor")
+                            El.label().x(0).y(0).text("CodeEditorDemo (B5) - wheel/drag/scrollbar + PgUp/PgDn")
                                     .textColor(0xFFCDD6F4),
                             editor,
                             El.label().x(0).y(24 + viewportH + 8).text(status).textColor(0xFFA6ADC8),
                             El.button().x(0).y(24 + viewportH + 34).width(70).height(28)
-                                    .onClicked(() -> { scrollLine.set(RichEditView.clampScroll(
-                                            scrollLine.get() - vc, model.lineCount(), vc)); rev.set(rev.get() + 1); })
+                                    .onClicked(() -> ctl.scrollByLines(-vc))
                                     .children(El.label().text("PgUp")),
                             El.button().x(78).y(24 + viewportH + 34).width(70).height(28)
-                                    .onClicked(() -> { scrollLine.set(RichEditView.clampScroll(
-                                            scrollLine.get() + vc, model.lineCount(), vc)); rev.set(rev.get() + 1); })
+                                    .onClicked(() -> ctl.scrollByLines(vc))
                                     .children(El.label().text("PgDn")),
                             El.button().x(156).y(24 + viewportH + 34).width(70).height(28)
                                     .onClicked(() -> { model.undo(); rev.set(rev.get() + 1); })
@@ -112,9 +110,11 @@ public final class CodeEditorDemo {
         ByteBuffer eventBuf = ByteBuffer.allocateDirect(64 * EventRecord.SIZE)
                 .order(ByteOrder.LITTLE_ENDIAN);
         submit(host.frame(null));
-        // richEdit node = root.children[1] (editor).children[1]
+        // richEdit node = editor.children[1](viewport).children[0](content).children[1]
         Node editor = host.rootNode().children().get(1);
-        Node re = editor.children().get(1);
+        Node viewport = editor.children().get(1);
+        Node content = viewport.children().get(0);
+        Node re = content.children().get(1);
         // pollMetrics pumps the mount frame AND reads the FONT_METRICS record (do not
         // pre-pump here — that would consume the metrics record before we read it).
 
@@ -122,7 +122,7 @@ public final class CodeEditorDemo {
         FontMetrics fm = pollMetrics(host, eventBuf, re.id());
         if (fm == null || fm.advance <= 0 || fm.lineHeight < SIZE)
             throw new AssertionError("FONT_METRICS pull failed: " + (fm == null ? "null" : fm.advance + "/" + fm.lineHeight));
-        lineHeight.set(fm.lineHeight);
+        ctl.lineHeight = fm.lineHeight;
         pulling.set(false);
         rev.set(rev.get() + 1);
         submit(host.frame(null));
@@ -137,13 +137,13 @@ public final class CodeEditorDemo {
         if (model.cursorLine() != model.lineCount() - 1)
             throw new AssertionError("END should reach last line, got " + model.cursorLine());
         int expectScroll = RichEditView.clampScroll(model.lineCount() - vc, model.lineCount(), vc);
-        if (scrollLine.get() != expectScroll)
-            throw new AssertionError("auto-scroll bottom: expected " + expectScroll + " got " + scrollLine.get());
+        if (ctl.scrollLine() != expectScroll)
+            throw new AssertionError("auto-scroll bottom: expected " + expectScroll + " got " + ctl.scrollLine());
 
         // HOME -> cursor to top, scroll to top
         submit(host.frame(new EventRecord[]{ keyRecord(re.id(), KeyCode.HOME) }));
-        if (model.cursorLine() != 0 || scrollLine.get() != 0)
-            throw new AssertionError("HOME should reach top: cur=" + model.cursorLine() + " scroll=" + scrollLine.get());
+        if (model.cursorLine() != 0 || ctl.scrollLine() != 0)
+            throw new AssertionError("HOME should reach top: cur=" + model.cursorLine() + " scroll=" + ctl.scrollLine());
 
         // typing edits + virtualization stays bounded
         submit(host.frame(new EventRecord[]{ keyRecord(re.id(), 'X') }));
@@ -158,7 +158,7 @@ public final class CodeEditorDemo {
         NativeBridge.stop();
         System.out.println("EXAMPLE OK: CodeEditorDemo (virtualized " + model.lineCount()
                 + " lines, window " + vc + ", metrics " + fm.advance + "/" + fm.lineHeight
-                + ", auto-scroll + edit)");
+                + ", native scroll + auto-scroll + edit)");
     }
 
     private static FontMetrics pollMetrics(Host host, ByteBuffer eventBuf, int reId) {
@@ -189,7 +189,7 @@ public final class CodeEditorDemo {
         return EventRecord.decode(b, 1)[0];
     }
 
-    /** A ~120-line Java source file to edit. */
+    /** A ~279-line Java source file to edit. */
     private static String sampleSource() {
         StringBuilder sb = new StringBuilder();
         sb.append("package demo;\n\n");

@@ -1875,5 +1875,24 @@ wire IDs; per-type C vtable; facades stay state-only).
     dispatches. (5) plain EditorModel still needs the revision State to re-render (B4).
     Gate: Java 400/400, base-only OK, ALL EXAMPLES OK, ctest 3/3.
 
+147. RichEdit B5 FIX — native scroll (wheel/drag/scrollbar), user-reported: B5's first
+    version was Java-driven scrollLine re-render only; the spangroup content was just the
+    visible window (no overflow) so LVGL native scroll had nothing to scroll and wheel/drag
+    did nothing (only the PgUp/PgDn buttons, which set scrollLine, worked). FIX mirrors the
+    proven LazyList pattern: RichEditView now renders a natively-scrollable viewport
+    (El.column scrollable(true).scrollMode(DIR_VER=12).scrollOnFocus(false)) over a content
+    column = topSpacer(first*lh) + visible RichEdit + bottomSpacer((lineCount-last)*lh), so
+    total content height = full document -> LVGL wheel/drag/scrollbar/inertia work. SCROLL
+    feedback (El.onValue(EventMask.SCROLL,(sx,sy)->...)) derives scrollLine = round(sy/lh),
+    re-rendering only when a line boundary is crossed. New RichEditController (mirrors
+    LazyListController): captures viewport via El.ref, tracks commandedY, scrollToLine/
+    scrollByLines issue a relative SCROLL_TO command (12B blob x|y|flags, positive y=scroll
+    up) so buttons/auto-scroll position the native scrollbar too. Cursor stays window-
+    relative (the RichEdit itself doesn't scroll; the viewport does). Verified live 1280x800:
+    PgDn -> top 28 (thumb moves), drag content up -> top 35 (native scroll + SCROLL sync).
+    xdotool synthetic WHEEL doesn't reach SDL under termux-x11 (like keyboard) but drag
+    confirms native scroll works for real input. No C/wire change (SCROLL/SCROLL_TO existed).
+    Gate: Java 400/400, base-only OK, ALL EXAMPLES OK, ctest 3/3.
+
 
 

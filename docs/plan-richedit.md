@@ -215,7 +215,9 @@
 > 光标/选区发**窗口相对**行号;行号 gutter 同步;auto-scroll 保持光标可见。**FONT_METRICS=180** pull
 > (REC_FONT_METRICS=11,payload0=advance/payload1=line_height)供 Java 度量。CodeEditorDemo 高分辨率
 > 可配(-Dcodeeditor.width/height,默认 960×640)。陷阱:poll_events 返回**记录数**;metrics 记录会被
-> 首个 pump 消费(勿预 pump)。下文为原始规划,实际以 lesson 146 为准。
+> 首个 pump 消费(勿预 pump)。**lesson 147 修复**:原版仅 Java scrollLine 重渲染,spangroup 无溢出
+> →滚轮/拖动无效;改为镜像 LazyList 的**原生可滚 viewport**(topSpacer+可见 RichEdit+bottomSpacer=全文高)
+> + SCROLL 反馈派生窗口 + RichEditController SCROLL_TO 程序化滚动。实测拖动/PgDn 滚动生效。下文为原始规划,实际以 lesson 146/147 为准。
 **Java**
 - 虚拟化:scroll 容器 + 总高占位;scrollY → 可见行区间;spangroup 内容=可见行 spans,
   定位到可见偏移;**spangroup 本身不虚拟化**,故「可见窗重建」+ 容器滚动是主路径。

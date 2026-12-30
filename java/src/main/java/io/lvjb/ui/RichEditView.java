@@ -1,24 +1,29 @@
 package io.lvjb.ui;
 
 import io.lvjb.runtime.Display;
+import io.lvjb.runtime.EventMask;
+import io.lvjb.runtime.Layout;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * B5 (lesson 146): a virtualized, scrolling, line-numbered editor view (T2 composite).
+ * B5 (lesson 146) + scroll fix (lesson 147): a virtualized, scrolling, line-numbered
+ * editor view (T2 composite), mirroring the proven {@link LazyList} pattern.
  *
  * <p>Performance: only the VISIBLE window of lines is rendered into the RichEdit
- * (spangroup) — a 10k-line file costs the same as a 30-line file. Scrolling changes
- * {@code scrollLine} and re-renders the window; the cursor/selection are sent as
- * line indices RELATIVE to the window top (C draws them from font metrics). The
- * line-number gutter shows the visible line numbers, synchronized with the window.
- *
- * <p>The caller owns {@code scrollLine} (a State) and auto-scrolls to keep the cursor
- * visible (see {@link #clampScroll}). {@code lineHeight} comes from a FONT_METRICS pull.
+ * (spangroup). The viewport scrolls NATIVELY (wheel / drag / scrollbar / inertia) over
+ * a {@code topSpacer + RichEdit + bottomSpacer} content whose total height is the full
+ * document; SCROLL feedback derives the visible window (re-render only when a line
+ * boundary is crossed). Cursor/selection are window-RELATIVE line indices (C draws them
+ * from font metrics). The gutter shows visible line numbers. {@link RichEditController}
+ * owns the scroll state + programmatic {@code SCROLL_TO} (buttons / cursor auto-scroll).
  */
 public final class RichEditView {
     private RichEditView() {}
+
+    /** LV_DIR_VER = TOP(1&lt;&lt;2) | BOTTOM(1&lt;&lt;3): vertical scroll only. */
+    private static final int DIR_VER = (1 << 2) | (1 << 3);
 
     /** How many whole lines fit in the viewport. */
     public static int visibleCount(int viewportH, int lineHeight) {
@@ -41,28 +46,19 @@ public final class RichEditView {
     }
 
     /**
-     * Render the editor view: a gutter (width gutterW) + a virtualized RichEdit
-     * (width contentW), both viewportH tall. Cursor/selection are window-relative.
+     * Render the editor view: a gutter (gutterW) + a natively-scrolling virtualized
+     * viewport (contentW), both viewportH tall. {@code ctl.lineHeight} must be set
+     * (from FONT_METRICS). metricsPull &gt; 0 emits a FONT_METRICS pull on the RichEdit.
      */
-    public static El render(EditorModel m, int scrollLine, int lineHeight, int viewportH,
-                            int fontSize, int gutterW, int contentW) {
-        return render(m, scrollLine, lineHeight, viewportH, fontSize, gutterW, contentW, 0, null);
-    }
-
-    /** As {@link #render} but, when metricsPull &gt; 0, also emits a FONT_METRICS pull
-     *  at that size on the RichEdit (so the caller can read advance/lineHeight). */
-    public static El render(EditorModel m, int scrollLine, int lineHeight, int viewportH,
-                            int fontSize, int gutterW, int contentW, int metricsPull) {
-        return render(m, scrollLine, lineHeight, viewportH, fontSize, gutterW, contentW, metricsPull, null);
-    }
-
-    /** Full form: metricsPull (&gt;0 emits FONT_METRICS) + onKey (input handler; the
-     *  RichEdit is always focusable so it can receive KEY events). */
-    public static El render(EditorModel m, int scrollLine, int lineHeight, int viewportH,
-                            int fontSize, int gutterW, int contentW, int metricsPull, El.IntHandler onKey) {
-        int vc = visibleCount(viewportH, lineHeight);
-        int first = clampScroll(scrollLine, m.lineCount(), vc);
-        int last = Math.min(first + vc, m.lineCount());
+    public static El render(RichEditController ctl, EditorModel m, int fontSize, int viewportH,
+                            int gutterW, int contentW, int metricsPull, El.IntHandler onKey) {
+        final int lh = Math.max(1, ctl.lineHeight);
+        final int vc = visibleCount(viewportH, lh);
+        final int lineCount = m.lineCount();
+        ctl.lineCount = lineCount;
+        ctl.visibleCount = vc;
+        int first = clampScroll(ctl.scrollLine.get(), lineCount, vc);
+        int last = Math.min(first + vc, lineCount);
 
         // visible-window spans (tokens per line + newline separators)
         List<String> texts = new ArrayList<>();
@@ -79,25 +75,24 @@ public final class RichEditView {
         for (int i = 0; i < n; i++) { a[i] = argbs.get(i); sz[i] = sizes.get(i); fl[i] = flags.get(i); }
         byte[] spansBlob = Display.spans(texts.toArray(new String[0]), a, sz, fl);
 
-        // gutter: visible line numbers
+        // gutter: visible line numbers (fixed, outside the scrolling viewport)
         List<El> gutter = new ArrayList<>();
         for (int l = first; l < last; l++) {
-            gutter.add(El.label().x(6).y((l - first) * lineHeight)
-                    .width(gutterW - 12).height(lineHeight)
+            gutter.add(El.label().x(6).y((l - first) * lh)
+                    .width(gutterW - 12).height(lh)
                     .text(String.valueOf(l + 1)).textColor(0xFF585B70));
         }
 
-        // window-relative cursor
+        // window-relative cursor + selection
         int relCur = m.cursorLine() - first;
         boolean curVisible = relCur >= 0 && relCur < vc;
-        // window-relative selection (clip to visible rows)
         List<int[]> relSel = new ArrayList<>();
         for (int[] r : m.selectionRects()) {
             int rel = r[0] - first;
             if (rel >= 0 && rel < vc) relSel.add(new int[]{rel, r[1], r[2]});
         }
 
-        El re = El.richEdit().x(gutterW).y(0).width(contentW).height(viewportH)
+        El re = El.richEdit().width(contentW).height(Math.max(lh, (last - first) * lh))
                 .padAll(0).bgColor(0xFF1E1E2E).fontFamily("mono")
                 .spans(spansBlob)
                 .cursorPos(Display.cursorPos(Math.max(0, relCur), m.cursorCol(), curVisible, fontSize))
@@ -106,10 +101,29 @@ public final class RichEditView {
         if (onKey != null) re = re.onKey(onKey);
         if (metricsPull > 0) re = re.fontMetrics(metricsPull);
 
+        // content = topSpacer + visible RichEdit + bottomSpacer (full document height)
+        El topSpacer = El.box().width(contentW).height(first * lh).scrollable(false);
+        El bottomSpacer = El.box().width(contentW).height(Math.max(0, (lineCount - last) * lh)).scrollable(false);
+        El content = El.column(0).width(contentW).height(Layout.contentSize())
+                .padAll(0).scrollable(false)
+                .children(topSpacer, re, bottomSpacer);
+
+        El viewport = El.column(0).width(contentW).height(viewportH)
+                .padAll(0).bgColor(0xFF1E1E2E)
+                .scrollable(true).scrollMode(DIR_VER).scrollOnFocus(false)
+                .ref(node -> ctl.viewport = node)
+                .onValue(EventMask.SCROLL, (sx, sy) -> {
+                    ctl.scrollY = sy;
+                    ctl.commandedY = sy;   // resync commanded offset with native truth
+                    int sl = clampScroll(Math.round((float) sy / lh), lineCount, vc);
+                    if (sl != ctl.scrollLine.get()) ctl.scrollLine.set(sl);  // only on line boundary
+                })
+                .children(content);
+
         return El.box().width(gutterW + contentW).height(viewportH).padAll(0).bgColor(0xFF1E1E2E)
                 .children(
                         El.box().x(0).y(0).width(gutterW).height(viewportH)
                                 .bgColor(0xFF181825).padAll(0).children(gutter.toArray(new El[0])),
-                        re);
+                        viewport.x(gutterW).y(0));
     }
 }
