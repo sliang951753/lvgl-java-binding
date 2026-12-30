@@ -65,17 +65,17 @@ public final class FluentTokens {
     public final int editorCurrentLineOpa;
     public final int editorMinimapSlider;
 
-    // Geometry
+    // Geometry (scaled up for comfortable desktop readability)
     public static final int RADIUS_CARD = 8;
-    public static final int RADIUS_CONTROL = 4;
+    public static final int RADIUS_CONTROL = 5;
     public static final int RADIUS_PILL = 12;
     public static final int GAP = 6;
 
-    public static final int TITLE_H = 38;
-    public static final int ACT_W = 48;
-    public static final int TAB_H = 36;
-    public static final int STATUS_H = 26;
-    public static final int KB_H = 200;
+    public static final int TITLE_H = 44;
+    public static final int ACT_W = 54;
+    public static final int TAB_H = 42;
+    public static final int STATUS_H = 30;
+    public static final int KB_H = 210;
 
     // FontAwesome 6 Solid glyphs (family "fa")
     public static final String IC_FILES     = "\uF0C5";

@@ -184,6 +184,7 @@ public final class EditorState {
     public final String terminalCwd;
     public final String terminalInput;
     public final String terminalLog;
+    public final int terminalFocusSeq;
 
     // --- Mutually exclusive overlays slice ---
     public final String openMenu;         // null, or "File"/"Edit"/...
@@ -258,6 +259,7 @@ public final class EditorState {
         this.terminalCwd = b.terminalCwd;
         this.terminalInput = b.terminalInput;
         this.terminalLog = b.terminalLog;
+        this.terminalFocusSeq = b.terminalFocusSeq;
         this.openMenu = b.openMenu;
         this.toast = b.toast;
         this.gotoLineVisible = b.gotoLineVisible;
@@ -334,6 +336,7 @@ public final class EditorState {
                 && fontLineHeight == s.fontLineHeight && fontAdvance == s.fontAdvance
                 && renamingFileIndex == s.renamingFileIndex && contextMenuFileIndex == s.contextMenuFileIndex
                 && panelHeight == s.panelHeight && panelMaximized == s.panelMaximized
+                && terminalFocusSeq == s.terminalFocusSeq
                 && gotoLineVisible == s.gotoLineVisible && aboutVisible == s.aboutVisible
                 && commandPaletteOpen == s.commandPaletteOpen && commandSelectedIndex == s.commandSelectedIndex
                 && findOpen == s.findOpen && replaceOpen == s.replaceOpen
@@ -368,7 +371,8 @@ public final class EditorState {
                 workspaceRoot, workspaceDir, workspaceItems, workspaceNames, renamingFileIndex, renameText,
                 contextMenuFileIndex, fileBrowserMode, browserDir, browserPathInput, browserItems,
                 selectMode, newFileVisible, newFileName, newFileLang,
-                bottomPanel, panelHeight, panelMaximized, panelText, terminalCwd, terminalInput, terminalLog, openMenu, toast,
+                bottomPanel, panelHeight, panelMaximized, panelText, terminalCwd, terminalInput, terminalLog,
+                terminalFocusSeq, openMenu, toast,
                 gotoLineVisible, gotoLineText, aboutVisible, commandPaletteOpen, commandQuery,
                 commandSelectedIndex, findOpen, replaceOpen, findQuery, replaceQuery,
                 findCaseSensitive, findWholeWord, findRegex, findMatchCount, findMatchIndex,
@@ -418,6 +422,7 @@ public final class EditorState {
         b.terminalCwd = terminalCwd;
         b.terminalInput = terminalInput;
         b.terminalLog = terminalLog;
+        b.terminalFocusSeq = terminalFocusSeq;
         b.openMenu = openMenu;
         b.toast = toast;
         b.gotoLineVisible = gotoLineVisible;
@@ -458,13 +463,13 @@ public final class EditorState {
         int focusedPane = 0;
         boolean darkMode = true;
         boolean sidebarVisible = true;
-        int sidebarWidth = 240;
+        int sidebarWidth = 270;
         boolean keyboardVisible = false;
         boolean readOnly = false;
         boolean selectMode = false;
         boolean selecting = false;
         int activity = 0;
-        int editorFontSize = 16;
+        int editorFontSize = 18;
         boolean showMinimap = true;
         boolean exitRequested = false;
         int fontLineHeight = 0;
@@ -484,12 +489,13 @@ public final class EditorState {
         String newFileName = "NewFile.java";
         String newFileLang = "Java";
         String bottomPanel = null;
-        int panelHeight = 190;
+        int panelHeight = 220;
         boolean panelMaximized = false;
         String panelText = "";
         String terminalCwd = "";
         String terminalInput = "";
         String terminalLog = "";
+        int terminalFocusSeq = 0;
         String openMenu = null;
         String toast = null;
         boolean gotoLineVisible = false;

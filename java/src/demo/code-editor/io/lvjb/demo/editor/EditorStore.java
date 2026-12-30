@@ -45,13 +45,15 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
     private final State<EditorState> state;
     private final List<FileEntry> files = new ArrayList<>();
     private int untitledSeq = 0;
-    private int fontLineHeight = 22, fontAdvance = 10; // sensible immediate defaults; refined by FONT_METRICS pull
+    private int fontLineHeight = 25, fontAdvance = 11; // sensible immediate defaults for 18px; refined by FONT_METRICS pull
     private boolean metricsMeasured = false;
     private final FileOps fileOps;
     private Consumer<Boolean> onThemeChanged;
     private Consumer<String> onGitRefreshNeeded; // async background git loader hook
     private java.util.function.BiConsumer<String, String> onTerminalCommand; // (cwd, cmd) async runner
     private List<int[]> currentFindMatches = Collections.emptyList();
+    private final List<String> terminalHistory = new ArrayList<>();
+    private int terminalHistoryPos = -1;
 
     public EditorStore() { this(new InMemoryFileOps()); }
 
@@ -159,6 +161,10 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
             b.newFileName = replaceExtension(b.newFileName, extForLang(lang));
         } else if (intent instanceof EditorIntent.ConfirmNewFile) {
             confirmNewFile(b);
+        } else if (intent instanceof EditorIntent.TerminalKey) {
+            handleTerminalKey(b, ((EditorIntent.TerminalKey) intent).keyCode);
+        } else if (intent instanceof EditorIntent.FocusTerminal) {
+            b.terminalFocusSeq++;
         } else if (intent instanceof EditorIntent.UpdateTerminalInput) {
             b.terminalInput = ((EditorIntent.UpdateTerminalInput) intent).input;
         } else if (intent instanceof EditorIntent.RunTerminalCommand) {
@@ -289,7 +295,11 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
         } else if (intent instanceof EditorIntent.TogglePanel) {
             String which = ((EditorIntent.TogglePanel) intent).which;
             if (which.equals(s.bottomPanel)) { b.bottomPanel = null; b.panelMaximized = false; }
-            else { b.bottomPanel = which; b.panelText = panelContent(b, which); }
+            else {
+                b.bottomPanel = which;
+                b.panelText = panelContent(b, which);
+                if ("terminal".equals(which)) b.terminalFocusSeq++;
+            }
         } else if (intent instanceof EditorIntent.TogglePanelMaximize) {
             if (b.bottomPanel != null) b.panelMaximized = !b.panelMaximized;
         } else if (intent instanceof EditorIntent.ResizePanel) {
@@ -574,10 +584,43 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
         return "";
     }
 
+    private void handleTerminalKey(EditorState.Builder b, int k) {
+        if (k == KeyCode.ENTER || k == 13) {
+            runTerminalCommand(b);
+        } else if (k == KeyCode.BACKSPACE) {
+            if (!b.terminalInput.isEmpty()) {
+                b.terminalInput = b.terminalInput.substring(0, b.terminalInput.length() - 1);
+            }
+        } else if (k == KeyCode.UP) {
+            if (!terminalHistory.isEmpty()) {
+                if (terminalHistoryPos < 0) terminalHistoryPos = terminalHistory.size() - 1;
+                else if (terminalHistoryPos > 0) terminalHistoryPos--;
+                b.terminalInput = terminalHistory.get(terminalHistoryPos);
+            }
+        } else if (k == KeyCode.DOWN) {
+            if (terminalHistoryPos >= 0) {
+                terminalHistoryPos++;
+                if (terminalHistoryPos >= terminalHistory.size()) {
+                    terminalHistoryPos = -1;
+                    b.terminalInput = "";
+                } else {
+                    b.terminalInput = terminalHistory.get(terminalHistoryPos);
+                }
+            }
+        } else if (k == KeyCode.ESC) {
+            b.terminalInput = "";
+            terminalHistoryPos = -1;
+        } else if (k >= 32 && k < 127) {
+            b.terminalInput = b.terminalInput + (char) k;
+        }
+    }
+
     private void runTerminalCommand(EditorState.Builder b) {
         String cmd = b.terminalInput == null ? "" : b.terminalInput.trim();
         b.terminalInput = "";
+        terminalHistoryPos = -1;
         if (cmd.isEmpty()) return;
+        terminalHistory.add(cmd);
         String cwd = !b.terminalCwd.isEmpty() ? b.terminalCwd : b.workspaceDir;
         if ("clear".equalsIgnoreCase(cmd) || "cls".equalsIgnoreCase(cmd)) {
             b.terminalLog = "";
@@ -586,7 +629,7 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
         }
         StringBuilder log = new StringBuilder(b.terminalLog == null ? "" : b.terminalLog);
         if (log.length() > 0 && log.charAt(log.length() - 1) != '\n') log.append('\n');
-        log.append("$ ").append(cmd).append('\n');
+        log.append("PS ").append(cwd.isEmpty() ? "~" : cwd).append("> ").append(cmd).append('\n');
         if (cmd.startsWith("cd ")) {
             String target = cmd.substring(3).trim();
             String resolved = "..".equals(target) ? fileOps.parentDir(cwd) : resolveChildDir(cwd, target);
@@ -952,6 +995,7 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
             case "terminal":
                 b.bottomPanel = "terminal".equals(b.bottomPanel) ? null : "terminal";
                 b.panelText = panelContent(b, "terminal");
+                if ("terminal".equals(b.bottomPanel)) b.terminalFocusSeq++;
                 break;
             case "debug":
                 b.bottomPanel = "debug".equals(b.bottomPanel) ? null : "debug";

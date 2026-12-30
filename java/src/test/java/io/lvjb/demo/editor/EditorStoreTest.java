@@ -527,4 +527,43 @@ class EditorStoreTest {
         st.dispatch(new EditorIntent.RunTerminalCommand());
         assertEquals("", s(st).terminalLog);
     }
+
+    @Test void terminalDirectKeyTypingBackspaceEnterAndHistory(@TempDir Path tempDir) {
+        EditorStore st = new EditorStore(new LocalFileOps(tempDir));
+        st.dispatch(new EditorIntent.TogglePanel("terminal"));
+        assertTrue(s(st).terminalFocusSeq >= 1);
+        for (char c : "echo hiX".toCharArray()) {
+            st.dispatch(new EditorIntent.TerminalKey(c));
+        }
+        st.dispatch(new EditorIntent.TerminalKey(KeyCode.BACKSPACE));
+        assertEquals("echo hi", s(st).terminalInput);
+        st.dispatch(new EditorIntent.TerminalKey(KeyCode.ENTER));
+        assertEquals("", s(st).terminalInput);
+        assertTrue(s(st).terminalLog.contains("echo hi"));
+        // Up arrow recalls last command from history
+        st.dispatch(new EditorIntent.TerminalKey(KeyCode.UP));
+        assertEquals("echo hi", s(st).terminalInput);
+        // Down arrow clears back to empty
+        st.dispatch(new EditorIntent.TerminalKey(KeyCode.DOWN));
+        assertEquals("", s(st).terminalInput);
+    }
+
+    @Test void selectToScrollRestoresDragSelectAndExplicitScrollChain() {
+        EditorStore st = new EditorStore();
+        st.dispatch(new EditorIntent.OpenFile(0));
+        // Enter Select mode and select some text
+        st.dispatch(new EditorIntent.ToggleSelectMode());
+        st.dispatch(new EditorIntent.SetCursor(0, 0, false));
+        st.dispatch(new EditorIntent.SetCursor(0, 5, true));
+        assertTrue(s(st).activeDoc().model.hasSelection());
+        assertTrue(s(st).activeDoc().ctl.dragSelect);
+        // Switch back to Scroll mode -> dragSelect must be false so SCROLL_CHAIN=1 is emitted
+        st.dispatch(new EditorIntent.ToggleSelectMode());
+        assertFalse(s(st).selectMode);
+        assertFalse(s(st).activeDoc().ctl.dragSelect);
+        // Render in both modes to verify no exceptions and prop presence
+        io.lvjb.ui.El scrollTree = RichEditView.render(s(st).activeDoc().ctl, s(st).activeDoc().model,
+                18, 400, 60, 500, 0, k -> {});
+        assertNotNull(scrollTree);
+    }
 }

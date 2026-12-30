@@ -273,7 +273,12 @@ public interface EditorIntent {
     }
     final class ConfirmNewFile implements EditorIntent {}
 
-    // --- Interactive Real Terminal ---
+    // --- Interactive Real Terminal (Windows Terminal direct-typing style) ---
+    final class TerminalKey implements EditorIntent {
+        public final int keyCode;
+        public TerminalKey(int keyCode) { this.keyCode = keyCode; }
+    }
+    final class FocusTerminal implements EditorIntent {}
     final class UpdateTerminalInput implements EditorIntent {
         public final String input;
         public UpdateTerminalInput(String input) { this.input = input == null ? "" : input; }

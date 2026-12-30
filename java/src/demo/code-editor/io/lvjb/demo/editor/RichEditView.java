@@ -145,7 +145,9 @@ public final class RichEditView {
                 .focusable().pointerLocal(true);   // pointer payload relative to obj (scroll-aware), lesson 154
         if (io.lvjb.ui.FocusGroupScope.activeGroup() <= 0) re = re.focusDefault();
         if (ctl.focusSeq > 0) re = re.autoFocus(ctl.focusSeq);
-        if (ctl.dragSelect) re = re.prop(io.lvjb.runtime.PropId.SCROLL_CHAIN, 0);
+        // Always set SCROLL_CHAIN explicitly (0 = Select mode, 1 = Scroll mode) so switching
+        // from Select back to Scroll restores LV_OBJ_FLAG_SCROLL_CHAIN in LVGL!
+        re = re.prop(io.lvjb.runtime.PropId.SCROLL_CHAIN, ctl.dragSelect ? 0 : 1);
         if (onKey != null) re = re.onKey(onKey);
         if (metricsPull > 0) re = re.fontMetrics(metricsPull);
         // pointer interaction: press/tap=cursor, drag/long-press=selection

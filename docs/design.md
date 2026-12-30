@@ -2247,6 +2247,28 @@ wire IDs; per-type C vtable; facades stay state-only).
     Gate: 465/465 JUnit 5, java.base only OK, DEMO_SELFTEST=1 OK, 6/6 live Win32 screenshots
     visually verified (incl. 1878x1218 maximized window).
 
+166. CodeEditorApp polish pass 2 (5 user-reported fixes):
+    (1) Scroll-after-Select bug: omitting PropId.SCROLL_CHAIN in RichEditView when leaving
+    Select mode left LV_OBJ_FLAG_SCROLL_CHAIN cleared at 0 in LVGL, breaking drag-scroll
+    after text selection. Fix: RichEditView always emits PropId.SCROLL_CHAIN explicitly
+    (0 in Select mode, 1 in Scroll mode).
+    (2) Scrollable Open Folder/File browser list: OverlaysView.fileBrowserModal now renders
+    ".." + directory entries inside a vertically scrollable El.column(2) (DIR_VER) instead
+    of truncating at dialog height.
+    (3) Windows-Terminal-style direct-typing Terminal: removed the separate bottom textArea
+    and Run button in BottomPanelView TERMINAL; the console surface itself is now clickable,
+    focusable (autoFocus via EditorState.terminalFocusSeq), and vertically scrollable, with
+    inline "PS <cwd>> <input>_" rendering and EditorIntent.TerminalKey handling printable
+    chars, Backspace, Enter execution, and Up/Down command history.
+    (4) Removed redundant custom window controls (min/max/close) from TitleBarView since the
+    app runs inside a native OS window frame.
+    (5) Scaled up typography & chrome spacing across all views (editor default 18px, TITLE_H
+    44, ACT_W 54, TAB_H 42, STATUS_H 30, sidebarWidth 270, panelHeight 220, gutter 60,
+    13-14px UI labels and 32px list rows).
+    Tests: +2 JUnit 5 contracts in EditorStoreTest (terminalDirectKeyTypingAndHistory,
+    selectToScrollRestoresDragSelectAndExplicitScrollChain). Gate: 467/467 JUnit 5,
+    java.base only OK, DEMO_SELFTEST=1 OK, live Win32 visual check verified all 5 items.
+
 
 
 

@@ -8,8 +8,8 @@ import java.util.List;
 import java.util.function.Consumer;
 
 /**
- * Fluent UI 2 Navigation Rail (Activity Bar, 48px wide): 40x40 icon targets,
- * 3px x 16px rounded accent pill indicator (#60CDFF / #0067C0), Source Control
+ * Fluent UI 2 Navigation Rail (Activity Bar, 54px wide): 44x44 icon targets,
+ * 3px x 18px rounded accent pill indicator (#60CDFF / #0067C0), Source Control
  * dirty-count badge, and bottom Account + Settings actions.
  */
 public final class ActivityBarView {
@@ -31,46 +31,45 @@ public final class ActivityBarView {
         for (int i = 0; i < GLYPHS.length; i++) {
             final int idx = i;
             boolean sel = s.sidebarVisible && s.activity == i;
-            int y = 4 + i * 46;
+            int y = 6 + i * 50;
 
             List<El> btnKids = new ArrayList<>();
-            btnKids.add(FluentTokens.icon(GLYPHS[i], 18, sel ? t.textPrimary : t.textSecondary)
+            btnKids.add(FluentTokens.icon(GLYPHS[i], 20, sel ? t.textPrimary : t.textSecondary)
                     .align(LvAlign.CENTER));
             if (i == 2 && dirtyCount > 0) {
-                btnKids.add(El.box().x(22).y(4).width(16).height(16)
-                        .bgColor(t.accentBrand).borderWidth(0).radius(8).padAll(0).scrollable(false)
+                btnKids.add(El.box().x(24).y(4).width(18).height(18)
+                        .bgColor(t.accentBrand).borderWidth(0).radius(9).padAll(0).scrollable(false)
                         .clickable(false)
                         .children(FluentTokens.uiBoldLabel(String.valueOf(Math.min(dirtyCount, 9)),
-                                10, t.accentOnBrand).align(LvAlign.CENTER)));
+                                11, t.accentOnBrand).align(LvAlign.CENTER)));
             }
 
-            kids.add(El.button().x(4).y(y).width(40).height(40)
+            kids.add(El.button().x(5).y(y).width(44).height(44)
                     .bgColor(sel ? t.fillHover : t.surfaceBase)
                     .borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                     .onClicked(() -> dispatch.accept(new EditorIntent.SetActivity(idx)))
                     .children(btnKids.toArray(new El[0])));
 
-            // Fluent 3px x 16px rounded accent pill on left edge
             if (sel) {
-                kids.add(El.box().x(2).y(y + 12).width(3).height(16)
+                kids.add(El.box().x(2).y(y + 13).width(3).height(18)
                         .bgColor(t.accentPrimary).borderWidth(0).radius(2).padAll(0)
                         .clickable(false).scrollable(false));
             }
         }
 
         // Bottom fixed Account + Settings icons
-        int botY = Math.max(260, railH - 92);
-        kids.add(El.button().x(4).y(botY).width(40).height(40)
+        int botY = Math.max(280, railH - 102);
+        kids.add(El.button().x(5).y(botY).width(44).height(44)
                 .bgColor(t.surfaceBase).borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                 .onClicked(() -> dispatch.accept(new EditorIntent.MenuAction("about")))
-                .children(FluentTokens.icon(FluentTokens.IC_USER, 16, t.textSecondary).align(LvAlign.CENTER)));
+                .children(FluentTokens.icon(FluentTokens.IC_USER, 18, t.textSecondary).align(LvAlign.CENTER)));
 
         boolean settingsOpen = "settings".equals(s.statusFlyout);
-        kids.add(El.button().x(4).y(botY + 44).width(40).height(40)
+        kids.add(El.button().x(5).y(botY + 48).width(44).height(44)
                 .bgColor(settingsOpen ? t.fillHover : t.surfaceBase)
                 .borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                 .onClicked(() -> dispatch.accept(new EditorIntent.ToggleStatusFlyout("settings")))
-                .children(FluentTokens.icon(FluentTokens.IC_GEAR, 16,
+                .children(FluentTokens.icon(FluentTokens.IC_GEAR, 18,
                         settingsOpen ? t.accentPrimary : t.textSecondary).align(LvAlign.CENTER)));
 
         return El.box().x(0).y(FluentTokens.TITLE_H).width(FluentTokens.ACT_W).height(railH)

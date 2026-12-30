@@ -10,12 +10,17 @@ import java.util.function.Consumer;
 
 /**
  * Fluent UI 2 Collapsible Bottom Drawer Panel (Spec Module C):
- * 12px top radius card, 4 Fluent Pivot tabs (PROBLEMS with red error count badge,
- * OUTPUT, TERMINAL, DEBUG CONSOLE) with 2px accent underline, height resize controls,
- * Clear, Maximize/Restore, and Close actions.
+ * <ul>
+ *   <li>PROBLEMS: scrollable real diagnostics list with red error count badge</li>
+ *   <li>OUTPUT / DEBUG CONSOLE: scrollable monospace output</li>
+ *   <li>TERMINAL: Windows-Terminal-style direct-typing scrollable console (type directly
+ *       on the console surface with inline prompt, Enter executes, Up/Down history)</li>
+ * </ul>
  */
 public final class BottomPanelView {
     private BottomPanelView() {}
+
+    private static final int DIR_VER = (1 << 2) | (1 << 3);
 
     private static final String[][] TABS = {
         {"problems", "PROBLEMS"},
@@ -28,33 +33,33 @@ public final class BottomPanelView {
                             int x, int y, int w, int h, FluentTokens t) {
         List<El> kids = new ArrayList<>();
 
-        // Top resize grip indicator (34px x 2px blue handle)
-        kids.add(El.box().x((w - 34) / 2).y(3).width(34).height(2)
+        // Top resize grip indicator
+        kids.add(El.box().x((w - 38) / 2).y(3).width(38).height(2)
                 .bgColor(t.accentPrimary).opa(140).borderWidth(0).radius(1).padAll(0).clickable(false));
 
-        // Pivot tab header (32px tall)
-        int tx = 10;
+        // Pivot tab header (36px tall)
+        int tx = 12;
         int errCount = s.errorCount();
         for (String[] tab : TABS) {
             final String id = tab[0];
             String label = tab[1];
             boolean active = id.equals(s.bottomPanel);
-            int tw = id.equals("problems") ? 104 : (id.equals("debug") ? 114 : 78);
+            int tw = id.equals("problems") ? 116 : (id.equals("debug") ? 130 : 88);
 
             List<El> tabKids = new ArrayList<>();
-            tabKids.add(FluentTokens.uiBoldLabel(label, 11, active ? t.textPrimary : t.textSecondary)
+            tabKids.add(FluentTokens.uiBoldLabel(label, 12, active ? t.textPrimary : t.textSecondary)
                     .x(6).y(0).align(LvAlign.LEFT_MID));
             if (id.equals("problems") && errCount > 0) {
-                tabKids.add(El.box().x(76).y(6).width(18).height(16)
-                        .bgColor(t.semanticDanger).borderWidth(0).radius(8).padAll(0).clickable(false)
-                        .children(FluentTokens.uiBoldLabel(String.valueOf(errCount), 10, 0xFFFFFFFF).align(LvAlign.CENTER)));
+                tabKids.add(El.box().x(86).y(7).width(20).height(18)
+                        .bgColor(t.semanticDanger).borderWidth(0).radius(9).padAll(0).clickable(false)
+                        .children(FluentTokens.uiBoldLabel(String.valueOf(errCount), 11, 0xFFFFFFFF).align(LvAlign.CENTER)));
             }
             if (active) {
-                tabKids.add(El.box().x(4).y(26).width(tw - 8).height(2)
+                tabKids.add(El.box().x(4).y(30).width(tw - 8).height(2)
                         .bgColor(t.accentPrimary).borderWidth(0).radius(1).padAll(0).clickable(false));
             }
 
-            kids.add(El.button().x(tx).y(6).width(tw).height(28)
+            kids.add(El.button().x(tx).y(6).width(tw).height(32)
                     .bgColor(t.surfaceCardAlt).borderWidth(0).radius(4).padAll(0)
                     .onClicked(() -> {
                         if (!active) dispatch.accept(new EditorIntent.TogglePanel(id));
@@ -63,82 +68,69 @@ public final class BottomPanelView {
             tx += tw + 4;
         }
 
-        // Right toolbar: resize shorter/taller, clear, maximize, close
-        int rx = w - 134;
+        // Right toolbar: resize, clear, maximize, close
+        int rx = w - 144;
         kids.add(toolBtn(FluentTokens.IC_ARROW_UP, rx, t, () -> dispatch.accept(new EditorIntent.ResizePanel(40))));
-        kids.add(toolBtn(FluentTokens.IC_ARROW_DN, rx + 26, t, () -> dispatch.accept(new EditorIntent.ResizePanel(-40))));
-        kids.add(toolBtn(FluentTokens.IC_TRASH, rx + 52, t, () -> dispatch.accept(new EditorIntent.ClearPanel())));
-        kids.add(toolBtn(FluentTokens.IC_MAX, rx + 78, t, () -> dispatch.accept(new EditorIntent.TogglePanelMaximize())));
+        kids.add(toolBtn(FluentTokens.IC_ARROW_DN, rx + 28, t, () -> dispatch.accept(new EditorIntent.ResizePanel(-40))));
+        kids.add(toolBtn(FluentTokens.IC_TRASH, rx + 56, t, () -> dispatch.accept(new EditorIntent.ClearPanel())));
+        kids.add(toolBtn(FluentTokens.IC_MAX, rx + 84, t, () -> dispatch.accept(new EditorIntent.TogglePanelMaximize())));
         final String cur = s.bottomPanel;
-        kids.add(toolBtn(FluentTokens.IC_CLOSE, rx + 104, t, () -> dispatch.accept(new EditorIntent.TogglePanel(cur))));
+        kids.add(toolBtn(FluentTokens.IC_CLOSE, rx + 112, t, () -> dispatch.accept(new EditorIntent.TogglePanel(cur))));
 
         // Header separator
-        kids.add(El.box().x(0).y(35).width(w).height(1)
+        kids.add(El.box().x(0).y(40).width(w).height(1)
                 .bgColor(t.strokeCard).borderWidth(0).radius(0).padAll(0).clickable(false));
 
         // Body
-        int dirVer = (1 << 2) | (1 << 3);
         if ("problems".equals(s.bottomPanel)) {
             List<El> pRows = new ArrayList<>();
             for (ProblemItem p : s.problems) {
                 boolean isErr = "error".equals(p.severity);
-                pRows.add(El.button().width(w - 20).height(26)
+                pRows.add(El.button().width(w - 20).height(30)
                         .bgColor(t.surfaceCard).borderWidth(0).radius(4).padAll(0)
                         .onClicked(() -> dispatch.accept(new EditorIntent.JumpToLocation(p.fileName, p.line, p.col)))
                         .children(
-                                FluentTokens.icon(isErr ? FluentTokens.IC_ERR : FluentTokens.IC_WARN, 11,
+                                FluentTokens.icon(isErr ? FluentTokens.IC_ERR : FluentTokens.IC_WARN, 12,
                                         isErr ? t.semanticDanger : t.semanticWarning).x(8).y(0).align(LvAlign.LEFT_MID),
-                                FluentTokens.uiLabel(p.message, 12, t.textPrimary).x(26).y(0).align(LvAlign.LEFT_MID),
+                                FluentTokens.uiLabel(p.message, 13, t.textPrimary).x(28).y(0).align(LvAlign.LEFT_MID),
                                 FluentTokens.uiLabel(p.fileName + " [" + (p.line + 1) + ", " + (p.col + 1) + "]",
-                                        11, t.textSecondary).x(w - 190).y(0).align(LvAlign.LEFT_MID)));
+                                        12, t.textSecondary).x(w - 210).y(0).align(LvAlign.LEFT_MID)));
             }
             if (pRows.isEmpty()) {
-                pRows.add(FluentTokens.uiLabel("No problems detected in open files.", 12, t.textDisabled));
+                pRows.add(FluentTokens.uiLabel("No problems detected in open files.", 13, t.textDisabled));
             }
-            kids.add(El.column(2).x(8).y(40).width(w - 16).height(Math.max(40, h - 46))
+            kids.add(El.column(2).x(8).y(45).width(w - 16).height(Math.max(40, h - 51))
                     .bgColor(t.surfaceCardAlt).borderWidth(0).radius(0).padAll(2)
-                    .scrollable(true).scrollMode(dirVer).scrollOnFocus(false)
+                    .scrollable(true).scrollMode(DIR_VER).scrollOnFocus(false)
                     .children(pRows.toArray(new El[0])));
         } else if ("terminal".equals(s.bottomPanel)) {
-            // Real interactive terminal: scrollable output log + bottom command prompt
-            int logH = Math.max(40, h - 82);
-            String logTxt = (s.terminalLog != null && !s.terminalLog.isEmpty()) ? s.terminalLog : s.panelText;
-            kids.add(El.column(0).x(10).y(40).width(w - 20).height(logH)
-                    .bgColor(t.surfaceCard).borderWidth(1).borderColor(t.strokeCard)
-                    .radius(FluentTokens.RADIUS_CONTROL).padAll(6)
-                    .scrollable(true).scrollMode(dirVer).scrollOnFocus(false)
-                    .children(FluentTokens.monoLabel(logTxt.isEmpty() ? "(ready)" : logTxt, 12, t.textPrimary)
-                            .width(w - 36)));
+            // Windows-Terminal-style direct-typing scrollable console (no separate input box!)
+            String cwd = s.terminalCwd.isEmpty() ? "~" : s.terminalCwd;
+            String baseLog = (s.terminalLog != null && !s.terminalLog.isEmpty()) ? s.terminalLog : "";
+            StringBuilder full = new StringBuilder();
+            if (!baseLog.isEmpty()) {
+                full.append(baseLog);
+                if (baseLog.charAt(baseLog.length() - 1) != '\n') full.append('\n');
+            }
+            full.append("PS ").append(cwd).append("> ").append(s.terminalInput).append("_");
 
-            int barY = h - 36;
-            String cwdShort = s.terminalCwd.isEmpty() ? "~" : shortCwd(s.terminalCwd);
-            int promptW = Math.min(180, Math.max(60, cwdShort.length() * 7 + 16));
-            kids.add(FluentTokens.monoLabel(cwdShort + " $", 11, t.accentPrimary)
-                    .x(12).y(barY + 8).width(promptW));
-            int inX = 14 + promptW;
-            int inW = Math.max(120, w - inX - 74);
-            kids.add(El.box().x(inX).y(barY).width(inW).height(28)
-                    .bgColor(t.surfaceInput).borderWidth(1).borderColor(t.strokeInput)
-                    .radius(FluentTokens.RADIUS_CONTROL).padAll(0).scrollable(false)
-                    .children(
-                            El.textArea().x(4).y(2).width(inW - 8).height(22).oneLine(true)
-                                    .text(s.terminalInput).bgColor(t.surfaceInput).textColor(t.textPrimary)
-                                    .borderWidth(0).padAll(2).focusable().autoFocus(1)
-                                    .onTextChanged(v -> dispatch.accept(new EditorIntent.UpdateTerminalInput(v)))
-                                    .onKey(k -> {
-                                        if (k == io.lvjb.ui.KeyCode.ENTER || k == 13)
-                                            dispatch.accept(new EditorIntent.RunTerminalCommand());
-                                    })));
-            kids.add(El.button().x(w - 64).y(barY).width(54).height(28)
-                    .bgColor(t.accentBrand).borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
-                    .onClicked(() -> dispatch.accept(new EditorIntent.RunTerminalCommand()))
-                    .children(FluentTokens.uiBoldLabel("Run", 11, t.accentOnBrand).align(LvAlign.CENTER)));
+            int termBg = t.dark ? 0xFF141414 : 0xFFFAFAFA;
+            El console = El.column(0).x(10).y(45).width(w - 20).height(Math.max(50, h - 53))
+                    .bgColor(termBg).borderWidth(1).borderColor(t.strokeCard)
+                    .radius(FluentTokens.RADIUS_CONTROL).padAll(10)
+                    .scrollable(true).scrollMode(DIR_VER).scrollOnFocus(false)
+                    .focusable()
+                    .onClicked(() -> dispatch.accept(new EditorIntent.FocusTerminal()))
+                    .onKey(k -> dispatch.accept(new EditorIntent.TerminalKey(k)))
+                    .children(FluentTokens.monoLabel(full.toString(), 14, t.textPrimary).width(w - 44));
+            if (s.terminalFocusSeq > 0) console = console.autoFocus(s.terminalFocusSeq);
+            kids.add(console);
         } else {
-            kids.add(El.column(0).x(10).y(40).width(w - 20).height(Math.max(40, h - 46))
-                    .bgColor(t.surfaceCardAlt).borderWidth(0).radius(0).padAll(4)
-                    .scrollable(true).scrollMode(dirVer).scrollOnFocus(false)
-                    .children(FluentTokens.monoLabel(s.panelText.isEmpty() ? "(empty)" : s.panelText, 12, t.textPrimary)
-                            .width(w - 32)));
+            kids.add(El.column(0).x(10).y(45).width(w - 20).height(Math.max(40, h - 53))
+                    .bgColor(t.surfaceCardAlt).borderWidth(0).radius(0).padAll(6)
+                    .scrollable(true).scrollMode(DIR_VER).scrollOnFocus(false)
+                    .children(FluentTokens.monoLabel(s.panelText.isEmpty() ? "(empty)" : s.panelText, 13, t.textPrimary)
+                            .width(w - 36)));
         }
 
         return El.box().x(x).y(y).width(w).height(h)
@@ -148,17 +140,9 @@ public final class BottomPanelView {
     }
 
     private static El toolBtn(String glyph, int x, FluentTokens t, El.Handler onClick) {
-        return El.button().x(x).y(7).width(24).height(24)
+        return El.button().x(x).y(8).width(26).height(26)
                 .bgColor(t.surfaceCardAlt).borderWidth(0).radius(4).padAll(0)
                 .onClicked(onClick)
-                .children(FluentTokens.icon(glyph, 11, t.textSecondary).align(LvAlign.CENTER));
-    }
-
-    private static String shortCwd(String cwd) {
-        if (cwd == null || cwd.isEmpty()) return "~";
-        String clean = cwd.endsWith("\\") || cwd.endsWith("/") ? cwd.substring(0, cwd.length() - 1) : cwd;
-        int sep = Math.max(clean.lastIndexOf('\\'), clean.lastIndexOf('/'));
-        String base = sep >= 0 ? clean.substring(sep + 1) : clean;
-        return base.isEmpty() ? clean : base;
+                .children(FluentTokens.icon(glyph, 12, t.textSecondary).align(LvAlign.CENTER));
     }
 }

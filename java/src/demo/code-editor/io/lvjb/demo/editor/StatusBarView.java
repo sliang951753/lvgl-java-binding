@@ -9,9 +9,9 @@ import java.util.List;
 import java.util.function.Consumer;
 
 /**
- * Fluent UI 2 Status Bar (26px): de-saturated dark/light base matching the window surface;
- * brand-blue pill for Git branch, semantic badges for diagnostics, amber warning pill
- * (#F59E0B) when Read-only is ON, and clickable Flyout triggers for every item (Spec Module D).
+ * Fluent UI 2 Status Bar (30px): scaled readable pills, brand-blue Git branch pill,
+ * diagnostics badges, Scroll/Select mode toggle, Virtual Keyboard toggle, and amber
+ * Read-only warning state.
  */
 public final class StatusBarView {
     private StatusBarView() {}
@@ -28,103 +28,103 @@ public final class StatusBarView {
 
         // Left: Git branch brand pill (#0078D4)
         String branchTxt = s.gitBranch;
-        int branchW = Math.max(72, Math.min(130, 32 + branchTxt.length() * 7));
-        kids.add(El.button().x(8).y(3).width(branchW).height(20)
+        int branchW = Math.max(82, Math.min(144, 34 + branchTxt.length() * 8));
+        kids.add(El.button().x(8).y(4).width(branchW).height(22)
                 .bgColor(t.accentBrand).borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                 .onClicked(() -> dispatch.accept(new EditorIntent.ToggleStatusFlyout("branch")))
                 .children(
-                        FluentTokens.icon(FluentTokens.IC_GIT, 10, t.accentOnBrand).x(8).y(0).align(LvAlign.LEFT_MID),
-                        FluentTokens.uiBoldLabel(branchTxt, 11, t.accentOnBrand).x(22).y(0).align(LvAlign.LEFT_MID)));
+                        FluentTokens.icon(FluentTokens.IC_GIT, 11, t.accentOnBrand).x(8).y(0).align(LvAlign.LEFT_MID),
+                        FluentTokens.uiBoldLabel(branchTxt, 12, t.accentOnBrand).x(24).y(0).align(LvAlign.LEFT_MID)));
 
-        // Left: Diagnostics button (opens PROBLEMS drawer)
+        // Left: Diagnostics button
         int diagX = 14 + branchW;
         int errs = s.errorCount(), warns = s.warningCount();
-        kids.add(El.button().x(diagX).y(3).width(82).height(20)
+        kids.add(El.button().x(diagX).y(4).width(88).height(22)
                 .bgColor("problems".equals(s.bottomPanel) ? t.fillHover : t.surfaceStatusBar)
                 .borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                 .onClicked(() -> dispatch.accept(new EditorIntent.TogglePanel("problems")))
                 .children(
-                        FluentTokens.icon(FluentTokens.IC_ERR, 10, errs > 0 ? t.semanticDanger : t.textSecondary)
+                        FluentTokens.icon(FluentTokens.IC_ERR, 11, errs > 0 ? t.semanticDanger : t.textSecondary)
                                 .x(6).y(0).align(LvAlign.LEFT_MID),
-                        FluentTokens.uiLabel(String.valueOf(errs), 11, t.textSecondary).x(20).y(0).align(LvAlign.LEFT_MID),
-                        FluentTokens.icon(FluentTokens.IC_WARN, 10, warns > 0 ? t.semanticWarning : t.textSecondary)
-                                .x(42).y(0).align(LvAlign.LEFT_MID),
-                        FluentTokens.uiLabel(String.valueOf(warns), 11, t.textSecondary).x(56).y(0).align(LvAlign.LEFT_MID)));
+                        FluentTokens.uiLabel(String.valueOf(errs), 12, t.textSecondary).x(22).y(0).align(LvAlign.LEFT_MID),
+                        FluentTokens.icon(FluentTokens.IC_WARN, 11, warns > 0 ? t.semanticWarning : t.textSecondary)
+                                .x(46).y(0).align(LvAlign.LEFT_MID),
+                        FluentTokens.uiLabel(String.valueOf(warns), 12, t.textSecondary).x(62).y(0).align(LvAlign.LEFT_MID)));
 
         // Left: Transient toast message
         if (s.toast != null && !s.toast.isEmpty()) {
-            kids.add(FluentTokens.uiLabel(s.toast, 11, t.semanticSuccess)
-                    .x(diagX + 92).y(0).align(LvAlign.LEFT_MID));
+            kids.add(FluentTokens.uiLabel(s.toast, 12, t.semanticSuccess)
+                    .x(diagX + 96).y(0).align(LvAlign.LEFT_MID));
         }
 
         // Right items laid out right-to-left
         int rx = W - 8;
 
-        // Read-only pill (amber warning state when ON)
-        int roW = s.readOnly ? 114 : 108;
+        // Read-only pill
+        int roW = s.readOnly ? 124 : 118;
         rx -= roW;
         boolean roOpen = "readonly".equals(s.statusFlyout);
-        kids.add(El.button().x(rx).y(3).width(roW).height(20)
+        kids.add(El.button().x(rx).y(4).width(roW).height(22)
                 .bgColor(s.readOnly ? t.semanticWarningBg : (roOpen ? t.fillHover : t.surfaceStatusBar))
                 .borderWidth(s.readOnly ? 1 : 0).borderColor(t.semanticWarning)
                 .radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                 .onClicked(() -> dispatch.accept(new EditorIntent.ToggleStatusFlyout("readonly")))
                 .children(
                         FluentTokens.icon(s.readOnly ? FluentTokens.IC_LOCK : FluentTokens.IC_UNLOCK,
-                                10, s.readOnly ? t.semanticWarning : t.textSecondary)
-                                .x(7).y(0).align(LvAlign.LEFT_MID),
-                        FluentTokens.uiLabel(s.readOnly ? "Read-only: ON" : "Read-only: OFF",
                                 11, s.readOnly ? t.semanticWarning : t.textSecondary)
-                                .x(21).y(0).align(LvAlign.LEFT_MID)));
+                                .x(8).y(0).align(LvAlign.LEFT_MID),
+                        FluentTokens.uiLabel(s.readOnly ? "Read-only: ON" : "Read-only: OFF",
+                                12, s.readOnly ? t.semanticWarning : t.textSecondary)
+                                .x(23).y(0).align(LvAlign.LEFT_MID)));
 
         // Scroll vs Text Select mode toggle pill
-        rx -= 76;
-        kids.add(El.button().x(rx).y(3).width(72).height(20)
+        rx -= 84;
+        kids.add(El.button().x(rx).y(4).width(80).height(22)
                 .bgColor(s.selectMode ? t.fillSelected : t.surfaceStatusBar)
                 .borderWidth(s.selectMode ? 1 : 0).borderColor(t.accentPrimary)
                 .radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                 .onClicked(() -> dispatch.accept(new EditorIntent.ToggleSelectMode()))
                 .children(
-                        FluentTokens.icon(s.selectMode ? FluentTokens.IC_IBEAM : FluentTokens.IC_HAND, 10,
+                        FluentTokens.icon(s.selectMode ? FluentTokens.IC_IBEAM : FluentTokens.IC_HAND, 11,
                                 s.selectMode ? t.accentPrimary : t.textSecondary)
-                                .x(7).y(0).align(LvAlign.LEFT_MID),
-                        FluentTokens.uiLabel(s.selectMode ? "Select" : "Scroll", 11,
+                                .x(8).y(0).align(LvAlign.LEFT_MID),
+                        FluentTokens.uiLabel(s.selectMode ? "Select" : "Scroll", 12,
                                 s.selectMode ? t.textPrimary : t.textSecondary)
-                                .x(22).y(0).align(LvAlign.LEFT_MID)));
+                                .x(24).y(0).align(LvAlign.LEFT_MID)));
 
         // Virtual Keyboard toggle pill
-        rx -= 88;
-        kids.add(El.button().x(rx).y(3).width(84).height(20)
+        rx -= 96;
+        kids.add(El.button().x(rx).y(4).width(92).height(22)
                 .bgColor(s.keyboardVisible ? t.fillSelected : t.surfaceStatusBar)
                 .borderWidth(s.keyboardVisible ? 1 : 0).borderColor(t.accentPrimary)
                 .radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                 .onClicked(() -> dispatch.accept(new EditorIntent.ToggleKeyboard()))
                 .children(
-                        FluentTokens.icon(FluentTokens.IC_KEYBOARD, 10,
+                        FluentTokens.icon(FluentTokens.IC_KEYBOARD, 11,
                                 s.keyboardVisible ? t.accentPrimary : t.textSecondary)
-                                .x(7).y(0).align(LvAlign.LEFT_MID),
-                        FluentTokens.uiLabel("Keyboard", 11,
+                                .x(8).y(0).align(LvAlign.LEFT_MID),
+                        FluentTokens.uiLabel("Keyboard", 12,
                                 s.keyboardVisible ? t.textPrimary : t.textSecondary)
-                                .x(23).y(0).align(LvAlign.LEFT_MID)));
+                                .x(25).y(0).align(LvAlign.LEFT_MID)));
 
         // Language mode button
-        rx -= 84;
-        kids.add(statusItem(lang, rx, 80, "language".equals(s.statusFlyout), t,
+        rx -= 88;
+        kids.add(statusItem(lang, rx, 84, "language".equals(s.statusFlyout), t,
                 () -> dispatch.accept(new EditorIntent.ToggleStatusFlyout("language"))));
 
         // Encoding button
-        rx -= 68;
-        kids.add(statusItem(enc, rx, 64, "encoding".equals(s.statusFlyout), t,
+        rx -= 72;
+        kids.add(statusItem(enc, rx, 68, "encoding".equals(s.statusFlyout), t,
                 () -> dispatch.accept(new EditorIntent.ToggleStatusFlyout("encoding"))));
 
         // Indentation button
-        rx -= 78;
-        kids.add(statusItem(indent, rx, 74, "indent".equals(s.statusFlyout), t,
+        rx -= 84;
+        kids.add(statusItem(indent, rx, 80, "indent".equals(s.statusFlyout), t,
                 () -> dispatch.accept(new EditorIntent.ToggleStatusFlyout("indent"))));
 
-        // Cursor Ln/Col (clicks open Go to Line)
-        rx -= 96;
-        kids.add(statusItem(lnCol, rx, 92, false, t,
+        // Cursor Ln/Col
+        rx -= 104;
+        kids.add(statusItem(lnCol, rx, 100, false, t,
                 () -> dispatch.accept(new EditorIntent.MenuAction("gotoLine"))));
 
         return El.box().x(0).y(y).width(W).height(FluentTokens.STATUS_H)
@@ -133,11 +133,11 @@ public final class StatusBarView {
     }
 
     private static El statusItem(String label, int x, int w, boolean active, FluentTokens t, El.Handler onClick) {
-        return El.button().x(x).y(3).width(w).height(20)
+        return El.button().x(x).y(4).width(w).height(22)
                 .bgColor(active ? t.fillHover : t.surfaceStatusBar)
                 .borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                 .onClicked(onClick)
-                .children(FluentTokens.uiLabel(label, 11, active ? t.textPrimary : t.textSecondary)
+                .children(FluentTokens.uiLabel(label, 12, active ? t.textPrimary : t.textSecondary)
                         .align(LvAlign.CENTER));
     }
 }

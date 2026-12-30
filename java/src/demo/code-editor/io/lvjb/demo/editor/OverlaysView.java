@@ -16,6 +16,8 @@ import java.util.function.Consumer;
 public final class OverlaysView {
     private OverlaysView() {}
 
+    private static final int DIR_VER = (1 << 2) | (1 << 3);
+
     public static void appendOverlays(EditorState s, Consumer<EditorIntent> dispatch,
                                       int W, int H, int editorX, int editorY, int editorW,
                                       FluentTokens t, List<El> out) {
@@ -43,23 +45,23 @@ public final class OverlaysView {
         }
         String[][] items = menuItems(s.openMenu);
         List<El> rows = new ArrayList<>();
-        int cardW = 228;
+        int cardW = 248;
         int y = 6;
         for (String[] it : items) {
             if ("---".equals(it[0])) {
-                rows.add(El.box().x(10).y(y + 3).width(cardW - 20).height(1)
+                rows.add(El.box().x(10).y(y + 4).width(cardW - 20).height(1)
                         .bgColor(t.strokeCard).borderWidth(0).radius(0).padAll(0).clickable(false));
-                y += 8;
+                y += 9;
                 continue;
             }
             final String action = it[1];
-            rows.add(El.button().x(6).y(y).width(cardW - 12).height(30)
+            rows.add(El.button().x(6).y(y).width(cardW - 12).height(34)
                     .bgColor(t.surfaceFlyout).borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                     .onClicked(() -> dispatch.accept(new EditorIntent.MenuAction(action)))
                     .children(
-                            FluentTokens.uiLabel(it[0], 12, t.textPrimary).x(12).y(0).align(LvAlign.LEFT_MID),
-                            FluentTokens.uiLabel(it[2], 11, t.textSecondary).x(cardW - 68).y(0).align(LvAlign.LEFT_MID)));
-            y += 30;
+                            FluentTokens.uiLabel(it[0], 14, t.textPrimary).x(12).y(0).align(LvAlign.LEFT_MID),
+                            FluentTokens.uiLabel(it[2], 12, t.textSecondary).x(cardW - 76).y(0).align(LvAlign.LEFT_MID)));
+            y += 34;
         }
         int cardH = y + 6;
         int mx = TitleBarView.MENU_X[mi];
@@ -509,29 +511,29 @@ public final class OverlaysView {
                 .onClicked(onClick).children(kids.toArray(new El[0]));
     }
 
-    // --- 7. Local File / Folder Browser Modal -------------------------------
+    // --- 7. Local File / Folder Browser Modal (scrollable directory list) ---
     private static El fileBrowserModal(EditorState s, Consumer<EditorIntent> dispatch, int W, int H, FluentTokens t) {
         return io.lvjb.ui.FocusGroupScope.provide(2, () -> {
             boolean folderMode = "folder".equals(s.fileBrowserMode);
-            int dw = Math.min(580, W - 40);
-            int dh = 440;
+            int dw = Math.min(640, W - 40);
+            int dh = Math.min(500, H - 60);
             int dx = (W - dw) / 2;
             int dy = (H - dh) / 2;
 
             List<El> kids = new ArrayList<>();
-            kids.add(FluentTokens.uiBoldLabel(folderMode ? "Open Local Folder" : "Open Local File", 15, t.textPrimary)
-                    .x(16).y(14));
-            kids.add(El.button().x(dw - 36).y(10).width(24).height(24)
-                    .bgColor(t.surfaceFlyout).borderWidth(0).radius(4).padAll(0)
+            kids.add(FluentTokens.uiBoldLabel(folderMode ? "Open Local Folder" : "Open Local File", 16, t.textPrimary)
+                    .x(18).y(14));
+            kids.add(El.button().x(dw - 40).y(10).width(28).height(28)
+                    .bgColor(t.surfaceFlyout).borderWidth(0).radius(5).padAll(0)
                     .onClicked(() -> dispatch.accept(new EditorIntent.DismissDialog()))
-                    .children(FluentTokens.icon(FluentTokens.IC_CLOSE, 11, t.textSecondary).align(LvAlign.CENTER)));
+                    .children(FluentTokens.icon(FluentTokens.IC_CLOSE, 13, t.textSecondary).align(LvAlign.CENTER)));
 
-            // Path input bar + Go button
-            kids.add(El.box().x(16).y(44).width(dw - 92).height(32)
+            // Path input bar + Open button
+            kids.add(El.box().x(18).y(48).width(dw - 104).height(36)
                     .bgColor(t.surfaceInput).borderWidth(1).borderColor(t.strokeInput)
                     .radius(FluentTokens.RADIUS_CONTROL).padAll(0).scrollable(false)
                     .children(
-                            El.textArea().x(6).y(3).width(dw - 104).height(24).oneLine(true)
+                            El.textArea().x(8).y(4).width(dw - 120).height(26).oneLine(true)
                                     .text(s.browserPathInput).bgColor(t.surfaceInput).textColor(t.textPrimary)
                                     .borderWidth(0).padAll(2).focusable().autoFocus(1)
                                     .onTextChanged(v -> dispatch.accept(new EditorIntent.UpdateBrowserPath(v)))
@@ -539,58 +541,62 @@ public final class OverlaysView {
                                         if (k == io.lvjb.ui.KeyCode.ENTER) dispatch.accept(new EditorIntent.ConfirmBrowserPath());
                                         else if (k == io.lvjb.ui.KeyCode.ESC) dispatch.accept(new EditorIntent.DismissDialog());
                                     }),
-                            El.box().x(0).y(30).width(dw - 92).height(2).bgColor(t.strokeFocus).borderWidth(0).clickable(false)));
-            kids.add(El.button().x(dw - 70).y(44).width(54).height(32)
+                            El.box().x(0).y(34).width(dw - 104).height(2).bgColor(t.strokeFocus).borderWidth(0).clickable(false)));
+            kids.add(El.button().x(dw - 78).y(48).width(60).height(36)
                     .bgColor(t.fillControl).borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                     .onClicked(() -> dispatch.accept(new EditorIntent.ConfirmBrowserPath()))
-                    .children(FluentTokens.uiBoldLabel("Open", 12, t.textPrimary).align(LvAlign.CENTER)));
+                    .children(FluentTokens.uiBoldLabel("Open", 13, t.textPrimary).align(LvAlign.CENTER)));
 
-            // Directory entries list
-            int ry = 86;
+            // Vertically scrollable directory entries list
+            List<El> rows = new ArrayList<>();
+            int rowW = dw - 48;
             if (!s.browserDir.isEmpty()) {
                 int sep = Math.max(s.browserDir.lastIndexOf('\\'), s.browserDir.lastIndexOf('/'));
                 String parent = sep > 2 ? s.browserDir.substring(0, sep) : (sep == 2 ? s.browserDir.substring(0, 3) : "");
                 if (!parent.isEmpty() && !parent.equals(s.browserDir)) {
                     final String up = parent;
-                    kids.add(El.button().x(16).y(ry).width(dw - 32).height(26)
-                            .bgColor(t.surfaceCard).borderWidth(0).radius(4).padAll(0)
+                    rows.add(El.button().width(rowW).height(32)
+                            .bgColor(t.surfaceCard).borderWidth(0).radius(5).padAll(0)
                             .onClicked(() -> dispatch.accept(new EditorIntent.BrowseDir(up)))
                             .children(
-                                    FluentTokens.icon(FluentTokens.IC_LEVEL_UP, 11, t.textSecondary).x(10).y(0).align(LvAlign.LEFT_MID),
-                                    FluentTokens.uiLabel(".. (Up one level)", 12, t.textSecondary).x(28).y(0).align(LvAlign.LEFT_MID)));
-                    ry += 28;
+                                    FluentTokens.icon(FluentTokens.IC_LEVEL_UP, 13, t.textSecondary).x(12).y(0).align(LvAlign.LEFT_MID),
+                                    FluentTokens.uiLabel(".. (Up one level)", 14, t.textSecondary).x(34).y(0).align(LvAlign.LEFT_MID)));
                 }
             }
-            for (int i = 0; i < s.browserItems.size() && ry <= dh - 76; i++) {
+            for (int i = 0; i < s.browserItems.size(); i++) {
                 WorkspaceItem it = s.browserItems.get(i);
                 if (folderMode && !it.directory) continue;
                 final String target = it.fullPath;
                 final boolean isDir = it.directory;
-                kids.add(El.button().x(16).y(ry).width(dw - 32).height(26)
-                        .bgColor(t.surfaceCard).borderWidth(0).radius(4).padAll(0)
+                rows.add(El.button().width(rowW).height(32)
+                        .bgColor(t.surfaceCard).borderWidth(0).radius(5).padAll(0)
                         .onClicked(() -> {
                             if (isDir) dispatch.accept(new EditorIntent.BrowseDir(target));
                             else dispatch.accept(new EditorIntent.OpenLocalPath(target));
                         })
                         .children(
-                                FluentTokens.icon(isDir ? FluentTokens.IC_FOLDER : FluentTokens.IC_FILE, 11,
-                                        isDir ? t.semanticWarning : t.accentPrimary).x(10).y(0).align(LvAlign.LEFT_MID),
-                                FluentTokens.uiLabel(it.name, 12, t.textPrimary).x(28).y(0).align(LvAlign.LEFT_MID)));
-                ry += 28;
+                                FluentTokens.icon(isDir ? FluentTokens.IC_FOLDER : FluentTokens.IC_FILE, 13,
+                                        isDir ? t.semanticWarning : t.accentPrimary).x(12).y(0).align(LvAlign.LEFT_MID),
+                                FluentTokens.uiLabel(it.name, 14, t.textPrimary).x(34).y(0).align(LvAlign.LEFT_MID)));
             }
+            kids.add(El.column(2).x(18).y(94).width(dw - 36).height(Math.max(100, dh - 156))
+                    .bgColor(t.surfaceCard).borderWidth(1).borderColor(t.strokeCard)
+                    .radius(FluentTokens.RADIUS_CONTROL).padAll(4)
+                    .scrollable(true).scrollMode(DIR_VER).scrollOnFocus(false)
+                    .children(rows.toArray(new El[0])));
 
             // Footer buttons
             if (folderMode) {
                 final String curDir = s.browserDir;
-                kids.add(El.button().x(dw - 172).y(dh - 44).width(156).height(32)
+                kids.add(El.button().x(dw - 188).y(dh - 48).width(170).height(36)
                         .bgColor(t.accentBrand).borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                         .onClicked(() -> dispatch.accept(new EditorIntent.OpenLocalPath(curDir)))
-                        .children(FluentTokens.uiBoldLabel("Select This Folder", 12, t.accentOnBrand).align(LvAlign.CENTER)));
+                        .children(FluentTokens.uiBoldLabel("Select This Folder", 14, t.accentOnBrand).align(LvAlign.CENTER)));
             }
-            kids.add(El.button().x(16).y(dh - 44).width(88).height(32)
+            kids.add(El.button().x(18).y(dh - 48).width(96).height(36)
                     .bgColor(t.fillControl).borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                     .onClicked(() -> dispatch.accept(new EditorIntent.DismissDialog()))
-                    .children(FluentTokens.uiLabel("Cancel", 12, t.textPrimary).align(LvAlign.CENTER)));
+                    .children(FluentTokens.uiLabel("Cancel", 14, t.textPrimary).align(LvAlign.CENTER)));
 
             El dialog = El.box().x(dx).y(dy).width(dw).height(dh)
                     .bgColor(t.surfaceFlyout).borderWidth(1).borderColor(t.strokeFlyout)
