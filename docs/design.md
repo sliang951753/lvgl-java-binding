@@ -1948,5 +1948,16 @@ wire IDs; per-type C vtable; facades stay state-only).
     node navigation updated to editor.children[1].children[0]. Verified live: drag -> top 12,
     thumb moves. Gate: Java 401, ALL EXAMPLES OK, ctest 3/3.
 
+152. RichEdit B5 FIX — the flicker was a BACKGROUND white->dark flash, not text lag (user
+    clarified: text appearing late is fine). Root cause: the default LVGL theme is LIGHT, and
+    the virtualized spacers/content column had NO bgColor -> theme-white showed during
+    re-render/scroll before dark styles applied. Fix: (1) demo sets a DARK theme via
+    store.setTheme(primary, secondary, true, fontSize) so screen/default backgrounds are dark;
+    (2) explicit dark bgColor on topSpacer/bottomSpacer/content column. Also made the demo
+    node navigation mode-aware (full: viewport>re; virtualized: viewport>content>[spacer,re,
+    spacer]) and added -Dcodeeditor.lines=N to exercise huge files. Verified live 3000-line
+    virtualized file: aggressive flings (top 15/18/79) uniformly dark, NO white flash, no blank
+    text-lag. Gate: Java 401, ALL EXAMPLES OK, ctest 3/3.
+
 
 

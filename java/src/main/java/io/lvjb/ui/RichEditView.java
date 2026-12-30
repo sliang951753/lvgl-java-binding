@@ -142,10 +142,10 @@ public final class RichEditView {
         } else {
             // viewport scrolls over topSpacer + visible RichEdit + bottomSpacer
             re = re.height(Math.max(lh, renderCount * lh));
-            El topSpacer = El.box().width(contentW).height(renderFirst * lh).scrollable(false);
-            El bottomSpacer = El.box().width(contentW).height(Math.max(0, (lineCount - renderLast) * lh)).scrollable(false);
+            El topSpacer = El.box().width(contentW).height(renderFirst * lh).bgColor(0xFF1E1E2E).scrollable(false);
+            El bottomSpacer = El.box().width(contentW).height(Math.max(0, (lineCount - renderLast) * lh)).bgColor(0xFF1E1E2E).scrollable(false);
             El content = El.column(0).width(contentW).height(Layout.contentSize())
-                    .padAll(0).scrollable(false).children(topSpacer, re, bottomSpacer);
+                    .padAll(0).bgColor(0xFF1E1E2E).scrollable(false).children(topSpacer, re, bottomSpacer);
             scrollRegion = El.column(0).width(contentW).height(viewportH)
                     .padAll(0).bgColor(0xFF1E1E2E)
                     .scrollable(true).scrollMode(DIR_VER).scrollOnFocus(false)

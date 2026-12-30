@@ -56,8 +56,11 @@ public final class CodeEditorDemo {
         if (cfg != null) RuntimePump.submit(cfg);
 
         StateStore store = new StateStore();
+        // Dark theme so default/screen backgrounds are dark — no white flash on re-render
+        // (lesson 152: the flicker was bg white->dark, not text lag).
+        store.setTheme(0xFF89B4FA, 0xFFA6E3A1, true, 14);
         EventDispatcher dispatcher = new EventDispatcher();
-        EditorModel model = EditorModel.of(sampleSource());
+        EditorModel model = EditorModel.of(sampleSource(Integer.getInteger("codeeditor.lines", 279)));
 
         RichEditController ctl = new RichEditController();   // lineHeight provisional 24
         State<Integer> rev = State.of(0);
@@ -110,9 +113,12 @@ public final class CodeEditorDemo {
         ByteBuffer eventBuf = ByteBuffer.allocateDirect(64 * EventRecord.SIZE)
                 .order(ByteOrder.LITTLE_ENDIAN);
         submit(host.frame(null));
-        // richEdit node = editor.children[1](viewport).children[0] (full mode); gutter is [0]
+        // richEdit node: full mode = viewport>re; virtualized = viewport>content>[spacer,re,spacer]
         Node editor = host.rootNode().children().get(1);
-        Node re = editor.children().get(1).children().get(0);
+        Node viewport = editor.children().get(1);
+        Node re = model.lineCount() > RichEditView.FULL_RENDER_MAX
+                ? viewport.children().get(0).children().get(1)
+                : viewport.children().get(0);
         // pollMetrics pumps the mount frame AND reads the FONT_METRICS record (do not
         // pre-pump here — that would consume the metrics record before we read it).
 
@@ -187,15 +193,16 @@ public final class CodeEditorDemo {
         return EventRecord.decode(b, 1)[0];
     }
 
-    /** A ~279-line Java source file to edit. */
-    private static String sampleSource() {
+    /** A Java source file of ~targetLines lines (default 279; raise to exercise virtualization). */
+    private static String sampleSource(int targetLines) {
         StringBuilder sb = new StringBuilder();
         sb.append("package demo;\n\n");
         sb.append("import java.util.List;\nimport java.util.ArrayList;\n\n");
         sb.append("public class Sample {\n");
         sb.append("    private final List<String> items = new ArrayList<>();\n");
         sb.append("    private int count = 0;\n\n");
-        for (int i = 0; i < 24; i++) {
+        int methods = Math.max(24, (targetLines - 13) / 11);
+        for (int i = 0; i < methods; i++) {
             sb.append("    public int method").append(i).append("(int x) {\n");
             sb.append("        // compute step ").append(i).append("\n");
             sb.append("        int result = x * ").append(i + 1).append(";\n");
