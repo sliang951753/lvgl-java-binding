@@ -38,7 +38,7 @@ public final class CodeEditorDemo {
     public static void main(String[] args) throws Exception {
         int W = Integer.getInteger("codeeditor.width", 960);
         int H = Integer.getInteger("codeeditor.height", 640);
-        int viewportH = H - 96;
+        int viewportH = H - 140;
         int contentW = W - 24 - GUTTER;
 
         NativeBridge.loadLibrary();
@@ -83,7 +83,7 @@ public final class CodeEditorDemo {
             int lh = lineHeight.get();
             int vc = RichEditView.visibleCount(viewportH, lh);
             El editor = RichEditView.render(model, scrollLine.get(), lh, viewportH, SIZE,
-                    GUTTER, contentW, pulling.get() ? SIZE : 0, keyHandler).x(0).y(26);
+                    GUTTER, contentW, pulling.get() ? SIZE : 0, keyHandler).x(0).y(24);
             String status = "Ln " + (model.cursorLine() + 1) + ", Col " + (model.cursorCol() + 1)
                     + "  |  top " + (scrollLine.get() + 1) + "  |  " + model.lineCount()
                     + " lines  |  window " + vc;
@@ -92,19 +92,19 @@ public final class CodeEditorDemo {
                             El.label().x(0).y(0).text("CodeEditorDemo (B5) - virtualized scrolling editor")
                                     .textColor(0xFFCDD6F4),
                             editor,
-                            El.label().x(0).y(H - 60).text(status).textColor(0xFFA6ADC8),
-                            El.button().x(0).y(H - 34).width(70).height(28)
+                            El.label().x(0).y(24 + viewportH + 8).text(status).textColor(0xFFA6ADC8),
+                            El.button().x(0).y(24 + viewportH + 34).width(70).height(28)
                                     .onClicked(() -> { scrollLine.set(RichEditView.clampScroll(
                                             scrollLine.get() - vc, model.lineCount(), vc)); rev.set(rev.get() + 1); })
                                     .children(El.label().text("PgUp")),
-                            El.button().x(78).y(H - 34).width(70).height(28)
+                            El.button().x(78).y(24 + viewportH + 34).width(70).height(28)
                                     .onClicked(() -> { scrollLine.set(RichEditView.clampScroll(
                                             scrollLine.get() + vc, model.lineCount(), vc)); rev.set(rev.get() + 1); })
                                     .children(El.label().text("PgDn")),
-                            El.button().x(156).y(H - 34).width(70).height(28)
+                            El.button().x(156).y(24 + viewportH + 34).width(70).height(28)
                                     .onClicked(() -> { model.undo(); rev.set(rev.get() + 1); })
                                     .children(El.label().text("Undo")),
-                            El.button().x(234).y(H - 34).width(70).height(28)
+                            El.button().x(234).y(24 + viewportH + 34).width(70).height(28)
                                     .onClicked(() -> { model.redo(); rev.set(rev.get() + 1); })
                                     .children(El.label().text("Redo")));
         });

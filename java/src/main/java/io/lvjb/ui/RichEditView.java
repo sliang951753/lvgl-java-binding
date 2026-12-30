@@ -98,7 +98,7 @@ public final class RichEditView {
         }
 
         El re = El.richEdit().x(gutterW).y(0).width(contentW).height(viewportH)
-                .padAll(0).fontFamily("mono")
+                .padAll(0).bgColor(0xFF1E1E2E).fontFamily("mono")
                 .spans(spansBlob)
                 .cursorPos(Display.cursorPos(Math.max(0, relCur), m.cursorCol(), curVisible, fontSize))
                 .selectionRects(Display.selectionRects(relSel.toArray(new int[0][])))
@@ -106,7 +106,7 @@ public final class RichEditView {
         if (onKey != null) re = re.onKey(onKey);
         if (metricsPull > 0) re = re.fontMetrics(metricsPull);
 
-        return El.box().width(gutterW + contentW).height(viewportH).padAll(0)
+        return El.box().width(gutterW + contentW).height(viewportH).padAll(0).bgColor(0xFF1E1E2E)
                 .children(
                         El.box().x(0).y(0).width(gutterW).height(viewportH)
                                 .bgColor(0xFF181825).padAll(0).children(gutter.toArray(new El[0])),
