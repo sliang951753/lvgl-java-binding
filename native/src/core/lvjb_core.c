@@ -615,7 +615,7 @@ static int op_update(cursor *c)
         if (rec_type != 0xFFFF) vt = lvjb_widget_vtable(rec_type);
         if (!vt) {
             const lv_obj_class_t *cls = lv_obj_get_class(obj);
-            for (uint16_t t = 0; t <= LVJB_WIDGET_CANVAS; t++) {
+            for (uint16_t t = 0; t <= LVJB_WIDGET_RICHEDIT; t++) {
                 const lvjb_widget_vt *cand = lvjb_widget_vtable(t);
                 if (cand && cand->class_p == cls) { vt = cand; break; }
             }

@@ -14,6 +14,7 @@
 #include "lvjb/lvjb_display.h"
 #include "lvjb/lvjb_media2.h"
 #include "lvjb/lvjb_canvas.h"
+#include "lvjb/lvjb_richedit.h"
 /* lv_lottie_class is defined in lv_lottie.c but not declared in any 9.6.1
  * header. PUBLIC-API workaround: create a throwaway instance at vtable
  * init and read its class via lv_obj_get_class — no extern symbol, no
@@ -868,6 +869,7 @@ static const lvjb_widget_vt *g_vtables[] = {
     [LVJB_WIDGET_GIF]          = &vt_gif,
     [LVJB_WIDGET_LOTTIE]       = &vt_lottie,
     [LVJB_WIDGET_CANVAS]       = &vt_canvas,
+    [LVJB_WIDGET_RICHEDIT]     = &lvjb_vt_richedit,
 };
 
 const lvjb_widget_vt *lvjb_widget_vtable(uint16_t widget_type)

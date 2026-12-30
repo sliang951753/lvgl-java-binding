@@ -152,6 +152,9 @@ public final class El {
     public static El scale()        { return new El(io.lvjb.runtime.WidgetType.SCALE.wire); }
     public static El led()          { return new El(io.lvjb.runtime.WidgetType.LED.wire); }
     public static El spinner()      { return new El(io.lvjb.runtime.WidgetType.SPINNER.wire); }
+    /** B1 (lesson 142): editable rich-text extending native spangroup. Drive content
+     *  with {@link #spansV2(byte[])} (Display.spansV2) + {@link #fontFamily(String)}. */
+    public static El richEdit()     { return new El(io.lvjb.runtime.WidgetType.RICHEDIT.wire); }
 
     // --- two-way controlled-input State bindings (P2.2 — SwiftUI $binding /
     // Compose state-hoisting sugar; C1 sync prevents drag echo) ---
@@ -852,6 +855,10 @@ public final class El {
     public El font(FontSpec spec) { return withProp(io.lvjb.runtime.PropId.FONT, spec.wire()); }
     /** Custom TTF font descriptor from {@link io.lvjb.runtime.FontRegistry#font}. */
     public El font(byte[] fontBlob) { return withProp(io.lvjb.runtime.PropId.FONT, fontBlob); }
+    /** B1 (lesson 142): RichEdit per-span styled content (Display.spansV2 blob). */
+    public El spansV2(byte[] spansBlob) { return withProp(io.lvjb.runtime.PropId.SPANS_V2, spansBlob); }
+    /** B1 (lesson 142): RichEdit font family (FontRegistry name/chain; default "mono"). */
+    public El fontFamily(String family) { return withProp(io.lvjb.runtime.PropId.FONT_FAMILY, family); }
     public El shadow(int width, int ofsX, int ofsY, int spread, int argb, int opa) {
         return withProp(io.lvjb.runtime.PropId.SHADOW,
                 io.lvjb.runtime.StyleDescriptor.shadow(width, ofsX, ofsY, spread, io.lvjb.runtime.Color.of(argb), opa));

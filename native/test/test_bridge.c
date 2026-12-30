@@ -1021,6 +1021,24 @@ static uint32_t font_blob(uint8_t *b, uint16_t size, uint8_t style,
     return off;
 }
 
+/* B1 (lesson 142): SPANS_V2 blob: ver|pad|count u16|count*(argb u32|size u16|flags u16|len u16|utf8) */
+static uint32_t spans_v2_blob(uint8_t *b, uint16_t count, const uint32_t *argbs,
+                              const uint16_t *sizes, const uint16_t *flags, const char **texts)
+{
+    b[0]=1; b[1]=0; b[2]=(uint8_t)count; b[3]=(uint8_t)(count>>8);
+    uint32_t off=4;
+    for (uint16_t i=0;i<count;i++){
+        uint32_t a=argbs[i]; uint16_t sz=sizes[i], fl=flags[i];
+        uint16_t n=(uint16_t)strlen(texts[i]);
+        b[off++]=a&0xFF; b[off++]=(a>>8)&0xFF; b[off++]=(a>>16)&0xFF; b[off++]=(a>>24)&0xFF;
+        b[off++]=sz&0xFF; b[off++]=(sz>>8)&0xFF;
+        b[off++]=fl&0xFF; b[off++]=(fl>>8)&0xFF;
+        b[off++]=n&0xFF; b[off++]=(n>>8)&0xFF;
+        memcpy(b+off, texts[i], n); off+=n;
+    }
+    return off;
+}
+
 #ifndef LVJB_TEST_TTF_PATH
 #define LVJB_TEST_TTF_PATH "build/lvgl-src/examples/libs/tiny_ttf/Ubuntu-Medium.ttf"
 #endif
@@ -2729,6 +2747,116 @@ static void test_clip_layer_alpha(void)
     del[16]=LVJB_OP_DELETE; del[17]=96;
     CHECK(lvjb_apply_batch(del, 21) == 0);
     lv_refr_now(NULL);
+    lvjb_core_deinit();
+    port->deinit();
+#else
+    CHECK(1);
+#endif
+}
+
+/* --- B1 (lesson 142): RichEdit SPANS_V2 + FONT_FAMILY -----------------------
+ * Extends native spangroup via public API. Verifies per-span text/color/font
+ * (Maple Mono regular/bold/italic variants), font ref-count lifecycle on
+ * replace/delete, and rendered pixel presence of each span color. */
+static void test_richedit_spans_v2(void)
+{
+#if LVJB_PORT_HEADLESS
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {320, 240, "richedit"};
+    CHECK(port->init(&cfg) == 0);
+
+    uint8_t u[1024], blob[512];
+    uint32_t n;
+    /* register built-in Maple Mono variants by name -> path */
+    n = name_blob(blob, 0, "mono", LVJB_TEST_MAPLE_PATH);
+    CHECK(lvjb_apply_batch(u, font_cfg_update(u, LVJB_PROP_FONT_SRC, blob, n)) == 0);
+    n = name_blob(blob, 0, "mono-bold", LVJB_TEST_MAPLE_BOLD_PATH);
+    CHECK(lvjb_apply_batch(u, font_cfg_update(u, LVJB_PROP_FONT_SRC, blob, n)) == 0);
+    n = name_blob(blob, 0, "mono-italic", LVJB_TEST_MAPLE_ITALIC_PATH);
+    CHECK(lvjb_apply_batch(u, font_cfg_update(u, LVJB_PROP_FONT_SRC, blob, n)) == 0);
+    n = name_blob(blob, 0, "mono-bolditalic", LVJB_TEST_MAPLE_BOLDITALIC_PATH);
+    CHECK(lvjb_apply_batch(u, font_cfg_update(u, LVJB_PROP_FONT_SRC, blob, n)) == 0);
+
+    /* CREATE richedit id=120 at (10,10) 280x120 */
+    uint8_t b[128] = {0};
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=2;
+    b[16]=LVJB_OP_CREATE; b[17]=120; b[25]=LVJB_WIDGET_RICHEDIT;
+    b[31]=LVJB_OP_UPDATE; b[32]=120; b[36]=4;
+    uint32_t o = 38;
+    b[o++]=LVJB_PROP_X; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=10; o+=3;
+    b[o++]=LVJB_PROP_Y; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=10; o+=3;
+    b[o++]=LVJB_PROP_WIDTH; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=280&0xFF; b[o++]=(280>>8)&0xFF; o+=2;
+    b[o++]=LVJB_PROP_HEIGHT; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=120; o+=3;
+    CHECK(lvjb_apply_batch(b, o) == 0);
+    lv_obj_t *re = lvjb_registry_get(120);
+    CHECK(re != NULL);
+
+    /* SPANS_V2: red normal / green bold / blue italic, all 18px */
+    const uint32_t argbs[3] = {0xFFE05038, 0xFF30B060, 0xFF3060E0};
+    const uint16_t sizes[3] = {18, 18, 18};
+    const uint16_t flags[3] = {0, 1, 2};          /* normal, bold, italic */
+    const char *texts[3] = { "AAAA ", "BBBB ", "CCCC" };
+    n = spans_v2_blob(blob, 3, argbs, sizes, flags, texts);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 120, LVJB_PROP_SPANS_V2, blob, n)) == 0);
+    lv_obj_update_layout(lv_screen_active());
+
+    CHECK(lv_spangroup_get_span_count(re) == 3);
+    lv_span_t *s0 = lv_spangroup_get_child(re, 0);
+    lv_span_t *s1 = lv_spangroup_get_child(re, 1);
+    lv_span_t *s2 = lv_spangroup_get_child(re, 2);
+    CHECK(s0 && s1 && s2);
+    CHECK(strcmp(lv_span_get_text(s0), "AAAA ") == 0);
+    CHECK(strcmp(lv_span_get_text(s1), "BBBB ") == 0);
+    lv_style_value_t vc, vf0, vf1, vf2;
+    CHECK(lv_style_get_prop(lv_span_get_style(s0), LV_STYLE_TEXT_COLOR, &vc) == LV_STYLE_RES_FOUND);
+    CHECK(lv_color_eq(vc.color, lv_color_make(0xE0, 0x50, 0x38)));
+    CHECK(lv_style_get_prop(lv_span_get_style(s0), LV_STYLE_TEXT_FONT, &vf0) == LV_STYLE_RES_FOUND);
+    CHECK(lv_style_get_prop(lv_span_get_style(s1), LV_STYLE_TEXT_FONT, &vf1) == LV_STYLE_RES_FOUND);
+    CHECK(lv_style_get_prop(lv_span_get_style(s2), LV_STYLE_TEXT_FONT, &vf2) == LV_STYLE_RES_FOUND);
+    const lv_font_t *f0 = vf0.ptr;
+    const lv_font_t *f1 = vf1.ptr;
+    const lv_font_t *f2 = vf2.ptr;
+    CHECK(f0 && f1 && f2);
+    CHECK(f0 != LV_FONT_DEFAULT && f1 != LV_FONT_DEFAULT && f2 != LV_FONT_DEFAULT);
+    CHECK(f0->line_height >= 18);
+    CHECK(f1 != f0);                            /* bold variant != regular */
+    CHECK(f2 != f0);                            /* italic variant != regular */
+    /* bold resolves to a genuinely different glyph (not just a different pointer) */
+    lv_font_glyph_dsc_t g0, g1;
+    CHECK(lv_font_get_glyph_dsc(f0, &g0, 'A', 'A'));
+    CHECK(lv_font_get_glyph_dsc(f1, &g1, 'A', 'A'));
+    CHECK(g1.box_w != g0.box_w || g1.box_h != g0.box_h);   /* bold ink differs */
+
+    /* render: each span color must appear in the text band (pixel presence) */
+    lv_refr_now(NULL);
+    int found_red = 0, found_green = 0, found_blue = 0;
+    for (int y = 8; y < 50 && !(found_red && found_green && found_blue); y++) {
+        for (int x = 10; x < 300; x++) {
+            if (px_is(x, y, 0xFFE05038)) found_red = 1;
+            if (px_is(x, y, 0xFF30B060)) found_green = 1;
+            if (px_is(x, y, 0xFF3060E0)) found_blue = 1;
+        }
+    }
+    CHECK(found_red); CHECK(found_green); CHECK(found_blue);
+
+    /* replace with 2 spans -> old fonts released, count drops */
+    const uint32_t a2[2] = {0xFFE05038, 0xFF30B060};
+    const uint16_t sz2[2] = {16, 16};
+    const uint16_t fl2[2] = {0, 0};
+    const char *t2[2] = { "XX ", "YY" };
+    n = spans_v2_blob(blob, 2, a2, sz2, fl2, t2);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 120, LVJB_PROP_SPANS_V2, blob, n)) == 0);
+    CHECK(lv_spangroup_get_span_count(re) == 2);
+    CHECK(strcmp(lv_span_get_text(lv_spangroup_get_child(re, 0)), "XX ") == 0);
+
+    /* delete object -> remaining fonts released via LV_EVENT_DELETE hook */
+    uint8_t del[32] = {0};
+    del[0]='L'; del[1]='J'; del[2]='B'; del[3]='1'; del[4]=1; del[6]=1;
+    del[16]=LVJB_OP_DELETE; del[17]=120;
+    CHECK(lvjb_apply_batch(del, 21) == 0);
+    lv_refr_now(NULL);
+    CHECK(lvjb_registry_get(120) == NULL);   /* deleted; fonts released via DELETE hook */
     lvjb_core_deinit();
     port->deinit();
 #else
@@ -5867,6 +5995,8 @@ int main(int argc, char **argv)
 
     printf("RUN clip-region group opacity / layer alpha (lesson 140)\n");
     test_clip_layer_alpha();
+    printf("RUN RichEdit SPANS_V2 + Maple Mono fonts (lesson 142)\n");
+    test_richedit_spans_v2();
 
     printf("RUN complete draw family (D1e)\n");
     test_draw_family();

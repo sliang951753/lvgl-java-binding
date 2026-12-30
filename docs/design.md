@@ -1753,5 +1753,33 @@ wire IDs; per-type C vtable; facades stay state-only).
     forcing alpha=255. 71 checks. GUI verified: Fluent panel renders, addLayer adds active
     Layer 2, gallery loads. Gate: Java 381/381, base-only OK, ALL EXAMPLES OK, ctest 3/3.
 
+142. RichEdit B1 — editable rich-text extending native spangroup (code-editor foundation):
+    Plan A (docs/plan-richedit.md): Java owns editor logic; C provides per-span styled display.
+    KEY DECISION: true C struct subclassing needs lv_obj_class_private.h, which the binding's
+    public-API-only red line forbids ("No *_private.h includes anywhere"). So RichEdit is a T1
+    wrap, NOT a struct subclass: lv_spangroup_create + instance lv_obj_add_event_cb (LV_EVENT_DELETE
+    cleanup) + a small side table (g_re[16]) for per-obj family + acquired-font refs. Functionally
+    "inherits the native span", zero LVGL source edits, zero private headers. instance_size=0 would
+    inherit spangroup's; event_cb=NULL inherits spangroup draw — but the wrap avoids needing either.
+    Wire (append-only): WidgetType.RICHEDIT=41, PropId.SPANS_V2=170 (ver|pad|count u16|count*(argb u32|
+    fontSize u16|flags u16|len u16|utf8); flags bit0=bold bit1=italic bit2=underline), FONT_FAMILY=175
+    (STR, default "mono"). C lvjb_richedit.c: replace = release old fonts + delete spans + add span +
+    set_text + style text_color/opa/font/decor; font via lvjb_fonts_acquire_family — prefer registered
+    real variant ("<base>-bold/-italic/-bolditalic"), else base + FreeType style synthesis; fonts
+    ref-counted, released on replace/delete. Built-in default font: Maple Mono v7.9 (Regular/Bold/
+    Italic/BoldItalic TTFs in assets/fonts, downloaded from subframe7536/maple-font); app-replaceable
+    via FontRegistry.register. LVGL 9.6: lv_spangroup_set_mode deprecated → width controls wrapping;
+    style getters are lv_style_get_prop (union .color/.ptr), NOT lv_style_get_text_*; lv_color_t
+    {blue,green,red}. Java: WidgetType/PropId/Display.spansV2/El.richEdit().spansV2().fontFamily().
+    Test: C test_richedit_spans_v2 (span count/text/color, font line_height, bold glyph box differs
+    from regular via lv_font_get_glyph_dsc, pixel presence of each color, replace/delete lifecycle);
+    RED by forcing white text (4 FAILURES). PITFALL found: manual batch i32 values >255 must be
+    encoded little-endian across bytes (b[o++]=280 truncates to 24! width collapsed → only span 0
+    laid out); font manager does NOT cache single-name fonts (pointers differ per acquire, so
+    pointer-inequality is a weak bold check — use glyph box). Java +3 tests (spansV2Bytes/Reject/
+    richEditWireAppended). RichEditShowcase example (Maple Mono syntax-highlight snippet) + visual
+    hold; screenshot verified monospace + per-span color/bold/italic, no tofu. Gate: Java 384/384,
+    base-only OK, ALL EXAMPLES OK, ctest 3/3.
+
 
 

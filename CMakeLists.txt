@@ -181,6 +181,7 @@ add_library(lvjb_core STATIC
     native/src/core/lvjb_assets.c
     native/src/core/lvjb_media2.c
     native/src/core/lvjb_canvas.c
+    native/src/core/lvjb_richedit.c
     native/src/core/lvjb_anim.c
 )
 target_include_directories(lvjb_core PUBLIC native/include)
@@ -344,6 +345,12 @@ if(LVJB_BUILD_TESTS)
     target_compile_definitions(test_bridge PRIVATE
         LVJB_TEST_TTF_PATH="${lvgl_SOURCE_DIR}/examples/libs/tiny_ttf/Ubuntu-Medium.ttf"
         LVJB_TEST_TTF2_PATH="${lvgl_SOURCE_DIR}/examples/libs/freetype/Lato-Regular.ttf")
+    # B1 (lesson 142): built-in Maple Mono monospace variants for RichEdit tests.
+    target_compile_definitions(test_bridge PRIVATE
+        LVJB_TEST_MAPLE_PATH="${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/MapleMono-Regular.ttf"
+        LVJB_TEST_MAPLE_BOLD_PATH="${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/MapleMono-Bold.ttf"
+        LVJB_TEST_MAPLE_ITALIC_PATH="${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/MapleMono-Italic.ttf"
+        LVJB_TEST_MAPLE_BOLDITALIC_PATH="${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/MapleMono-BoldItalic.ttf")
     target_compile_definitions(test_bridge PRIVATE
         LVJB_TEST_PNG_PATH="${lvgl_SOURCE_DIR}/tests/micropy_test/test_img_lvgl_logo.png"
         LVJB_TEST_GIF_PATH="${lvgl_SOURCE_DIR}/examples/libs/gif/bulb.gif"

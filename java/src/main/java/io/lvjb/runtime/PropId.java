@@ -298,6 +298,12 @@ public final class PropId {
     public static final int ALIGN_TO           = 168;
     /** I32 0/1: report pointer events (PRESSED/PRESSING/RELEASED/CLICKED) in widget-local coords. */
     public static final int POINTER_LOCAL      = 169;
+    // --- B1 (lesson 142): RichEdit rich-text spans v2 + font family (append-only) ---
+    /** BLOB: ver|pad|count u16|count*(argb u32|fontSize u16|flags u16|len u16|utf8).
+     *  flags bit0=bold bit1=italic bit2=underline. Use {@link Display#spansV2}. */
+    public static final int SPANS_V2           = 170;
+    /** STR: FontRegistry name/chain for a RichEdit (default "mono"). */
+    public static final int FONT_FAMILY        = 175;
 
     /** Encode an {@link #ALIGN_TO} descriptor blob. */
     public static byte[] alignTo(int anchorNodeId, int lvAlign, int ofsX, int ofsY, boolean clamp) {
