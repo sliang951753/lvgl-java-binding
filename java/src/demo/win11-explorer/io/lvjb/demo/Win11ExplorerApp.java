@@ -171,7 +171,7 @@ public final class Win11ExplorerApp {
                             .children(
                                     scaffold,
                                     El.when(state.keyboardOpen.get(), () ->
-                                            ExplorerKeyboard.overlay(state, accent)));
+                                            ExplorerKeyboard.overlay(state, accent, curW)));
                 });
             }, HostPump.DEFAULT_EVENT_BUF_RECORDS)) {
                 hostRef[0] = pump.host();

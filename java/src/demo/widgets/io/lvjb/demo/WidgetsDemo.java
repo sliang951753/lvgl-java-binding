@@ -316,7 +316,8 @@ public final class WidgetsDemo {
             }
             if (kbActive) {
                 rootKids.add(El.keyboard().key("kb")
-                        .width(vw).height(kbH)
+                        .width(Math.min(vw, io.lvjb.ui.VirtualKeyboard.MAX_DOCK_W))
+                        .height(Math.min(kbH, io.lvjb.ui.VirtualKeyboard.MAX_DOCK_H))
                         .prop(PropId.FLOATING, 1)
                         .prop(PropId.ALIGN, LvAlign.BOTTOM_MID)
                         .prop(PropId.KB_TEXTAREA, kbTarget.get())

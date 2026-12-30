@@ -2389,6 +2389,16 @@ wire IDs; per-type C vtable; facades stay state-only).
     top-level El.stack() so the keyboard always renders above the modal scrim.
     Gate: Win11ExplorerApp DEMO_SELFTEST=1 OK, 476/476 JUnit 5, live Win32 screenshot verified.
 
+175. Virtual keyboard maximum keycap / dock dimensions on wide screens:
+    Added MAX_DOCK_W = 720 and MAX_DOCK_H = 220 to io.lvjb.ui.VirtualKeyboard (clamped in
+    render / renderFocused / renderDraggable) and MAX_KEY_W = 64, MAX_KEY_H = 42 (MAX_DOCK_W
+    = 718) to ExplorerKeyboard, plus applied the same cap in CodeEditorApp (EditorView) and
+    WidgetsDemo so virtual keyboards stay compact, ergonomic, and centered on wide/ultrawide
+    monitors instead of stretching full screen width.
+    Tests: +1 FrameworkUxTest (virtualKeyboardCapsMaxWidthAndHeightOnUltrawideScreens).
+    Gate: 477/477 JUnit 5, java.base only OK, Win11ExplorerApp & CodeEditorApp selftest OK,
+    live Win32 screenshot verified compact 718px centered keyboard dock.
+
 
 
 

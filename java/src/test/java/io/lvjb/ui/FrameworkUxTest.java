@@ -76,4 +76,15 @@ class FrameworkUxTest {
         assertEquals(CursorShape.MOVE, card.children.get(0).props.get(PropId.CURSOR_SHAPE));
         assertEquals(PropId.KB_TARGET_FOCUSED, card.children.get(2).props.get(PropId.KB_TARGET));
     }
+
+    @Test void virtualKeyboardCapsMaxWidthAndHeightOnUltrawideScreens() {
+        VirtualKeyboard vk = new VirtualKeyboard();
+        El kb = vk.renderFocused(2560, 400);
+        assertEquals(VirtualKeyboard.MAX_DOCK_W, ((Number) kb.props.get(PropId.WIDTH)).intValue());
+        assertEquals(VirtualKeyboard.MAX_DOCK_H, ((Number) kb.props.get(PropId.HEIGHT)).intValue());
+        El drag = vk.renderDraggable(2560, 1440, 2000, 400, 48, 1400,
+                PropId.KB_TARGET_FOCUSED, 0xFF2B2B2B, 0xFF242424, 0xFF454545, 0xFFA1A1A1, null);
+        assertEquals(VirtualKeyboard.MAX_DOCK_W, ((Number) drag.props.get(PropId.WIDTH)).intValue());
+        assertEquals(VirtualKeyboard.MAX_DOCK_H, ((Number) drag.children.get(2).props.get(PropId.HEIGHT)).intValue());
+    }
 }

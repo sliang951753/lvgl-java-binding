@@ -61,9 +61,10 @@ public final class EditorView {
             // Optional draggable floating native virtual keyboard (ALWAYS top Z-order so it works over Find/Modals/Search!)
             // Plan Item 1: kbTargetFocused() auto-routes keys natively in C to the focused textarea/RichEdit/Terminal!
             if (s.keyboardVisible) {
-                int kbW = Math.min(760, Math.max(460, editorW - 24));
+                int kbW = Math.min(io.lvjb.ui.VirtualKeyboard.MAX_DOCK_W, Math.max(460, editorW - 24));
+                int kbH = Math.min(FluentTokens.KB_H, io.lvjb.ui.VirtualKeyboard.MAX_DOCK_H);
                 int kbHeaderH = 30;
-                int kbTotalH = kbHeaderH + FluentTokens.KB_H + 2;
+                int kbTotalH = kbHeaderH + kbH + 2;
                 int defaultKbX = editorX + Math.max(0, (editorW - kbW) / 2);
                 int defaultKbY = H - FluentTokens.STATUS_H - kbTotalH - 8;
                 int maxKbX = Math.max(4, W - kbW - 4);

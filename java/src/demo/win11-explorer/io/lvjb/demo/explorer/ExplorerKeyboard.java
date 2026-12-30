@@ -34,9 +34,19 @@ public final class ExplorerKeyboard {
     private static final String[] ROW2_NUM   = { "-", "_", ".", "(", ")", "[", "]", "+", "=" };
     private static final String[] ROW3_NUM   = { "!", "@", "#", "$", "%", "&", "~" };
 
+    /** Max keycap & dock dimensions so the keyboard never stretches on wide monitors. */
+    public static final int MAX_KEY_W  = 64;
+    public static final int MAX_KEY_H  = 42;
+    public static final int MAX_DOCK_W = MAX_KEY_W * 10 + 9 * 6 + 24; // 718px (10-key row + gaps + padding)
+
     private ExplorerKeyboard() {}
 
     public static El overlay(ExplorerState state, int accent) {
+        return overlay(state, accent, MAX_DOCK_W + 24);
+    }
+
+    public static El overlay(ExplorerState state, int accent, int viewportW) {
+        int dockW = Math.max(320, Math.min(MAX_DOCK_W, viewportW - 24));
         Theme t = ThemeScope.current();
         boolean dark = isDark(t);
         boolean shift = state.kbShift.get();
@@ -114,9 +124,9 @@ public final class ExplorerKeyboard {
                                 state::closeKeyboard));
 
         return El.column(7).key("exp-kb-dock")
-                .width(Layout.pct(100)).height(Layout.contentSize())
+                .width(dockW).height(Layout.contentSize())
                 .padAll(12).radius(10)
-                .align(LvAlign.BOTTOM_MID)
+                .align(LvAlign.BOTTOM_MID).y(-8)
                 .bgColor(dockBg)
                 .borderWidth(1).prop(PropId.BORDER_COLOR, Color.of(keyBorder))
                 .prop(PropId.SHADOW, StyleDescriptor.shadow(28, 0, -6, 0, Color.of(0xFF000000), 115))
@@ -137,7 +147,7 @@ public final class ExplorerKeyboard {
     }
 
     private static El charKey(String label, int bg, int border, int fg, El.Handler onClick) {
-        return El.box().flexGrow(1).height(42).padAll(0).radius(6)
+        return El.box().flexGrow(1).height(MAX_KEY_H).padAll(0).radius(6)
                 .bgColor(bg).borderWidth(1).prop(PropId.BORDER_COLOR, Color.of(border))
                 .prop(PropId.CLICKABLE, 1)
                 .scrollable(false).scrollbarMode(0)
@@ -147,7 +157,7 @@ public final class ExplorerKeyboard {
     }
 
     private static El fnKey(String label, int width, int bg, int border, int fg, El.Handler onClick) {
-        return El.box().width(width).height(42).padAll(0).radius(6)
+        return El.box().width(width).height(MAX_KEY_H).padAll(0).radius(6)
                 .bgColor(bg).borderWidth(1).prop(PropId.BORDER_COLOR, Color.of(border))
                 .prop(PropId.CLICKABLE, 1)
                 .scrollable(false).scrollbarMode(0)

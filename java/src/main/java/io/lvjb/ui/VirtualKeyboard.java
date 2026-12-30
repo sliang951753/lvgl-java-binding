@@ -32,6 +32,11 @@ public final class VirtualKeyboard {
     private static final byte[] NO_SHADOW = io.lvjb.runtime.StyleDescriptor.shadow(
             0, 0, 0, 0, io.lvjb.runtime.Color.of(0), 0);
 
+    /** Maximum keyboard dock dimensions (caps keycap width ~68px x 10 cols and height ~52px x 4 rows
+     *  so the keyboard never stretches awkwardly on wide/ultrawide monitors). */
+    public static final int MAX_DOCK_W = 720;
+    public static final int MAX_DOCK_H = 220;
+
     /** Convenience layer constants (mirror {@link LvKeyboardMode}). */
     public static final int LETTERS = LvKeyboardMode.MODE_TEXT_LOWER;
     public static final int UPPER = LvKeyboardMode.MODE_TEXT_UPPER;
@@ -46,9 +51,11 @@ public final class VirtualKeyboard {
      * @param targetNodeId editor node that receives the KEY events
      */
     public El render(int width, int height, int targetNodeId) {
+        int w = Math.min(width, MAX_DOCK_W);
+        int h = Math.min(height, MAX_DOCK_H);
         // Floating + bottom-mid align matches the proven WidgetsDemo keyboard setup;
         // fontSize gives the internal buttons a valid inherited text font (lesson 155).
-        return El.keyboard().width(width).height(height).fontSize(16)
+        return El.keyboard().width(w).height(h).fontSize(16)
                 .floating(true).align(io.lvjb.generated.LvAlign.BOTTOM_MID)
                 .kbTarget(targetNodeId).kbMode(mode.get());
     }
@@ -58,7 +65,9 @@ public final class VirtualKeyboard {
      * holds focus (textarea directly in C, RichEdit/other via LV_EVENT_KEY).
      */
     public El renderFocused(int width, int height) {
-        return El.keyboard().width(width).height(height).fontSize(16)
+        int w = Math.min(width, MAX_DOCK_W);
+        int h = Math.min(height, MAX_DOCK_H);
+        return El.keyboard().width(w).height(h).fontSize(16)
                 .floating(true).align(io.lvjb.generated.LvAlign.BOTTOM_MID)
                 .kbTargetFocused().kbMode(mode.get());
     }
@@ -72,6 +81,8 @@ public final class VirtualKeyboard {
                               int minY, int maxBottomY, int targetNodeId,
                               int cardBg, int headerBg, int borderColor, int textColor,
                               El.Handler onClose) {
+        width = Math.min(width, MAX_DOCK_W);
+        kbHeight = Math.min(kbHeight, MAX_DOCK_H);
         int headerH = 30;
         int totalH = headerH + kbHeight + 2;
         int maxX = Math.max(4, viewportW - width - 4);
