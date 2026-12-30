@@ -1016,3 +1016,8 @@ for keyboard routing without structural navigation.
 **Chrome gotchas:** label `fontSize` must be a built-in Montserrat size
 (12/16/18/20/24/28 — 14 is unbuilt) or it throws; use a TTF `fontFamily` for
 arbitrary px. Keep chrome text ASCII (em-dash/middot/triangle render as tofu).
+For VSCode-style icons register `"fa"` → `fa-solid-900.ttf` and use
+`El.font(FontSpec.of("fa", px, FontSpec.NORMAL))`. **`El.align` is parent-relative
+and x/y are offsets from it** — to center a glyph in a cell, wrap it in a
+positioned box and `align(CENTER)` the child inside; `align(CENTER)+x/y` on a bar
+child piles icons mid-bar or flies them off-screen (lesson 157).

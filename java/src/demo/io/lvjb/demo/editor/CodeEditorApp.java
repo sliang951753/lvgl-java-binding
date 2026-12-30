@@ -72,7 +72,8 @@ public final class CodeEditorApp {
         fonts.register("mono", dir + "/MapleMono-Regular.ttf")
              .register("mono-bold", dir + "/MapleMono-Bold.ttf")
              .register("mono-italic", dir + "/MapleMono-Italic.ttf")
-             .register("mono-bolditalic", dir + "/MapleMono-BoldItalic.ttf");
+             .register("mono-bolditalic", dir + "/MapleMono-BoldItalic.ttf")
+             .register("fa", dir + "/fa-solid-900.ttf");   // lesson 157: VSCode chrome icons
         ByteBuffer cfg = fonts.collectDiff();
         if (cfg != null) RuntimePump.submit(cfg);
 
@@ -140,7 +141,7 @@ public final class CodeEditorApp {
                     pulling.get() ? SIZE : 0, keyHandler).x(editorX).y(editorY);
 
             List<El> kids = new ArrayList<>();
-            kids.add(titleBar(W));
+            kids.add(titleBar(W, files[ci].name));
             kids.add(activityBar(H));
             kids.add(sideBar(files, current, ctl, models, rev, H));
             kids.add(tabBar(files[ci], editorX, editorW));
@@ -174,23 +175,46 @@ public final class CodeEditorApp {
                 + "native keyboard, read-only, metrics " + fm.advance + "/" + fm.lineHeight + ")");
     }
 
-    // --- VSCode chrome -------------------------------------------------------
-    private static El titleBar(int W) {
+    // --- VSCode chrome (lesson 157: faithful Dark+ layout) -------------------
+    // FontAwesome 6 Solid codepoints (assets/fonts/fa-solid-900.ttf, family "fa").
+    private static final String IC_FILES = "\uF0C5", IC_SEARCH = "\uF002", IC_GIT = "\uF126",
+            IC_RUN = "\uF04B", IC_EXT = "\uF12E", IC_CLOSE = "\uF00D", IC_CHEV_D = "\uF078",
+            IC_ELLIPSIS = "\uF141", IC_FILE = "\uF1C9", IC_ERR = "\uF057", IC_WARN = "\uF071",
+            IC_MIN = "\uF068", IC_MAX = "\uF2D0";
+
+    private static El icon(String glyph, int px, int color) {
+        return El.label().text(glyph).textColor(color)
+                .font(io.lvjb.ui.FontSpec.of("fa", px, io.lvjb.ui.FontSpec.NORMAL));
+    }
+
+    private static El titleBar(int W, String fileName) {
         return El.box().x(0).y(0).width(W).height(TITLE_H).bgColor(DarkPlus.TITLEBAR_BG)
                 .borderWidth(0).padAll(0).scrollable(false)
-                .children(El.label().text("Visual Studio Code  -  lvjb RichEdit")
-                        .textColor(0xFFCCCCCC).fontSize(16).align(io.lvjb.generated.LvAlign.CENTER));
+                .children(
+                        El.label().x(12).y(0).text("File   Edit   Selection   View   Go   Run   Terminal   Help")
+                                .textColor(0xFFCCCCCC).fontSize(12).align(io.lvjb.generated.LvAlign.LEFT_MID),
+                        El.label().text(fileName + " - lvjb-editor - Visual Studio Code")
+                                .textColor(0xFFCCCCCC).fontSize(12).align(io.lvjb.generated.LvAlign.CENTER),
+                        El.box().x(W - 96).y(0).width(96).height(TITLE_H).borderWidth(0).padAll(0)
+                                .children(
+                                        icon(IC_MIN, 12, 0xFFCCCCCC).x(12).y(0).align(io.lvjb.generated.LvAlign.LEFT_MID),
+                                        icon(IC_MAX, 12, 0xFFCCCCCC).x(42).y(0).align(io.lvjb.generated.LvAlign.LEFT_MID),
+                                        icon(IC_CLOSE, 12, 0xFFCCCCCC).x(72).y(0).align(io.lvjb.generated.LvAlign.LEFT_MID)));
     }
 
     private static El activityBar(int H) {
-        String[] icons = {"Files", "Search", "Git", "Run", "Ext"};
+        String[] glyphs = {IC_FILES, IC_SEARCH, IC_GIT, IC_RUN, IC_EXT};
         List<El> col = new ArrayList<>();
-        for (int i = 0; i < icons.length; i++) {
+        for (int i = 0; i < glyphs.length; i++) {
             boolean sel = i == 0;
-            col.add(El.box().x(0).y(i * 48).width(ACT_W).height(48)
-                    .bgColor(sel ? DarkPlus.SIDEBAR_BG : DarkPlus.ACTIVITY_BG).borderWidth(0).padAll(0)
-                    .children(El.label().text(icons[i]).fontSize(12)
-                            .textColor(sel ? 0xFFFFFFFF : 0xFF858585).align(io.lvjb.generated.LvAlign.CENTER)));
+            // each item is a 48x48 cell positioned from the top; the icon centers WITHIN
+            // the cell (align CENTER is relative to the cell, not the whole bar).
+            col.add(El.box().x(0).y(i * 48).width(ACT_W).height(48).borderWidth(0).padAll(0)
+                    .children(icon(glyphs[i], 18, sel ? 0xFFFFFFFF : 0xFF858585)
+                            .align(io.lvjb.generated.LvAlign.CENTER)));
+            // active = white LEFT indicator line aligned with the bright icon
+            if (sel) col.add(El.box().x(0).y(i * 48).width(2).height(48)
+                    .bgColor(0xFFFFFFFF).borderWidth(0).padAll(0));
         }
         return El.box().x(0).y(TITLE_H).width(ACT_W).height(H - TITLE_H - STATUS_H)
                 .bgColor(DarkPlus.ACTIVITY_BG).borderWidth(0).padAll(0).scrollable(false)
@@ -200,20 +224,27 @@ public final class CodeEditorApp {
     private static El sideBar(EditorFile[] files, State<Integer> current, RichEditController ctl,
                               EditorModel[] models, State<Integer> rev, int H) {
         List<El> col = new ArrayList<>();
-        col.add(El.label().x(12).y(8).text("EXPLORER").textColor(0xFFBBBBBB).fontSize(12));
-        col.add(El.label().x(12).y(28).text("LVJB-EDITOR").textColor(0xFF858585).fontSize(12));
+        col.add(El.label().x(14).y(10).text("EXPLORER").textColor(0xFFBBBBBB).fontSize(12));
+        col.add(icon(IC_ELLIPSIS, 12, 0xFFBBBBBB).x(SIDE_W - 26).y(10));
+        col.add(icon(IC_CHEV_D, 10, 0xFFCCCCCC).x(8).y(34));
+        col.add(El.label().x(22).y(32).text("LVJB-EDITOR").textColor(0xFFCCCCCC).fontSize(12)
+                .font(io.lvjb.ui.FontSpec.of("mono-bold", 12, io.lvjb.ui.FontSpec.NORMAL)));
         for (int i = 0; i < files.length; i++) {
             final int idx = i;
             boolean sel = current.get() == i;
-            col.add(El.button().x(0).y(50 + i * 26).width(SIDE_W).height(26)
+            int ry = 54 + i * 24;
+            col.add(El.button().x(0).y(ry).width(SIDE_W).height(24)
                     .bgColor(sel ? 0xFF37373D : DarkPlus.SIDEBAR_BG).borderWidth(0).radius(0).padAll(0)
                     .onClicked(() -> {
                         current.set(idx); ctl.scrollToLine(0);
                         models[idx].setCursor(0, 0, false); rev.set(rev.get() + 1);
                     })
-                    .children(El.label().text((sel ? "> " : "   ") + files[i].name)
-                            .textColor(sel ? 0xFFFFFFFF : 0xFFCCCCCC).fontSize(12)
-                            .align(io.lvjb.generated.LvAlign.LEFT_MID)));
+                    .children(
+                            icon(IC_FILE, 12, sel ? 0xFFFFFFFF : 0xFF858585).x(20).y(0)
+                                    .align(io.lvjb.generated.LvAlign.LEFT_MID),
+                            El.label().x(38).y(0).text(files[i].name)
+                                    .textColor(sel ? 0xFFFFFFFF : 0xFFCCCCCC).fontSize(12)
+                                    .align(io.lvjb.generated.LvAlign.LEFT_MID)));
         }
         return El.box().x(ACT_W).y(TITLE_H).width(SIDE_W).height(H - TITLE_H - STATUS_H)
                 .bgColor(DarkPlus.SIDEBAR_BG).borderWidth(0).padAll(0).scrollable(false)
@@ -221,33 +252,49 @@ public final class CodeEditorApp {
     }
 
     private static El tabBar(EditorFile f, int editorX, int editorW) {
+        int tabW = 200;
         return El.box().x(editorX).y(TITLE_H).width(editorW).height(TAB_H)
-                .bgColor(DarkPlus.TAB_IDLE_BG).borderWidth(0).padAll(0).scrollable(false)
-                .children(El.box().x(0).y(0).width(220).height(TAB_H).bgColor(DarkPlus.TAB_ACTIVE_BG)
-                        .borderWidth(0).padAll(0)
-                        .children(El.label().text("  " + f.name + "  |  " + f.lang)
-                                .textColor(0xFFFFFFFF).fontSize(12).align(io.lvjb.generated.LvAlign.LEFT_MID)));
+                .bgColor(DarkPlus.SIDEBAR_BG).borderWidth(0).padAll(0).scrollable(false)
+                .children(
+                        El.box().x(0).y(0).width(tabW).height(TAB_H).bgColor(DarkPlus.TAB_ACTIVE_BG)
+                                .borderWidth(0).padAll(0).children(
+                                        icon(IC_FILE, 13, 0xFF519ABA).x(12).y(0).align(io.lvjb.generated.LvAlign.LEFT_MID),
+                                        El.label().x(32).y(0).text(f.name).textColor(0xFFFFFFFF).fontSize(12)
+                                                .align(io.lvjb.generated.LvAlign.LEFT_MID),
+                                        icon(IC_CLOSE, 11, 0xFF858585).x(tabW - 24).y(0).align(io.lvjb.generated.LvAlign.LEFT_MID)),
+                        // active tab blue TOP indicator line
+                        El.box().x(0).y(0).width(tabW).height(2).bgColor(DarkPlus.STATUSBAR_BG).borderWidth(0).padAll(0));
     }
 
     private static El statusBar(EditorModel m, EditorFile f, State<Boolean> readOnly,
                                 VirtualKeyboard kb, int W, int H, State<Integer> rev) {
         int y = H - STATUS_H;
-        String left = "  Ln " + (m.cursorLine() + 1) + ", Col " + (m.cursorCol() + 1)
-                + "    " + f.lang + "    UTF-8    Spaces: 4" + (readOnly.get() ? "    READ-ONLY" : "");
+        String lnCol = "Ln " + (m.cursorLine() + 1) + ", Col " + (m.cursorCol() + 1);
         return El.box().x(0).y(y).width(W).height(STATUS_H).bgColor(DarkPlus.STATUSBAR_BG)
                 .borderWidth(0).padAll(0).scrollable(false)
                 .children(
-                        El.label().x(0).y(0).text(left).textColor(0xFFFFFFFF).fontSize(12)
+                        // LEFT: git branch + error/warning counts (VSCode convention)
+                        icon(IC_GIT, 11, 0xFFFFFFFF).x(12).y(0).align(io.lvjb.generated.LvAlign.LEFT_MID),
+                        El.label().x(28).y(0).text("main").textColor(0xFFFFFFFF).fontSize(12)
                                 .align(io.lvjb.generated.LvAlign.LEFT_MID),
-                        El.button().x(W - 180).y(0).width(80).height(STATUS_H).bgColor(DarkPlus.STATUSBAR_BG)
+                        icon(IC_ERR, 11, 0xFFFFFFFF).x(80).y(0).align(io.lvjb.generated.LvAlign.LEFT_MID),
+                        El.label().x(95).y(0).text("0").textColor(0xFFFFFFFF).fontSize(12).align(io.lvjb.generated.LvAlign.LEFT_MID),
+                        icon(IC_WARN, 11, 0xFFFFFFFF).x(112).y(0).align(io.lvjb.generated.LvAlign.LEFT_MID),
+                        El.label().x(127).y(0).text("0").textColor(0xFFFFFFFF).fontSize(12).align(io.lvjb.generated.LvAlign.LEFT_MID),
+                        // RIGHT: Ln/Col, spaces, encoding, language, toggles
+                        El.label().x(W - 560).y(0).text(lnCol).textColor(0xFFFFFFFF).fontSize(12).align(io.lvjb.generated.LvAlign.LEFT_MID),
+                        El.label().x(W - 450).y(0).text("Spaces: 4").textColor(0xFFFFFFFF).fontSize(12).align(io.lvjb.generated.LvAlign.LEFT_MID),
+                        El.label().x(W - 370).y(0).text("UTF-8").textColor(0xFFFFFFFF).fontSize(12).align(io.lvjb.generated.LvAlign.LEFT_MID),
+                        El.label().x(W - 300).y(0).text(f.lang).textColor(0xFFFFFFFF).fontSize(12).align(io.lvjb.generated.LvAlign.LEFT_MID),
+                        El.button().x(W - 220).y(0).width(80).height(STATUS_H).bgColor(DarkPlus.STATUSBAR_BG)
                                 .borderWidth(0).radius(0).padAll(0)
                                 .onClicked(() -> kb.visible.set(!kb.visible.get()))
                                 .children(El.label().text("Keyboard").textColor(0xFFFFFFFF).fontSize(12)
                                         .align(io.lvjb.generated.LvAlign.CENTER)),
-                        El.button().x(W - 95).y(0).width(90).height(STATUS_H).bgColor(DarkPlus.STATUSBAR_BG)
+                        El.button().x(W - 130).y(0).width(120).height(STATUS_H).bgColor(DarkPlus.STATUSBAR_BG)
                                 .borderWidth(0).radius(0).padAll(0)
                                 .onClicked(() -> readOnly.set(!readOnly.get()))
-                                .children(El.label().text(readOnly.get() ? "Edit mode" : "Read-only")
+                                .children(El.label().text(readOnly.get() ? "Read-only: ON" : "Read-only: OFF")
                                         .textColor(0xFFFFFFFF).fontSize(12).align(io.lvjb.generated.LvAlign.CENTER)));
     }
 

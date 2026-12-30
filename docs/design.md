@@ -2040,7 +2040,31 @@ wire IDs; per-type C vtable; facades stay state-only).
     Chrome glyphs must be ASCII/Font-Awesome — em-dash/middot/triangle render as tofu in
     Montserrat. Gate: Java 416 (410 + 6 highlighter contracts), ALL EXAMPLES OK (incl.
     CodeEditorApp selftest), base-only OK, ctest 3/3 (no C change). Verified live: VSCode
-    layout, Java + Python highlighting, file switch, native keyboard, clean glyphs.
+    layout, Java + Python highlighting, file switch, native keyboard, clean ASCII glyphs.
+
+157. VSCode chrome fidelity pass on CodeEditorApp (user: "界面还是有点和VSCode不一致").
+    Rebuilt the chrome to match real VSCode Dark+, region by region:
+    - FontAwesome icons: register "fa" -> assets/fonts/fa-solid-900.ttf; icon labels use
+      El.font(FontSpec.of("fa", px, FontSpec.NORMAL)) (arbitrary px via the font manager).
+      Activity bar (files/search/git/run/ext), file rows, tab file icon + close x, status
+      branch/error/warning, title window controls all render as real glyphs (no tofu).
+    - Activity bar: active item = bright icon + a 2px white LEFT indicator line, NO filled
+      background; each icon sits in a 48x48 cell top-aligned.
+    - Tab bar: bar bg #252526; active tab #1E1E1E with a 2px blue (#007ACC) TOP border line,
+      file icon + filename + close x (language moved to the status bar).
+    - Status bar: LEFT = git branch + error/warning counts; RIGHT = Ln/Col, Spaces, UTF-8,
+      language (+ the demo's Keyboard / Read-only toggles). Matches VSCode left/right split.
+    - Title bar: menu items left (File Edit Selection View Go Run Terminal Help), centered
+      "file - workspace - Visual Studio Code" title, window controls (min/max/close) right.
+    - Side bar: EXPLORER header + ellipsis overflow, collapsible LVJB-EDITOR section with
+      chevron, file rows with icons + selected-row highlight.
+    CRITICAL align lesson: El.align -> lv_obj_set_align is relative to the PARENT, and x/y
+    are OFFSETS from that aligned position. So align(CENTER)+x(W-90) centers in the parent
+    THEN shifts by W-90 (off-screen); align(CENTER)+y(i*48) stacks icons around the vertical
+    middle. To center a glyph in a cell, wrap it in a positioned box (default TOP_LEFT + x/y)
+    and align(CENTER) the child WITHIN that box. For absolute placement use default TOP_LEFT
+    + x/y; to vertical-center in a bar use align(LEFT_MID) + x offset. Gate: Java 416,
+    ALL EXAMPLES OK (CodeEditorApp selftest), base-only OK, ctest 3/3 (no C change).
 
 
 
