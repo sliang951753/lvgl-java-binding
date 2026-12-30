@@ -2225,6 +2225,29 @@ wire IDs; per-type C vtable; facades stay state-only).
     CodeEditorApp DEMO_SELFTEST=1 OK, 10/10 live Win32 Use Cases visually verified. Docs: lesson
     164, manual 8.15.
 
+165. CodeEditorApp usability & Fluent polish pass (8 user-reported fixes):
+    (1) Responsive maximize/resize: CodeEditorApp now reads host.viewportWidth()/viewportHeight()
+    inside the render lambda so maximizing/resizing the Win32 window scales the full UI live.
+    (2) Scrollable left file tree: SideBarView Explorer wrapped in a vertically scrollable
+    El.column(2) (DIR_VER) instead of truncating at viewport height.
+    (3) Scroll vs Text Select mode toggle: added EditorState.selectMode + 1-click Scroll/Select
+    pills in StatusBarView and EditorPaneView (Scroll mode = drag scrolls + tap places cursor;
+    Select mode = SCROLL_CHAIN=0 + press/drag selects text cleanly, zero conflict).
+    (4) New File dialog with file-type selector: OverlaysView.newFileModal lets users pick
+    Java/C++/Python/HTML/Shell/Plain Text, auto-updating extension and starter template.
+    (5) Real interactive Terminal: BottomPanelView TERMINAL tab now has a scrollable output log
+    plus a live "<cwd> $ [input] [Run]" prompt executing real OS commands asynchronously via
+    LocalFileOps.runCommand (plus built-in cd/clear).
+    (6) Workspace root lock: separated EditorState.workspaceRoot from workspaceDir; NavigateUpDir
+    and the Explorer ".." row strictly prevent escaping above workspaceRoot.
+    (7) Fluent UI 2 Light Mode MenuFlyout: pure white #FFFFFF card with soft elevation shadow,
+    section dividers, 30px rounded rows, and distinct white-pill active TitleBar menu button.
+    (8) Floating Virtual Keyboard: removed kbH subtraction from EditorView.editorH so the
+    floating keyboard overlays cleanly without shrinking or reflowing the editor pane.
+    Gate: 465/465 JUnit 5, java.base only OK, DEMO_SELFTEST=1 OK, 6/6 live Win32 screenshots
+    visually verified (incl. 1878x1218 maximized window).
+
+
 
 
 

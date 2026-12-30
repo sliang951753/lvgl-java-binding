@@ -50,6 +50,7 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
     private final FileOps fileOps;
     private Consumer<Boolean> onThemeChanged;
     private Consumer<String> onGitRefreshNeeded; // async background git loader hook
+    private java.util.function.BiConsumer<String, String> onTerminalCommand; // (cwd, cmd) async runner
     private List<int[]> currentFindMatches = Collections.emptyList();
 
     public EditorStore() { this(new InMemoryFileOps()); }
@@ -59,7 +60,7 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
         EditorState.Builder init = EditorState.initial().toBuilder();
         if (this.fileOps.isRealFilesystem()) {
             String root = this.fileOps.initialWorkspaceRoot();
-            loadLocalWorkspace(init, root);
+            loadLocalWorkspace(init, root, true);
         } else {
             Collections.addAll(this.files, sampleFiles());
             for (FileEntry f : this.files) {
@@ -72,6 +73,7 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
 
     public void setOnThemeChanged(Consumer<Boolean> listener) { this.onThemeChanged = listener; }
     public void setOnGitRefreshNeeded(Consumer<String> listener) { this.onGitRefreshNeeded = listener; }
+    public void setOnTerminalCommand(java.util.function.BiConsumer<String, String> listener) { this.onTerminalCommand = listener; }
     public boolean isMetricsMeasured() { return metricsMeasured; }
     public FileOps fileOps() { return fileOps; }
     @Override public ReadState<EditorState> state() { return state; }
@@ -102,9 +104,12 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
             openLocalPath(b, ((EditorIntent.OpenLocalPath) intent).path);
         } else if (intent instanceof EditorIntent.NavigateUpDir) {
             clearTransientOverlays(b);
-            if (fileOps.isRealFilesystem() && !b.workspaceDir.isEmpty()) {
+            if (fileOps.isRealFilesystem() && !b.workspaceDir.isEmpty()
+                    && !b.workspaceDir.equals(b.workspaceRoot)) {
                 String parent = fileOps.parentDir(b.workspaceDir);
-                if (parent != null) loadLocalWorkspace(b, parent);
+                if (parent != null && isWithinRoot(parent, b.workspaceRoot)) {
+                    loadLocalWorkspace(b, parent, false);
+                }
             }
         } else if (intent instanceof EditorIntent.OpenFileBrowser) {
             String mode = ((EditorIntent.OpenFileBrowser) intent).mode;
@@ -133,6 +138,41 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
             if (g.branch != null && !g.branch.isEmpty()) b.gitBranch = g.branch;
             if (g.branches != null && !g.branches.isEmpty()) b.gitBranches = new ArrayList<>(g.branches);
             if (g.statusLines != null) b.gitStatusLines = new ArrayList<>(g.statusLines);
+        } else if (intent instanceof EditorIntent.ToggleSelectMode) {
+            b.selectMode = !s.selectMode;
+            b.selecting = false;
+            for (Doc d : b.docs) {
+                d.ctl.dragSelect = b.selectMode;
+                d.ctl.selecting.set(false);
+            }
+            b.toast = b.selectMode ? "Mode: Text Select (drag selects)" : "Mode: Scroll (drag scrolls)";
+        } else if (intent instanceof EditorIntent.OpenNewFileDialog) {
+            clearAllOverlays(b);
+            b.newFileVisible = true;
+            b.newFileLang = "Java";
+            b.newFileName = "NewFile.java";
+        } else if (intent instanceof EditorIntent.UpdateNewFileName) {
+            b.newFileName = ((EditorIntent.UpdateNewFileName) intent).name;
+        } else if (intent instanceof EditorIntent.SelectNewFileType) {
+            String lang = ((EditorIntent.SelectNewFileType) intent).lang;
+            b.newFileLang = lang;
+            b.newFileName = replaceExtension(b.newFileName, extForLang(lang));
+        } else if (intent instanceof EditorIntent.ConfirmNewFile) {
+            confirmNewFile(b);
+        } else if (intent instanceof EditorIntent.UpdateTerminalInput) {
+            b.terminalInput = ((EditorIntent.UpdateTerminalInput) intent).input;
+        } else if (intent instanceof EditorIntent.RunTerminalCommand) {
+            runTerminalCommand(b);
+        } else if (intent instanceof EditorIntent.TerminalOutput) {
+            EditorIntent.TerminalOutput to = (EditorIntent.TerminalOutput) intent;
+            if (to.newCwd != null && !to.newCwd.isEmpty()) b.terminalCwd = to.newCwd;
+            StringBuilder log = new StringBuilder(b.terminalLog == null ? "" : b.terminalLog);
+            if (log.length() > 0 && log.charAt(log.length() - 1) != '\n') log.append('\n');
+            if (to.output != null && !to.output.isEmpty()) log.append(to.output).append('\n');
+            String res = log.toString();
+            if (res.length() > 6000) res = res.substring(res.length() - 6000);
+            b.terminalLog = res;
+            b.panelText = res;
         } else if (intent instanceof EditorIntent.ActivateTab) {
             clearTransientOverlays(b);
             int i = ((EditorIntent.ActivateTab) intent).docIndex;
@@ -256,6 +296,7 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
             b.panelHeight = Math.max(140, Math.min(420, b.panelHeight + ((EditorIntent.ResizePanel) intent).deltaPx));
         } else if (intent instanceof EditorIntent.ClearPanel) {
             b.panelText = "";
+            if ("terminal".equals(b.bottomPanel)) b.terminalLog = "";
         } else if (intent instanceof EditorIntent.ResizeSidebar) {
             b.sidebarWidth = Math.max(180, Math.min(420, ((EditorIntent.ResizeSidebar) intent).widthPx));
         } else if (intent instanceof EditorIntent.OpenContextMenu) {
@@ -415,14 +456,26 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
     }
 
     // --- real local workspace loading ---------------------------------------
-    private void loadLocalWorkspace(EditorState.Builder b, String dirPath) {
+    private void loadLocalWorkspace(EditorState.Builder b, String dirPath, boolean setAsRoot) {
         if (dirPath == null || !fileOps.isDirectory(dirPath)) return;
+        if (setAsRoot) {
+            b.workspaceRoot = dirPath;
+            b.terminalCwd = dirPath;
+        }
         b.workspaceDir = dirPath;
         List<WorkspaceItem> items = fileOps.listDirectory(dirPath);
         b.workspaceItems = new ArrayList<>(items);
         b.workspaceNames = new ArrayList<>(items.size());
         for (WorkspaceItem it : items) b.workspaceNames.add(it.name);
         refreshGitInfo(b);
+    }
+
+    private static boolean isWithinRoot(String candidate, String root) {
+        if (root == null || root.isEmpty()) return true;
+        String c = candidate.replace('\\', '/').toLowerCase();
+        String r = root.replace('\\', '/').toLowerCase();
+        if (r.endsWith("/") && r.length() > 1) r = r.substring(0, r.length() - 1);
+        return c.equals(r) || c.startsWith(r + "/");
     }
 
     private void refreshGitInfo(EditorState.Builder b) {
@@ -438,21 +491,19 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
         if (path == null || path.trim().isEmpty()) return;
         String p = path.trim();
         if (fileOps.isDirectory(p)) {
-            loadLocalWorkspace(b, p);
+            loadLocalWorkspace(b, p, true);
             b.toast = "Opened folder";
             return;
         }
         if (fileOps.isRegularFile(p)) {
             String parent = fileOps.parentDir(p);
-            if (parent != null) loadLocalWorkspace(b, parent);
-            // Open this exact file (by fullPath)
+            if (parent != null) loadLocalWorkspace(b, parent, true);
             for (int i = 0; i < b.workspaceItems.size(); i++) {
                 if (b.workspaceItems.get(i).fullPath.equals(p)) {
                     openFile(b, i);
                     return;
                 }
             }
-            // Fallback if hidden/filtered from listing
             int sep = Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\'));
             String name = sep >= 0 ? p.substring(sep + 1) : p;
             String lang = WorkspaceItem.detectLanguage(name);
@@ -460,6 +511,113 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
             return;
         }
         b.toast = "Path not found";
+    }
+
+    private void confirmNewFile(EditorState.Builder b) {
+        String name = b.newFileName == null ? "" : b.newFileName.trim();
+        String lang = b.newFileLang == null ? "Plain Text" : b.newFileLang;
+        b.newFileVisible = false;
+        if (name.isEmpty()) return;
+        String starter = starterTemplate(name, lang);
+        String fullPath = name;
+        if (fileOps.isRealFilesystem() && !b.workspaceDir.isEmpty()) {
+            String created = fileOps.createFile(b.workspaceDir, name);
+            if (created != null) {
+                fullPath = created;
+                if (!starter.isEmpty()) fileOps.save(fullPath, starter);
+                loadLocalWorkspace(b, b.workspaceDir, false);
+            }
+        } else {
+            files.add(new FileEntry(name, lang, starter));
+            b.workspaceNames.add(name);
+            b.workspaceItems.add(new WorkspaceItem(name, name, false, lang));
+        }
+        openDocumentWithContent(b, name, fullPath, lang, starter);
+        b.toast = "Created " + name + " (" + lang + ")";
+    }
+
+    private static String extForLang(String lang) {
+        if ("Java".equals(lang)) return ".java";
+        if ("C++".equals(lang)) return ".cpp";
+        if ("Python".equals(lang)) return ".py";
+        if ("HTML".equals(lang)) return ".html";
+        if ("Shell".equals(lang)) return ".sh";
+        return ".txt";
+    }
+
+    private static String replaceExtension(String name, String ext) {
+        String base = (name == null || name.trim().isEmpty()) ? "NewFile" : name.trim();
+        int dot = base.lastIndexOf('.');
+        if (dot > 0) base = base.substring(0, dot);
+        return base + ext;
+    }
+
+    private static String starterTemplate(String name, String lang) {
+        String cls = name;
+        int dot = cls.lastIndexOf('.');
+        if (dot > 0) cls = cls.substring(0, dot);
+        if ("Java".equals(lang)) {
+            return "public class " + cls + " {\n    public static void main(String[] args) {\n        System.out.println(\"Hello " + cls + "\");\n    }\n}\n";
+        }
+        if ("C++".equals(lang)) {
+            return "#include <iostream>\n\nint main() {\n    std::cout << \"Hello " + cls + "\" << std::endl;\n    return 0;\n}\n";
+        }
+        if ("Python".equals(lang)) {
+            return "#!/usr/bin/env python3\n\ndef main():\n    print(\"Hello " + cls + "\")\n\nif __name__ == \"__main__\":\n    main()\n";
+        }
+        if ("HTML".equals(lang)) {
+            return "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n    <meta charset=\"UTF-8\">\n    <title>" + cls + "</title>\n</head>\n<body>\n    <h1>" + cls + "</h1>\n</body>\n</html>\n";
+        }
+        if ("Shell".equals(lang)) {
+            return "#!/usr/bin/env bash\nset -euo pipefail\necho \"Hello " + cls + "\"\n";
+        }
+        return "";
+    }
+
+    private void runTerminalCommand(EditorState.Builder b) {
+        String cmd = b.terminalInput == null ? "" : b.terminalInput.trim();
+        b.terminalInput = "";
+        if (cmd.isEmpty()) return;
+        String cwd = !b.terminalCwd.isEmpty() ? b.terminalCwd : b.workspaceDir;
+        if ("clear".equalsIgnoreCase(cmd) || "cls".equalsIgnoreCase(cmd)) {
+            b.terminalLog = "";
+            b.panelText = "";
+            return;
+        }
+        StringBuilder log = new StringBuilder(b.terminalLog == null ? "" : b.terminalLog);
+        if (log.length() > 0 && log.charAt(log.length() - 1) != '\n') log.append('\n');
+        log.append("$ ").append(cmd).append('\n');
+        if (cmd.startsWith("cd ")) {
+            String target = cmd.substring(3).trim();
+            String resolved = "..".equals(target) ? fileOps.parentDir(cwd) : resolveChildDir(cwd, target);
+            if (resolved != null && fileOps.isDirectory(resolved)) {
+                b.terminalCwd = resolved;
+                log.append(resolved).append('\n');
+            } else {
+                log.append("cd: directory not found: ").append(target).append('\n');
+            }
+            b.terminalLog = log.toString();
+            b.panelText = b.terminalLog;
+            return;
+        }
+        b.terminalLog = log.toString();
+        b.panelText = b.terminalLog;
+        if (onTerminalCommand != null) {
+            onTerminalCommand.accept(cwd, cmd);
+        } else {
+            String out = fileOps.runCommand(cwd, cmd);
+            if (out != null && !out.isEmpty()) {
+                b.terminalLog = b.terminalLog + out + "\n";
+                b.panelText = b.terminalLog;
+            }
+        }
+    }
+
+    private static String resolveChildDir(String cwd, String sub) {
+        if (sub.contains(":") || sub.startsWith("/") || sub.startsWith("\\")) return sub;
+        if (cwd == null || cwd.isEmpty()) return sub;
+        String sep = cwd.contains("\\") ? "\\" : "/";
+        return cwd + (cwd.endsWith(sep) ? "" : sep) + sub;
     }
 
     // --- overlay hygiene ----------------------------------------------------
@@ -476,6 +634,7 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
         b.aboutVisible = false;
         b.commandPaletteOpen = false;
         b.fileBrowserMode = null;
+        b.newFileVisible = false;
         b.renamingFileIndex = -1; b.renameText = "";
     }
 
@@ -484,7 +643,7 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
         if (fileIndex < 0 || fileIndex >= b.workspaceItems.size()) return;
         WorkspaceItem item = b.workspaceItems.get(fileIndex);
         if (item.directory) {
-            loadLocalWorkspace(b, item.fullPath);
+            loadLocalWorkspace(b, item.fullPath, false);
             return;
         }
         for (int i = 0; i < b.docs.size(); i++) {
@@ -506,7 +665,7 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
         SyntaxHighlighter hl = SyntaxPalette.forLanguage(lang, b.darkMode);
         EditorModel m = EditorModel.of(content == null ? "" : content, hl);
         m.setReadOnly(b.readOnly);
-        RichEditController ctl = createController(b.darkMode, b.showMinimap);
+        RichEditController ctl = createController(b.darkMode, b.showMinimap, b.selectMode);
         b.docs.add(new Doc(name, fullPath, lang, hl, m, ctl, 0, 0, 0, 0, 0, "UTF-8", 4, true));
         int newIdx = b.docs.size() - 1;
         if (b.splitOpen && b.focusedPane == 1) b.splitDocIndex = newIdx;
@@ -514,13 +673,13 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
         refreshProblems(b);
     }
 
-    private RichEditController createController(boolean dark, boolean minimap) {
+    private RichEditController createController(boolean dark, boolean minimap, boolean selectMode) {
         RichEditController ctl = new RichEditController();
         applyPaletteToController(ctl, dark);
         ctl.lineHeight = fontLineHeight;
         ctl.advance = fontAdvance;
         ctl.showMinimap = minimap;
-        ctl.dragSelect = true;
+        ctl.dragSelect = selectMode;
         return ctl;
     }
 
@@ -710,6 +869,11 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
                 break;
             case "closeTab": closeTab(b, idx); break;
             case "closeAll": b.docs.clear(); b.active = -1; b.splitOpen = false; b.splitDocIndex = -1; refreshProblems(b); break;
+            case "newFileDialog":
+                b.newFileVisible = true;
+                b.newFileLang = "Java";
+                b.newFileName = "NewFile.java";
+                break;
             case "newFile": {
                 untitledSeq++;
                 String name = "Untitled-" + untitledSeq + ".txt";
@@ -718,7 +882,7 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
                     String created = fileOps.createFile(b.workspaceDir, name);
                     if (created != null) {
                         fullPath = created;
-                        loadLocalWorkspace(b, b.workspaceDir);
+                        loadLocalWorkspace(b, b.workspaceDir, false);
                     }
                 } else {
                     files.add(new FileEntry(name, "Plain Text", ""));
@@ -815,7 +979,7 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
             String sep = b.workspaceDir.contains("\\") ? "\\" : "/";
             newFullPath = b.workspaceDir + (b.workspaceDir.endsWith(sep) ? "" : sep) + newName;
             fileOps.rename(item.fullPath, newFullPath);
-            loadLocalWorkspace(b, b.workspaceDir);
+            loadLocalWorkspace(b, b.workspaceDir, false);
         } else {
             fileOps.rename(item.name, newName);
             if (fi < files.size()) files.set(fi, files.get(fi).withName(newName));
@@ -836,7 +1000,7 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
         if (item.directory) return;
         fileOps.delete(item.fullPath);
         if (fileOps.isRealFilesystem() && !b.workspaceDir.isEmpty()) {
-            loadLocalWorkspace(b, b.workspaceDir);
+            loadLocalWorkspace(b, b.workspaceDir, false);
         } else {
             if (fi < files.size()) files.remove(fi);
             b.workspaceNames.remove(fi);
@@ -1088,14 +1252,12 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
         String name = d != null ? d.name : "(no file)";
         String lang = d != null ? d.lang : "Plain Text";
         if ("terminal".equals(which)) {
+            if (b.terminalLog != null && !b.terminalLog.isEmpty()) return b.terminalLog;
             if (fileOps.isRealFilesystem() && !b.workspaceDir.isEmpty()) {
-                String out = fileOps.runCommand(b.workspaceDir, "git status -s");
-                if (out.trim().isEmpty()) out = "(clean git status or not a git repository)";
-                return b.workspaceDir + " (" + b.gitBranch + ") $ git status -s\n" + out;
+                return "LVJB Interactive Terminal  (" + b.workspaceDir + ")\nType any command below (e.g. dir, git status, java -version, cd <dir>, clear)\n";
             }
             return "lvjb-editor:~/workspace (" + b.gitBranch + ")$ ls\n"
-                 + String.join("  ", b.workspaceNames) + "\n"
-                 + "lvjb-editor:~/workspace (" + b.gitBranch + ")$ ";
+                 + String.join("  ", b.workspaceNames) + "\n";
         }
         if ("debug".equals(which)) {
             return "[Debug Console] LVJB RichEdit MVI runtime\n"

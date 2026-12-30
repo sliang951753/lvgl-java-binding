@@ -35,8 +35,8 @@ public final class EditorView {
             if (s.bottomPanel != null) {
                 panelH = s.panelMaximized ? Math.max(240, bodyH - 96) : Math.min(s.panelHeight, bodyH - 120);
             }
-            int kbH = s.keyboardVisible ? (FluentTokens.KB_H + 8) : 0;
-            int editorH = Math.max(100, bodyH - (panelH > 0 ? panelH + gap : 0) - kbH);
+            // Virtual keyboard floats cleanly over the bottom without shrinking the editor!
+            int editorH = Math.max(100, bodyH - (panelH > 0 ? panelH + gap : 0));
 
             List<El> kids = new ArrayList<>();
             kids.add(TitleBarView.render(s, dispatch, W, t));

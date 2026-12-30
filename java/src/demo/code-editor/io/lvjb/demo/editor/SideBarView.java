@@ -24,6 +24,8 @@ import java.util.function.Consumer;
 public final class SideBarView {
     private SideBarView() {}
 
+    private static final int DIR_VER = (1 << 2) | (1 << 3);
+
     private static final String[] HEADERS = {
         "EXPLORER", "SEARCH", "SOURCE CONTROL", "RUN AND DEBUG", "EXTENSIONS"
     };
@@ -38,7 +40,7 @@ public final class SideBarView {
         if (s.activity == 0) {
             kids.add(El.button().x(w - 58).y(6).width(24).height(24)
                     .bgColor(t.surfaceCard).borderWidth(0).radius(4).padAll(0)
-                    .onClicked(() -> dispatch.accept(new EditorIntent.MenuAction("newFile")))
+                    .onClicked(() -> dispatch.accept(new EditorIntent.OpenNewFileDialog()))
                     .children(FluentTokens.icon(FluentTokens.IC_PLUS, 11, t.textSecondary).align(LvAlign.CENTER)));
         }
         // Width cycle button (200 / 240 / 320px resize helper)
@@ -73,16 +75,15 @@ public final class SideBarView {
                 .onClicked(() -> dispatch.accept(new EditorIntent.OpenFileBrowser("folder")))
                 .children(FluentTokens.icon(FluentTokens.IC_FOLDER_OP, 11, t.accentPrimary).align(LvAlign.CENTER)));
 
-        int rowY = 60;
-        // Parent directory ("..") row when browsing a real local folder
-        if (!s.workspaceDir.isEmpty()) {
-            kids.add(El.button().x(8).y(rowY).width(w - 16).height(26)
+        List<El> rows = new ArrayList<>();
+        // Only show ".." when inside a subdirectory BELOW workspaceRoot (cannot escape root!)
+        if (!s.workspaceDir.isEmpty() && !s.workspaceDir.equals(s.workspaceRoot)) {
+            rows.add(El.button().width(w - 16).height(26)
                     .bgColor(t.surfaceCard).borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                     .onClicked(() -> dispatch.accept(new EditorIntent.NavigateUpDir()))
                     .children(
                             FluentTokens.icon(FluentTokens.IC_LEVEL_UP, 11, t.textSecondary).x(12).y(0).align(LvAlign.LEFT_MID),
-                            FluentTokens.uiLabel(".. (Parent Folder)", 12, t.textSecondary).x(30).y(0).align(LvAlign.LEFT_MID)));
-            rowY += 28;
+                            FluentTokens.uiLabel(".. (Back)", 12, t.textSecondary).x(30).y(0).align(LvAlign.LEFT_MID)));
         }
 
         for (int i = 0; i < s.workspaceItems.size(); i++) {
@@ -93,7 +94,7 @@ public final class SideBarView {
             boolean dirty = !item.directory && isDirty(s, item.fullPath);
 
             if (s.renamingFileIndex == i && !item.directory) {
-                kids.add(El.box().x(8).y(rowY).width(w - 16).height(28)
+                rows.add(El.box().width(w - 16).height(28)
                         .bgColor(t.surfaceInput).borderWidth(1).borderColor(t.strokeInput)
                         .radius(FluentTokens.RADIUS_CONTROL).padAll(0).scrollable(false)
                         .children(
@@ -138,7 +139,7 @@ public final class SideBarView {
                             .children(FluentTokens.icon(FluentTokens.IC_ELLIPSIS, 10, t.textSecondary).align(LvAlign.CENTER)));
                 }
 
-                kids.add(El.button().x(8).y(rowY).width(w - 16).height(28)
+                rows.add(El.button().width(w - 16).height(28)
                         .bgColor(active ? t.fillSelected : t.surfaceCard)
                         .borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                         .onClicked(() -> dispatch.accept(new EditorIntent.OpenFile(idx)))
@@ -147,9 +148,12 @@ public final class SideBarView {
                         })
                         .children(rowKids.toArray(new El[0])));
             }
-            rowY += 30;
-            if (rowY > h - 34) break;
         }
+        // Vertically scrollable Explorer file tree!
+        kids.add(El.column(2).x(8).y(58).width(w - 14).height(Math.max(60, h - 64))
+                .bgColor(t.surfaceCard).borderWidth(0).radius(0).padAll(0)
+                .scrollable(true).scrollMode(DIR_VER).scrollOnFocus(false)
+                .children(rows.toArray(new El[0])));
     }
 
     private static String folderName(String dir) {

@@ -257,4 +257,32 @@ public interface EditorIntent {
             this.branch = branch; this.branches = branches; this.statusLines = statusLines;
         }
     }
+
+    // --- Scroll vs Select mode toggle ---
+    final class ToggleSelectMode implements EditorIntent {}
+
+    // --- New File dialog with file-type selection ---
+    final class OpenNewFileDialog implements EditorIntent {}
+    final class UpdateNewFileName implements EditorIntent {
+        public final String name;
+        public UpdateNewFileName(String name) { this.name = name == null ? "" : name; }
+    }
+    final class SelectNewFileType implements EditorIntent {
+        public final String lang;
+        public SelectNewFileType(String lang) { this.lang = lang; }
+    }
+    final class ConfirmNewFile implements EditorIntent {}
+
+    // --- Interactive Real Terminal ---
+    final class UpdateTerminalInput implements EditorIntent {
+        public final String input;
+        public UpdateTerminalInput(String input) { this.input = input == null ? "" : input; }
+    }
+    final class RunTerminalCommand implements EditorIntent {}
+    final class TerminalOutput implements EditorIntent {
+        public final String command, output, newCwd;
+        public TerminalOutput(String command, String output, String newCwd) {
+            this.command = command; this.output = output; this.newCwd = newCwd;
+        }
+    }
 }

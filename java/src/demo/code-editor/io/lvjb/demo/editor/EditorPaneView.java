@@ -105,21 +105,28 @@ public final class EditorPaneView {
             tx += tabW + 2;
         }
 
-        // Right toolbar: '+' New File, IntelliSense Suggest, Split Right
-        int rx = w - actionsW + 4;
+        // Right toolbar: '+' New File, Scroll/Select Mode, IntelliSense Suggest, Split Right
+        int rx = w - actionsW - 24;
         tabs.add(El.button().x(rx).y(6).width(26).height(24)
                 .bgColor(t.surfaceCardAlt).borderWidth(0).radius(4).padAll(0)
-                .onClicked(() -> dispatch.accept(new EditorIntent.MenuAction("newFile")))
+                .onClicked(() -> dispatch.accept(new EditorIntent.OpenNewFileDialog()))
                 .children(FluentTokens.icon(FluentTokens.IC_PLUS, 11, t.textSecondary).align(LvAlign.CENTER)));
 
         tabs.add(El.button().x(rx + 28).y(6).width(26).height(24)
+                .bgColor(s.selectMode ? t.fillSelected : t.surfaceCardAlt)
+                .borderWidth(s.selectMode ? 1 : 0).borderColor(t.accentPrimary).radius(4).padAll(0)
+                .onClicked(() -> dispatch.accept(new EditorIntent.ToggleSelectMode()))
+                .children(FluentTokens.icon(s.selectMode ? FluentTokens.IC_IBEAM : FluentTokens.IC_HAND, 11,
+                        s.selectMode ? t.accentPrimary : t.textSecondary).align(LvAlign.CENTER)));
+
+        tabs.add(El.button().x(rx + 56).y(6).width(26).height(24)
                 .bgColor(s.intelliSenseOpen ? t.fillSelected : t.surfaceCardAlt)
                 .borderWidth(0).radius(4).padAll(0)
                 .onClicked(() -> dispatch.accept(new EditorIntent.TriggerIntelliSense()))
                 .children(FluentTokens.icon(FluentTokens.IC_CODE, 11,
                         s.intelliSenseOpen ? t.accentPrimary : t.textSecondary).align(LvAlign.CENTER)));
 
-        tabs.add(El.button().x(rx + 56).y(6).width(26).height(24)
+        tabs.add(El.button().x(rx + 84).y(6).width(26).height(24)
                 .bgColor(s.splitOpen ? t.fillSelected : t.surfaceCardAlt)
                 .borderWidth(0).radius(4).padAll(0)
                 .onClicked(() -> dispatch.accept(new EditorIntent.ToggleSplit()))
@@ -140,28 +147,38 @@ public final class EditorPaneView {
         final int vh = vpH;
         final int pIdx = paneIndex;
         int contentW = Math.max(80, paneW - GUTTER);
-        d.ctl.onTap = null;       // PRESSED places cursor; do NOT let CLICKED wipe drag selection
-        d.ctl.onLongPress = null; // LV_EVENT_LONG_PRESSED has (0,0) payload in C; PRESSED already starts select
-        d.ctl.onPress = (px, py) -> {
-            // CRITICAL: LVGL keypad LV_KEY_ENTER synthesizes PRESSED with indev point (0,0) ->
-            // local coords (-coords.x1, -coords.y1) which are strictly negative! Ignore them so
-            // pressing Enter NEVER resets cursor to (0,0) or locks selection!
-            if (px < 0 || py < 0) return;
-            if (s.splitOpen && s.focusedPane != pIdx) {
-                dispatch.accept(new EditorIntent.FocusPane(pIdx, -1));
-            }
-            int[] p = RichEditView.pointerToPosition(d.ctl, d.model, vh, px, py);
-            dispatch.accept(new EditorIntent.SetCursor(p[0], p[1], false));
-            dispatch.accept(new EditorIntent.StartSelect());
-        };
-        d.ctl.onPressing = (px, py) -> {
-            if (!d.ctl.selecting.get() || px < 0 || py < 0) return;
-            int[] p = RichEditView.pointerToPosition(d.ctl, d.model, vh, px, py);
-            if (p[0] != d.model.cursorLine() || p[1] != d.model.cursorCol()) {
-                dispatch.accept(new EditorIntent.SetCursor(p[0], p[1], true));
-            }
-        };
-        d.ctl.onReleased = (px, py) -> dispatch.accept(new EditorIntent.EndSelect());
+        d.ctl.dragSelect = s.selectMode;
+        d.ctl.onLongPress = null; // LV_EVENT_LONG_PRESSED has (0,0) payload in C
+        if (s.selectMode) {
+            // Select Mode: drag selects text cleanly (SCROLL_CHAIN=0, viewport scroll disabled)
+            d.ctl.onTap = null;
+            d.ctl.onPress = (px, py) -> {
+                if (px < 0 || py < 0) return; // ignore keypad LV_KEY_ENTER synthetic PRESSED
+                if (s.splitOpen && s.focusedPane != pIdx) dispatch.accept(new EditorIntent.FocusPane(pIdx, -1));
+                int[] p = RichEditView.pointerToPosition(d.ctl, d.model, vh, px, py);
+                dispatch.accept(new EditorIntent.SetCursor(p[0], p[1], false));
+                dispatch.accept(new EditorIntent.StartSelect());
+            };
+            d.ctl.onPressing = (px, py) -> {
+                if (!d.ctl.selecting.get() || px < 0 || py < 0) return;
+                int[] p = RichEditView.pointerToPosition(d.ctl, d.model, vh, px, py);
+                if (p[0] != d.model.cursorLine() || p[1] != d.model.cursorCol()) {
+                    dispatch.accept(new EditorIntent.SetCursor(p[0], p[1], true));
+                }
+            };
+            d.ctl.onReleased = (px, py) -> dispatch.accept(new EditorIntent.EndSelect());
+        } else {
+            // Scroll Mode: drag smoothly scrolls viewport; single tap places cursor
+            d.ctl.onPress = null;
+            d.ctl.onPressing = null;
+            d.ctl.onReleased = null;
+            d.ctl.onTap = (px, py) -> {
+                if (px < 0 || py < 0) return; // ignore keypad LV_KEY_ENTER synthetic CLICKED
+                if (s.splitOpen && s.focusedPane != pIdx) dispatch.accept(new EditorIntent.FocusPane(pIdx, -1));
+                int[] p = RichEditView.pointerToPosition(d.ctl, d.model, vh, px, py);
+                dispatch.accept(new EditorIntent.SetCursor(p[0], p[1], false));
+            };
+        }
         int metricsPull = s.fontLineHeight <= 0 ? s.editorFontSize : 0;
         return RichEditView.render(d.ctl, d.model, s.editorFontSize, vpH, GUTTER, contentW, metricsPull,
                 k -> dispatch.accept(new EditorIntent.Key(k))).x(x).y(y);
@@ -185,8 +202,8 @@ public final class EditorPaneView {
                 () -> dispatch.accept(new EditorIntent.OpenFileBrowser("folder"))));
         kids.add(welcomeBtn("Open File...", FluentTokens.IC_FILE, cx, colY + 68, 240, t.fillControl, t.textPrimary,
                 () -> dispatch.accept(new EditorIntent.OpenFileBrowser("file"))));
-        kids.add(welcomeBtn("New Untitled File", FluentTokens.IC_PLUS, cx, colY + 108, 240, t.fillControl, t.textPrimary,
-                () -> dispatch.accept(new EditorIntent.MenuAction("newFile"))));
+        kids.add(welcomeBtn("New File...", FluentTokens.IC_PLUS, cx, colY + 108, 240, t.fillControl, t.textPrimary,
+                () -> dispatch.accept(new EditorIntent.OpenNewFileDialog())));
         kids.add(welcomeBtn(s.darkMode ? "Switch to Light Theme" : "Switch to Dark Theme",
                 s.darkMode ? FluentTokens.IC_SUN : FluentTokens.IC_MOON,
                 cx, colY + 148, 240, t.fillControl, t.textPrimary,

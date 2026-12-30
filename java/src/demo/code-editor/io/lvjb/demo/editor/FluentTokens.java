@@ -113,6 +113,8 @@ public final class FluentTokens {
     public static final String IC_FOLDER    = "\uF07B";
     public static final String IC_FOLDER_OP = "\uF07C";
     public static final String IC_LEVEL_UP  = "\uF148";
+    public static final String IC_HAND      = "\uF256";
+    public static final String IC_IBEAM     = "\uF246";
 
     private FluentTokens(boolean dark,
                          int surfaceBase, int surfaceCard, int surfaceCardAlt, int surfaceFlyout,
@@ -161,13 +163,13 @@ public final class FluentTokens {
     /** Fluent UI 2 — Windows 11 Light Mode. */
     public static final FluentTokens LIGHT = new FluentTokens(
             false,
-            0xFFF3F3F3, 0xFFFFFFFF, 0xFFF7F7F7, 0xFAF9F9F9,
+            0xFFF3F3F3, 0xFFFFFFFF, 0xFFF7F7F7, 0xFFFFFFFF,
             0xFFFFFFFF, 0xFFECECEC,
-            0xFFEBEBEB, 0xFFE0F0FC, 0xFFE5E5E5, 0xFFDADADA, 0x55000000,
-            0xFFE0E0E0, 0xFFCCCCCC, 0xFFD1D1D1, 0xFF0067C0,
+            0xFFE8E8E8, 0xFFE0F0FC, 0xFFEBEBEB, 0xFFE0E0E0, 0x44000000,
+            0xFFE2E2E2, 0xFFD6D6D6, 0xFFD1D1D1, 0xFF0067C0,
             0xFF0067C0, 0xFF0078D4, 0xFFFFFFFF,
             0xFFD97706, 0xFFFEF3C7, 0xFFD13438, 0xFF0F7B0F,
-            0xFF1B1B1B, 0xFF5D5D5D, 0xFF9A9A9A,
+            0xFF1B1B1B, 0xFF5D5D5D, 0xFF8A8A8A,
             0xFFFFFFFF, 0xFFFAFAFA, 0xFF1F1F1F, 0xFF8A8A8A,
             0xFF1B1B1B, 0xFF0067C0, 18, 0xFF000000);
 

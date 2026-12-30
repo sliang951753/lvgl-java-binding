@@ -71,6 +71,10 @@ public final class CodeEditorApp {
             List<String> status = ops.gitStatus(dir);
             pendingIntents.add(new EditorIntent.GitInfoLoaded(branch, branches, status));
         }));
+        store.setOnTerminalCommand((cwd, cmd) -> bg.submit(() -> {
+            String out = ops.runCommand(cwd, cmd);
+            pendingIntents.add(new EditorIntent.TerminalOutput(cmd, out, null));
+        }));
 
         // If a single file was passed on CLI, open its parent folder AND open that file;
         // otherwise stay on the Welcome Screen (0 open tabs).
@@ -87,10 +91,17 @@ public final class CodeEditorApp {
             });
         }
 
-        try (HostPump pump = new HostPump(stateStore, dispatcher,
-                () -> EditorView.render(store.state().get(), store, W, H, store.files()),
+        final Host[] hostRef = new Host[1];
+        try (HostPump pump = new HostPump(stateStore, dispatcher, () -> {
+                    int liveW = hostRef[0] != null ? hostRef[0].viewportWidth().get() : 0;
+                    int liveH = hostRef[0] != null ? hostRef[0].viewportHeight().get() : 0;
+                    int curW = liveW > 0 ? liveW : W;
+                    int curH = liveH > 0 ? liveH : H;
+                    return EditorView.render(store.state().get(), store, curW, curH, store.files());
+                },
                 HostPump.DEFAULT_EVENT_BUF_RECORDS)) {
             Host host = pump.host();
+            hostRef[0] = host;
             ByteBuffer buf = ByteBuffer.allocateDirect(128 * EventRecord.SIZE).order(ByteOrder.LITTLE_ENDIAN);
 
             submit(host.frame(null));   // mount Frame 1 immediately!

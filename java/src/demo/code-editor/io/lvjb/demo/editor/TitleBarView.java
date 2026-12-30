@@ -21,13 +21,14 @@ public final class TitleBarView {
     public static El render(EditorState s, Consumer<EditorIntent> dispatch, int W, FluentTokens t) {
         List<El> kids = new ArrayList<>();
 
-        // Left: menu buttons
+        // Left: Fluent UI 2 menu buttons (distinct Light/Dark open pill)
         for (int i = 0; i < MENUS.length; i++) {
             final String name = MENUS[i];
             boolean open = name.equals(s.openMenu);
             kids.add(El.button().x(MENU_X[i]).y(5).width(MENU_W[i]).height(28)
-                    .bgColor(open ? t.fillControlHover : t.surfaceBase)
-                    .borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
+                    .bgColor(open ? (t.dark ? t.fillControlHover : t.surfaceCard) : t.surfaceBase)
+                    .borderWidth(open ? 1 : 0).borderColor(t.strokeFlyout)
+                    .radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                     .onClicked(() -> dispatch.accept(new EditorIntent.ToggleMenu(name)))
                     .children(FluentTokens.uiLabel(name, 12, open ? t.textPrimary : t.textSecondary)
                             .align(LvAlign.CENTER)));

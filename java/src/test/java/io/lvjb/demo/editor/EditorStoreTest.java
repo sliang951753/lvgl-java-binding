@@ -470,4 +470,61 @@ class EditorStoreTest {
         st.dispatch(new EditorIntent.Key('{')); // unmatched brace
         assertTrue(s(st).errorCount() >= 1);
     }
+
+    @Test void workspaceRootCannotNavigateAboveRoot(@TempDir Path tempDir) throws Exception {
+        Path sub = Files.createDirectory(tempDir.resolve("nested"));
+        EditorStore st = new EditorStore(new LocalFileOps(tempDir));
+        String root = s(st).workspaceRoot;
+        assertEquals(root, s(st).workspaceDir);
+        // Attempt to go up at root -> blocked!
+        st.dispatch(new EditorIntent.NavigateUpDir());
+        assertEquals(root, s(st).workspaceDir);
+        // Enter subfolder -> allowed; go back up -> stops at root
+        st.dispatch(new EditorIntent.OpenFile(0)); // "nested"
+        assertEquals(sub.toAbsolutePath().normalize().toString(), s(st).workspaceDir);
+        st.dispatch(new EditorIntent.NavigateUpDir());
+        assertEquals(root, s(st).workspaceDir);
+        st.dispatch(new EditorIntent.NavigateUpDir());
+        assertEquals(root, s(st).workspaceDir);
+    }
+
+    @Test void selectVsScrollModeToggleUpdatesControllers() {
+        EditorStore st = new EditorStore();
+        st.dispatch(new EditorIntent.OpenFile(0));
+        assertFalse(s(st).selectMode);
+        assertFalse(s(st).activeDoc().ctl.dragSelect);
+        st.dispatch(new EditorIntent.ToggleSelectMode());
+        assertTrue(s(st).selectMode);
+        assertTrue(s(st).activeDoc().ctl.dragSelect);
+        st.dispatch(new EditorIntent.ToggleSelectMode());
+        assertFalse(s(st).selectMode);
+        assertFalse(s(st).activeDoc().ctl.dragSelect);
+    }
+
+    @Test void newFileDialogSelectsTypeAndCreatesTemplate() {
+        EditorStore st = new EditorStore();
+        st.dispatch(new EditorIntent.OpenNewFileDialog());
+        assertTrue(s(st).newFileVisible);
+        assertEquals("Java", s(st).newFileLang);
+        st.dispatch(new EditorIntent.UpdateNewFileName("Demo.java"));
+        st.dispatch(new EditorIntent.SelectNewFileType("Python"));
+        assertEquals("Python", s(st).newFileLang);
+        assertEquals("Demo.py", s(st).newFileName);
+        st.dispatch(new EditorIntent.ConfirmNewFile());
+        assertFalse(s(st).newFileVisible);
+        assertEquals("Demo.py", s(st).activeDoc().name);
+        assertEquals("Python", s(st).activeDoc().lang);
+        assertTrue(s(st).activeDoc().model.text().contains("def main():"));
+    }
+
+    @Test void interactiveTerminalRunsRealCommandAndClear(@TempDir Path tempDir) {
+        EditorStore st = new EditorStore(new LocalFileOps(tempDir));
+        st.dispatch(new EditorIntent.TogglePanel("terminal"));
+        st.dispatch(new EditorIntent.UpdateTerminalInput("echo hello-lvjb"));
+        st.dispatch(new EditorIntent.RunTerminalCommand());
+        assertTrue(s(st).terminalLog.contains("hello-lvjb"));
+        st.dispatch(new EditorIntent.UpdateTerminalInput("clear"));
+        st.dispatch(new EditorIntent.RunTerminalCommand());
+        assertEquals("", s(st).terminalLog);
+    }
 }

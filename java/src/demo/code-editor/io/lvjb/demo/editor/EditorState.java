@@ -147,7 +147,8 @@ public final class EditorState {
     public final int sidebarWidth;        // resizable: 180..420 (default 240)
     public final boolean keyboardVisible;
     public final boolean readOnly;
-    public final boolean selecting;       // long-press drag selection in progress
+    public final boolean selectMode;      // false = Scroll drag mode, true = Text Select drag mode
+    public final boolean selecting;       // active drag selection in progress
     public final int activity;            // 0 explorer, 1 search, 2 git, 3 run, 4 extensions
     public final int editorFontSize;      // 12..24 (default 16)
     public final boolean showMinimap;
@@ -156,7 +157,8 @@ public final class EditorState {
     public final int fontAdvance;
 
     // --- Explorer workspace, inline rename & context menu ---
-    public final String workspaceDir;            // current local directory (empty in memory mode)
+    public final String workspaceRoot;           // locked root directory (cannot navigate above)
+    public final String workspaceDir;            // current directory inside workspaceRoot
     public final List<WorkspaceItem> workspaceItems; // unmodifiable dir+file list
     public final List<String> workspaceNames;    // unmodifiable display names mirroring Explorer
     public final int renamingFileIndex;          // -1 when not renaming
@@ -169,11 +171,19 @@ public final class EditorState {
     public final String browserPathInput;
     public final List<WorkspaceItem> browserItems;
 
+    // --- New File dialog (with file-type selection) ---
+    public final boolean newFileVisible;
+    public final String newFileName;
+    public final String newFileLang;
+
     // --- Bottom drawer slice ---
     public final String bottomPanel;      // null, "problems", "output", "terminal", "debug"
     public final int panelHeight;         // default 190
     public final boolean panelMaximized;
     public final String panelText;
+    public final String terminalCwd;
+    public final String terminalInput;
+    public final String terminalLog;
 
     // --- Mutually exclusive overlays slice ---
     public final String openMenu;         // null, or "File"/"Edit"/...
@@ -219,6 +229,7 @@ public final class EditorState {
         this.sidebarWidth = b.sidebarWidth;
         this.keyboardVisible = b.keyboardVisible;
         this.readOnly = b.readOnly;
+        this.selectMode = b.selectMode;
         this.selecting = b.selecting;
         this.activity = b.activity;
         this.editorFontSize = b.editorFontSize;
@@ -226,6 +237,7 @@ public final class EditorState {
         this.exitRequested = b.exitRequested;
         this.fontLineHeight = b.fontLineHeight;
         this.fontAdvance = b.fontAdvance;
+        this.workspaceRoot = b.workspaceRoot;
         this.workspaceDir = b.workspaceDir;
         this.workspaceItems = Collections.unmodifiableList(new ArrayList<>(b.workspaceItems));
         this.workspaceNames = Collections.unmodifiableList(new ArrayList<>(b.workspaceNames));
@@ -236,10 +248,16 @@ public final class EditorState {
         this.browserDir = b.browserDir;
         this.browserPathInput = b.browserPathInput;
         this.browserItems = Collections.unmodifiableList(new ArrayList<>(b.browserItems));
+        this.newFileVisible = b.newFileVisible;
+        this.newFileName = b.newFileName;
+        this.newFileLang = b.newFileLang;
         this.bottomPanel = b.bottomPanel;
         this.panelHeight = b.panelHeight;
         this.panelMaximized = b.panelMaximized;
         this.panelText = b.panelText;
+        this.terminalCwd = b.terminalCwd;
+        this.terminalInput = b.terminalInput;
+        this.terminalLog = b.terminalLog;
         this.openMenu = b.openMenu;
         this.toast = b.toast;
         this.gotoLineVisible = b.gotoLineVisible;
@@ -309,7 +327,8 @@ public final class EditorState {
                 && focusedPane == s.focusedPane && darkMode == s.darkMode
                 && sidebarVisible == s.sidebarVisible && sidebarWidth == s.sidebarWidth
                 && keyboardVisible == s.keyboardVisible && readOnly == s.readOnly
-                && selecting == s.selecting && activity == s.activity
+                && selectMode == s.selectMode && selecting == s.selecting && activity == s.activity
+                && newFileVisible == s.newFileVisible
                 && editorFontSize == s.editorFontSize && showMinimap == s.showMinimap
                 && exitRequested == s.exitRequested
                 && fontLineHeight == s.fontLineHeight && fontAdvance == s.fontAdvance
@@ -322,7 +341,11 @@ public final class EditorState {
                 && findRegex == s.findRegex && findMatchCount == s.findMatchCount && findMatchIndex == s.findMatchIndex
                 && intelliSenseOpen == s.intelliSenseOpen && intelliSenseSelected == s.intelliSenseSelected
                 && commitCount == s.commitCount && searchCaseSensitive == s.searchCaseSensitive
-                && Objects.equals(docs, s.docs) && Objects.equals(workspaceDir, s.workspaceDir)
+                && Objects.equals(docs, s.docs) && Objects.equals(workspaceRoot, s.workspaceRoot)
+                && Objects.equals(workspaceDir, s.workspaceDir)
+                && Objects.equals(newFileName, s.newFileName) && Objects.equals(newFileLang, s.newFileLang)
+                && Objects.equals(terminalCwd, s.terminalCwd) && Objects.equals(terminalInput, s.terminalInput)
+                && Objects.equals(terminalLog, s.terminalLog)
                 && Objects.equals(workspaceItems, s.workspaceItems) && Objects.equals(workspaceNames, s.workspaceNames)
                 && Objects.equals(fileBrowserMode, s.fileBrowserMode) && Objects.equals(browserDir, s.browserDir)
                 && Objects.equals(browserPathInput, s.browserPathInput) && Objects.equals(browserItems, s.browserItems)
@@ -342,9 +365,10 @@ public final class EditorState {
         return Objects.hash(docs, active, splitOpen, splitDocIndex, focusedPane, darkMode,
                 sidebarVisible, sidebarWidth, keyboardVisible, readOnly, selecting, activity,
                 editorFontSize, showMinimap, exitRequested, fontLineHeight, fontAdvance,
-                workspaceDir, workspaceItems, workspaceNames, renamingFileIndex, renameText,
+                workspaceRoot, workspaceDir, workspaceItems, workspaceNames, renamingFileIndex, renameText,
                 contextMenuFileIndex, fileBrowserMode, browserDir, browserPathInput, browserItems,
-                bottomPanel, panelHeight, panelMaximized, panelText, openMenu, toast,
+                selectMode, newFileVisible, newFileName, newFileLang,
+                bottomPanel, panelHeight, panelMaximized, panelText, terminalCwd, terminalInput, terminalLog, openMenu, toast,
                 gotoLineVisible, gotoLineText, aboutVisible, commandPaletteOpen, commandQuery,
                 commandSelectedIndex, findOpen, replaceOpen, findQuery, replaceQuery,
                 findCaseSensitive, findWholeWord, findRegex, findMatchCount, findMatchIndex,
@@ -365,6 +389,7 @@ public final class EditorState {
         b.sidebarWidth = sidebarWidth;
         b.keyboardVisible = keyboardVisible;
         b.readOnly = readOnly;
+        b.selectMode = selectMode;
         b.selecting = selecting;
         b.activity = activity;
         b.editorFontSize = editorFontSize;
@@ -372,6 +397,7 @@ public final class EditorState {
         b.exitRequested = exitRequested;
         b.fontLineHeight = fontLineHeight;
         b.fontAdvance = fontAdvance;
+        b.workspaceRoot = workspaceRoot;
         b.workspaceDir = workspaceDir;
         b.workspaceItems = new ArrayList<>(workspaceItems);
         b.workspaceNames = new ArrayList<>(workspaceNames);
@@ -382,10 +408,16 @@ public final class EditorState {
         b.browserDir = browserDir;
         b.browserPathInput = browserPathInput;
         b.browserItems = new ArrayList<>(browserItems);
+        b.newFileVisible = newFileVisible;
+        b.newFileName = newFileName;
+        b.newFileLang = newFileLang;
         b.bottomPanel = bottomPanel;
         b.panelHeight = panelHeight;
         b.panelMaximized = panelMaximized;
         b.panelText = panelText;
+        b.terminalCwd = terminalCwd;
+        b.terminalInput = terminalInput;
+        b.terminalLog = terminalLog;
         b.openMenu = openMenu;
         b.toast = toast;
         b.gotoLineVisible = gotoLineVisible;
@@ -429,6 +461,7 @@ public final class EditorState {
         int sidebarWidth = 240;
         boolean keyboardVisible = false;
         boolean readOnly = false;
+        boolean selectMode = false;
         boolean selecting = false;
         int activity = 0;
         int editorFontSize = 16;
@@ -436,6 +469,7 @@ public final class EditorState {
         boolean exitRequested = false;
         int fontLineHeight = 0;
         int fontAdvance = 0;
+        String workspaceRoot = "";
         String workspaceDir = "";
         List<WorkspaceItem> workspaceItems = new ArrayList<>();
         List<String> workspaceNames = new ArrayList<>();
@@ -446,10 +480,16 @@ public final class EditorState {
         String browserDir = "";
         String browserPathInput = "";
         List<WorkspaceItem> browserItems = new ArrayList<>();
+        boolean newFileVisible = false;
+        String newFileName = "NewFile.java";
+        String newFileLang = "Java";
         String bottomPanel = null;
         int panelHeight = 190;
         boolean panelMaximized = false;
         String panelText = "";
+        String terminalCwd = "";
+        String terminalInput = "";
+        String terminalLog = "";
         String openMenu = null;
         String toast = null;
         boolean gotoLineVisible = false;

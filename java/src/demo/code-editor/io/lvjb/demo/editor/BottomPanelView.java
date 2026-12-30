@@ -77,12 +77,12 @@ public final class BottomPanelView {
                 .bgColor(t.strokeCard).borderWidth(0).radius(0).padAll(0).clickable(false));
 
         // Body
+        int dirVer = (1 << 2) | (1 << 3);
         if ("problems".equals(s.bottomPanel)) {
-            int ry = 42;
+            List<El> pRows = new ArrayList<>();
             for (ProblemItem p : s.problems) {
-                if (ry > h - 28) break;
                 boolean isErr = "error".equals(p.severity);
-                kids.add(El.button().x(8).y(ry).width(w - 16).height(26)
+                pRows.add(El.button().width(w - 20).height(26)
                         .bgColor(t.surfaceCard).borderWidth(0).radius(4).padAll(0)
                         .onClicked(() -> dispatch.accept(new EditorIntent.JumpToLocation(p.fileName, p.line, p.col)))
                         .children(
@@ -90,12 +90,55 @@ public final class BottomPanelView {
                                         isErr ? t.semanticDanger : t.semanticWarning).x(8).y(0).align(LvAlign.LEFT_MID),
                                 FluentTokens.uiLabel(p.message, 12, t.textPrimary).x(26).y(0).align(LvAlign.LEFT_MID),
                                 FluentTokens.uiLabel(p.fileName + " [" + (p.line + 1) + ", " + (p.col + 1) + "]",
-                                        11, t.textSecondary).x(w - 180).y(0).align(LvAlign.LEFT_MID)));
-                ry += 28;
+                                        11, t.textSecondary).x(w - 190).y(0).align(LvAlign.LEFT_MID)));
             }
+            if (pRows.isEmpty()) {
+                pRows.add(FluentTokens.uiLabel("No problems detected in open files.", 12, t.textDisabled));
+            }
+            kids.add(El.column(2).x(8).y(40).width(w - 16).height(Math.max(40, h - 46))
+                    .bgColor(t.surfaceCardAlt).borderWidth(0).radius(0).padAll(2)
+                    .scrollable(true).scrollMode(dirVer).scrollOnFocus(false)
+                    .children(pRows.toArray(new El[0])));
+        } else if ("terminal".equals(s.bottomPanel)) {
+            // Real interactive terminal: scrollable output log + bottom command prompt
+            int logH = Math.max(40, h - 82);
+            String logTxt = (s.terminalLog != null && !s.terminalLog.isEmpty()) ? s.terminalLog : s.panelText;
+            kids.add(El.column(0).x(10).y(40).width(w - 20).height(logH)
+                    .bgColor(t.surfaceCard).borderWidth(1).borderColor(t.strokeCard)
+                    .radius(FluentTokens.RADIUS_CONTROL).padAll(6)
+                    .scrollable(true).scrollMode(dirVer).scrollOnFocus(false)
+                    .children(FluentTokens.monoLabel(logTxt.isEmpty() ? "(ready)" : logTxt, 12, t.textPrimary)
+                            .width(w - 36)));
+
+            int barY = h - 36;
+            String cwdShort = s.terminalCwd.isEmpty() ? "~" : shortCwd(s.terminalCwd);
+            int promptW = Math.min(180, Math.max(60, cwdShort.length() * 7 + 16));
+            kids.add(FluentTokens.monoLabel(cwdShort + " $", 11, t.accentPrimary)
+                    .x(12).y(barY + 8).width(promptW));
+            int inX = 14 + promptW;
+            int inW = Math.max(120, w - inX - 74);
+            kids.add(El.box().x(inX).y(barY).width(inW).height(28)
+                    .bgColor(t.surfaceInput).borderWidth(1).borderColor(t.strokeInput)
+                    .radius(FluentTokens.RADIUS_CONTROL).padAll(0).scrollable(false)
+                    .children(
+                            El.textArea().x(4).y(2).width(inW - 8).height(22).oneLine(true)
+                                    .text(s.terminalInput).bgColor(t.surfaceInput).textColor(t.textPrimary)
+                                    .borderWidth(0).padAll(2).focusable().autoFocus(1)
+                                    .onTextChanged(v -> dispatch.accept(new EditorIntent.UpdateTerminalInput(v)))
+                                    .onKey(k -> {
+                                        if (k == io.lvjb.ui.KeyCode.ENTER || k == 13)
+                                            dispatch.accept(new EditorIntent.RunTerminalCommand());
+                                    })));
+            kids.add(El.button().x(w - 64).y(barY).width(54).height(28)
+                    .bgColor(t.accentBrand).borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
+                    .onClicked(() -> dispatch.accept(new EditorIntent.RunTerminalCommand()))
+                    .children(FluentTokens.uiBoldLabel("Run", 11, t.accentOnBrand).align(LvAlign.CENTER)));
         } else {
-            kids.add(FluentTokens.monoLabel(s.panelText.isEmpty() ? "(empty)" : s.panelText, 12, t.textPrimary)
-                    .x(14).y(44).width(w - 28));
+            kids.add(El.column(0).x(10).y(40).width(w - 20).height(Math.max(40, h - 46))
+                    .bgColor(t.surfaceCardAlt).borderWidth(0).radius(0).padAll(4)
+                    .scrollable(true).scrollMode(dirVer).scrollOnFocus(false)
+                    .children(FluentTokens.monoLabel(s.panelText.isEmpty() ? "(empty)" : s.panelText, 12, t.textPrimary)
+                            .width(w - 32)));
         }
 
         return El.box().x(x).y(y).width(w).height(h)
@@ -109,5 +152,13 @@ public final class BottomPanelView {
                 .bgColor(t.surfaceCardAlt).borderWidth(0).radius(4).padAll(0)
                 .onClicked(onClick)
                 .children(FluentTokens.icon(glyph, 11, t.textSecondary).align(LvAlign.CENTER));
+    }
+
+    private static String shortCwd(String cwd) {
+        if (cwd == null || cwd.isEmpty()) return "~";
+        String clean = cwd.endsWith("\\") || cwd.endsWith("/") ? cwd.substring(0, cwd.length() - 1) : cwd;
+        int sep = Math.max(clean.lastIndexOf('\\'), clean.lastIndexOf('/'));
+        String base = sep >= 0 ? clean.substring(sep + 1) : clean;
+        return base.isEmpty() ? clean : base;
     }
 }

@@ -30,11 +30,12 @@ public final class OverlaysView {
         if (s.statusFlyout != null) out.add(statusFlyout(s, dispatch, W, H, t));
         if (s.commandPaletteOpen) out.add(commandPalette(s, dispatch, W, H, t));
         if (s.fileBrowserMode != null) out.add(fileBrowserModal(s, dispatch, W, H, t));
+        if (s.newFileVisible) out.add(newFileModal(s, dispatch, W, H, t));
         if (s.gotoLineVisible) out.add(gotoLineModal(s, dispatch, W, H, t));
         if (s.aboutVisible) out.add(aboutModal(dispatch, W, H, t));
     }
 
-    // --- 1. Title-Bar Dropdown Menu -----------------------------------------
+    // --- 1. Title-Bar Dropdown Menu (Fluent UI 2 Dark & Light MenuFlyout) ---
     private static El menuDropdown(EditorState s, Consumer<EditorIntent> dispatch, int W, int H, FluentTokens t) {
         int mi = 0;
         for (int i = 0; i < TitleBarView.MENUS.length; i++) {
@@ -42,38 +43,62 @@ public final class OverlaysView {
         }
         String[][] items = menuItems(s.openMenu);
         List<El> rows = new ArrayList<>();
-        int y = 4;
+        int cardW = 228;
+        int y = 6;
         for (String[] it : items) {
+            if ("---".equals(it[0])) {
+                rows.add(El.box().x(10).y(y + 3).width(cardW - 20).height(1)
+                        .bgColor(t.strokeCard).borderWidth(0).radius(0).padAll(0).clickable(false));
+                y += 8;
+                continue;
+            }
             final String action = it[1];
-            rows.add(El.button().x(4).y(y).width(204).height(28)
+            rows.add(El.button().x(6).y(y).width(cardW - 12).height(30)
                     .bgColor(t.surfaceFlyout).borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                     .onClicked(() -> dispatch.accept(new EditorIntent.MenuAction(action)))
                     .children(
-                            FluentTokens.uiLabel(it[0], 12, t.textPrimary).x(10).y(0).align(LvAlign.LEFT_MID),
-                            FluentTokens.uiLabel(it[2], 11, t.textDisabled).x(146).y(0).align(LvAlign.LEFT_MID)));
-            y += 28;
+                            FluentTokens.uiLabel(it[0], 12, t.textPrimary).x(12).y(0).align(LvAlign.LEFT_MID),
+                            FluentTokens.uiLabel(it[2], 11, t.textSecondary).x(cardW - 68).y(0).align(LvAlign.LEFT_MID)));
+            y += 30;
         }
-        El card = El.box().x(TitleBarView.MENU_X[mi]).y(FluentTokens.TITLE_H + 2).width(212).height(y + 4)
+        int cardH = y + 6;
+        int mx = TitleBarView.MENU_X[mi];
+        int my = FluentTokens.TITLE_H + 3;
+        // Soft Fluent elevation frame behind the white/dark MenuFlyout
+        El shadow = El.box().x(mx + 2).y(my + 3).width(cardW).height(cardH)
+                .bgColor(t.dark ? 0x66000000 : 0x22000000).borderWidth(0)
+                .radius(FluentTokens.RADIUS_CARD).padAll(0).clickable(false).scrollable(false);
+        El card = El.box().x(mx).y(my).width(cardW).height(cardH)
                 .bgColor(t.surfaceFlyout).borderWidth(1).borderColor(t.strokeFlyout)
                 .radius(FluentTokens.RADIUS_CARD).padAll(0).scrollable(false)
                 .children(rows.toArray(new El[0]));
-        return dismissibleShell(W, H, 0x00000000, dispatch, card);
+        El wrapper = El.box().x(0).y(0).width(W).height(H).bgColor(0x00000000).borderWidth(0).padAll(0)
+                .scrollable(false)
+                .children(
+                        El.button().x(0).y(0).width(W).height(H).bgColor(0x00000000).borderWidth(0).radius(0).padAll(0)
+                                .onClicked(() -> dispatch.accept(new EditorIntent.DismissDialog())),
+                        shadow,
+                        card);
+        return wrapper;
     }
 
     private static String[][] menuItems(String menu) {
         switch (menu) {
             case "File": return new String[][]{
+                {"New File...", "newFileDialog", "Ctrl+N"},
                 {"Open Folder...", "openFolder", ""},
                 {"Open File...", "openFileDialog", ""},
-                {"New File", "newFile", "Ctrl+N"},
+                {"---", "", ""},
                 {"Save", "save", "Ctrl+S"},
                 {"Toggle Read-only", "toggleReadOnly", ""},
+                {"---", "", ""},
                 {"Close Tab", "closeTab", "Ctrl+W"},
                 {"Close All", "closeAll", ""}
             };
             case "Edit": return new String[][]{
                 {"Undo", "undo", "Ctrl+Z"},
                 {"Redo", "redo", "Ctrl+Y"},
+                {"---", "", ""},
                 {"Find...", "find", "Ctrl+F"},
                 {"Replace...", "replace", "Ctrl+H"},
                 {"Trigger Suggest", "triggerSuggest", "Ctrl+Sp"}
@@ -81,11 +106,13 @@ public final class OverlaysView {
             case "Selection": return new String[][]{{"Select All", "selectAll", "Ctrl+A"}};
             case "View": return new String[][]{
                 {"Command Palette...", "commandPalette", "Ctrl+P"},
-                {"Toggle Dark/Light Theme", "toggleTheme", ""},
+                {"Toggle Dark / Light", "toggleTheme", ""},
+                {"---", "", ""},
                 {"Split Editor Right", "toggleSplit", "Ctrl+\\"},
                 {"Toggle Side Bar", "toggleSidebar", "Ctrl+B"},
                 {"Toggle Minimap", "toggleMinimap", ""},
                 {"Toggle Keyboard", "toggleKeyboard", ""},
+                {"---", "", ""},
                 {"Zoom In (+2px)", "zoomIn", "Ctrl++"},
                 {"Zoom Out (-2px)", "zoomOut", "Ctrl+-"}
             };
@@ -564,6 +591,64 @@ public final class OverlaysView {
                     .bgColor(t.fillControl).borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
                     .onClicked(() -> dispatch.accept(new EditorIntent.DismissDialog()))
                     .children(FluentTokens.uiLabel("Cancel", 12, t.textPrimary).align(LvAlign.CENTER)));
+
+            El dialog = El.box().x(dx).y(dy).width(dw).height(dh)
+                    .bgColor(t.surfaceFlyout).borderWidth(1).borderColor(t.strokeFlyout)
+                    .radius(FluentTokens.RADIUS_CARD).padAll(0).scrollable(false)
+                    .children(kids.toArray(new El[0]));
+            return dismissibleShell(W, H, t.fillScrim, dispatch, dialog);
+        });
+    }
+
+    // --- 7b. New File Modal (with file-type selector) -----------------------
+    private static El newFileModal(EditorState s, Consumer<EditorIntent> dispatch, int W, int H, FluentTokens t) {
+        return io.lvjb.ui.FocusGroupScope.provide(2, () -> {
+            int dw = 420, dh = 236, dx = (W - dw) / 2, dy = (H - dh) / 2;
+            List<El> kids = new ArrayList<>();
+            kids.add(FluentTokens.uiBoldLabel("Create New File", 15, t.textPrimary).x(18).y(14));
+            kids.add(FluentTokens.uiLabel("File name", 11, t.textSecondary).x(18).y(44));
+            kids.add(El.box().x(18).y(62).width(dw - 36).height(32)
+                    .bgColor(t.surfaceInput).borderWidth(1).borderColor(t.strokeInput)
+                    .radius(FluentTokens.RADIUS_CONTROL).padAll(0).scrollable(false)
+                    .children(
+                            El.textArea().x(6).y(3).width(dw - 48).height(24).oneLine(true)
+                                    .text(s.newFileName).bgColor(t.surfaceInput).textColor(t.textPrimary)
+                                    .borderWidth(0).padAll(2).focusable().autoFocus(1)
+                                    .onTextChanged(v -> dispatch.accept(new EditorIntent.UpdateNewFileName(v)))
+                                    .onKey(k -> {
+                                        if (k == io.lvjb.ui.KeyCode.ENTER || k == 13)
+                                            dispatch.accept(new EditorIntent.ConfirmNewFile());
+                                        else if (k == io.lvjb.ui.KeyCode.ESC)
+                                            dispatch.accept(new EditorIntent.DismissDialog());
+                                    }),
+                            El.box().x(0).y(30).width(dw - 36).height(2).bgColor(t.strokeFocus).borderWidth(0).clickable(false)));
+
+            kids.add(FluentTokens.uiLabel("File type (auto-sets extension & starter template)", 11, t.textSecondary)
+                    .x(18).y(104));
+            String[][] types = {
+                {"Java", "Java (.java)"}, {"C++", "C++ (.cpp)"}, {"Python", "Python (.py)"},
+                {"HTML", "HTML (.html)"}, {"Shell", "Shell (.sh)"}, {"Plain Text", "Text (.txt)"}
+            };
+            for (int i = 0; i < types.length; i++) {
+                final String lang = types[i][0];
+                boolean sel = lang.equals(s.newFileLang);
+                int col = i % 3, row = i / 3;
+                kids.add(El.button().x(18 + col * 130).y(124 + row * 32).width(124).height(26)
+                        .bgColor(sel ? t.accentBrand : t.fillControl)
+                        .borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
+                        .onClicked(() -> dispatch.accept(new EditorIntent.SelectNewFileType(lang)))
+                        .children(FluentTokens.uiBoldLabel(types[i][1], 11,
+                                sel ? t.accentOnBrand : t.textPrimary).align(LvAlign.CENTER)));
+            }
+
+            kids.add(El.button().x(18).y(dh - 42).width(88).height(30)
+                    .bgColor(t.fillControl).borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
+                    .onClicked(() -> dispatch.accept(new EditorIntent.DismissDialog()))
+                    .children(FluentTokens.uiLabel("Cancel", 12, t.textPrimary).align(LvAlign.CENTER)));
+            kids.add(El.button().x(dw - 124).y(dh - 42).width(106).height(30)
+                    .bgColor(t.accentBrand).borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
+                    .onClicked(() -> dispatch.accept(new EditorIntent.ConfirmNewFile()))
+                    .children(FluentTokens.uiBoldLabel("Create File", 12, t.accentOnBrand).align(LvAlign.CENTER)));
 
             El dialog = El.box().x(dx).y(dy).width(dw).height(dh)
                     .bgColor(t.surfaceFlyout).borderWidth(1).borderColor(t.strokeFlyout)

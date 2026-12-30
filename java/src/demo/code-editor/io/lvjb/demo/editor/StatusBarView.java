@@ -77,6 +77,21 @@ public final class StatusBarView {
                                 11, s.readOnly ? t.semanticWarning : t.textSecondary)
                                 .x(21).y(0).align(LvAlign.LEFT_MID)));
 
+        // Scroll vs Text Select mode toggle pill
+        rx -= 76;
+        kids.add(El.button().x(rx).y(3).width(72).height(20)
+                .bgColor(s.selectMode ? t.fillSelected : t.surfaceStatusBar)
+                .borderWidth(s.selectMode ? 1 : 0).borderColor(t.accentPrimary)
+                .radius(FluentTokens.RADIUS_CONTROL).padAll(0)
+                .onClicked(() -> dispatch.accept(new EditorIntent.ToggleSelectMode()))
+                .children(
+                        FluentTokens.icon(s.selectMode ? FluentTokens.IC_IBEAM : FluentTokens.IC_HAND, 10,
+                                s.selectMode ? t.accentPrimary : t.textSecondary)
+                                .x(7).y(0).align(LvAlign.LEFT_MID),
+                        FluentTokens.uiLabel(s.selectMode ? "Select" : "Scroll", 11,
+                                s.selectMode ? t.textPrimary : t.textSecondary)
+                                .x(22).y(0).align(LvAlign.LEFT_MID)));
+
         // Virtual Keyboard toggle pill
         rx -= 88;
         kids.add(El.button().x(rx).y(3).width(84).height(20)
