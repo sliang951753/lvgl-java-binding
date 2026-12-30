@@ -42,6 +42,8 @@ public final class EditorView {
         int editorY = TITLE_H + TAB_H;
         int editorW = W - editorX, contentW = editorW - GUTTER;
         int baseVpH = H - editorY - STATUS_H;
+        int panelH = s.bottomPanel != null ? 150 : 0;
+        baseVpH -= panelH;
         int vpH = s.keyboardVisible ? baseVpH - KB_H - 10 : baseVpH;
         Doc d = s.activeDoc();
 
@@ -52,10 +54,13 @@ public final class EditorView {
         kids.add(tabBar(s, dispatch, editorX, editorW));
         if (d != null) kids.add(editor(s, dispatch, d, editorX, editorY, contentW, vpH));
         else kids.add(welcome(editorX, editorY, editorW, baseVpH));
+        if (s.bottomPanel != null) kids.add(bottomPanel(s, dispatch, editorX, editorW, H, panelH));
         kids.add(statusBar(s, dispatch, W, H));
         if (s.openMenu != null) kids.add(menuDropdown(s, dispatch));
         if (s.keyboardVisible && d != null && d.ctl.editorNode != null)
             kids.add(keyboard(d, editorW));
+        if (s.gotoLineVisible) kids.add(gotoLineModal(s, dispatch, W, H));
+        if (s.aboutVisible) kids.add(aboutModal(dispatch, W, H));
         return El.box().width(W).height(H).bgColor(DarkPlus.EDITOR_BG).padAll(0)
                 .borderWidth(0).scrollable(false).children(kids.toArray(new El[0]));
     }
@@ -219,6 +224,7 @@ public final class EditorView {
                         El.label().x(95).y(0).text("0").textColor(0xFFFFFFFF).fontSize(12).align(LvAlign.LEFT_MID),
                         icon(IC_WARN, 11, 0xFFFFFFFF).x(112).y(0).align(LvAlign.LEFT_MID),
                         El.label().x(127).y(0).text("0").textColor(0xFFFFFFFF).fontSize(12).align(LvAlign.LEFT_MID),
+                        El.label().x(160).y(0).text(s.toast != null ? s.toast : "").textColor(0xFF4EC9B0).fontSize(12).align(LvAlign.LEFT_MID),
                         El.label().x(W - 560).y(0).text(lnCol).textColor(0xFFFFFFFF).fontSize(12).align(LvAlign.LEFT_MID),
                         El.label().x(W - 450).y(0).text("Spaces: 4").textColor(0xFFFFFFFF).fontSize(12).align(LvAlign.LEFT_MID),
                         El.label().x(W - 370).y(0).text("UTF-8").textColor(0xFFFFFFFF).fontSize(12).align(LvAlign.LEFT_MID),
@@ -276,6 +282,81 @@ public final class EditorView {
         return El.keyboard().width(editorW).height(KB_H).fontSize(16)
                 .floating(true).align(LvAlign.BOTTOM_MID)
                 .kbTarget(d.ctl.editorNode.id()).kbMode(io.lvjb.generated.LvKeyboardMode.MODE_TEXT_LOWER);
+    }
+
+    // --- bottom panel (Run output / Terminal) --------------------------------
+    private static El bottomPanel(EditorState s, Consumer<EditorIntent> dispatch,
+                                  int editorX, int editorW, int H, int panelH) {
+        int y = H - STATUS_H - panelH;
+        String title = "output".equals(s.bottomPanel) ? "OUTPUT" : "TERMINAL";
+        final String which = s.bottomPanel;
+        return El.box().x(editorX).y(y).width(editorW).height(panelH).bgColor(0xFF1E1E1E)
+                .borderWidth(0).padAll(0).scrollable(false)
+                .children(
+                        El.box().x(0).y(0).width(editorW).height(28).bgColor(0xFF252526).borderWidth(0).padAll(0)
+                                .children(El.label().x(14).y(0).text(title).textColor(0xFFCCCCCC).fontSize(12).align(LvAlign.LEFT_MID)),
+                        El.button().x(editorW - 30).y(0).width(30).height(28).bgColor(0xFF252526)
+                                .borderWidth(0).radius(0).padAll(0)
+                                .onClicked(() -> dispatch.accept(new EditorIntent.TogglePanel(which)))
+                                .children(icon(IC_CLOSE, 11, 0xFF858585).align(LvAlign.CENTER)),
+                        El.label().x(14).y(34).width(editorW - 28).text(s.panelText).textColor(0xFFCCCCCC)
+                                .font(FontSpec.of("mono", 12, FontSpec.NORMAL)));
+    }
+
+    // --- Go to Line modal (numeric keypad, pure MVI — no textarea readback) ---
+    private static El gotoLineModal(EditorState s, Consumer<EditorIntent> dispatch, int W, int H) {
+        int dw = 240, dh = 350, dx = (W - dw) / 2, dy = (H - dh) / 2;
+        List<El> kids = new ArrayList<>();
+        kids.add(centeredLabel(dw, 12, "Go to Line", 16, 0xFFCCCCCC));
+        kids.add(El.box().x(15).y(44).width(dw - 30).height(36).bgColor(0xFF3C3C3C).borderWidth(0).padAll(0)
+                .children(El.label().text(s.gotoLineText.isEmpty() ? "_" : s.gotoLineText)
+                        .textColor(0xFFFFFFFF).fontSize(18).align(LvAlign.CENTER)));
+        String[][] rows = {{"1", "2", "3"}, {"4", "5", "6"}, {"7", "8", "9"}, {"back", "0", "ok"}};
+        for (int r = 0; r < 4; r++) for (int c = 0; c < 3; c++) {
+            String k = rows[r][c];
+            String label = k.equals("back") ? "Del" : k.equals("ok") ? "OK" : k;
+            EditorIntent intent = k.equals("ok") ? new EditorIntent.GotoLineConfirm() : new EditorIntent.GotoLineInput(k);
+            kids.add(keyBtn(label, 15 + c * 73, 96 + r * 52, 64, 44, dispatch, intent));
+        }
+        kids.add(keyBtn("Cancel", 15, 306, dw - 30, 32, dispatch, new EditorIntent.DismissDialog()));
+        return modalShell(W, H, dispatch, El.box().x(dx).y(dy).width(dw).height(dh)
+                .bgColor(0xFF252526).borderWidth(1).borderColor(0xFF454545).padAll(0).scrollable(false)
+                .children(kids.toArray(new El[0])));
+    }
+
+    // --- About modal ----------------------------------------------------------
+    private static El aboutModal(Consumer<EditorIntent> dispatch, int W, int H) {
+        int dw = 380, dh = 210, dx = (W - dw) / 2, dy = (H - dh) / 2;
+        El dialog = El.box().x(dx).y(dy).width(dw).height(dh).bgColor(0xFF252526)
+                .borderWidth(1).borderColor(0xFF454545).padAll(0).scrollable(false)
+                .children(
+                        centeredLabel(dw, 18, "lvjb RichEdit Editor", 18, 0xFFFFFFFF),
+                        centeredLabel(dw, 54, "MVI demo - LVGL 9.6.1 + Java 11", 12, 0xFFCCCCCC),
+                        centeredLabel(dw, 78, "5-language highlighting - native keyboard", 12, 0xFFCCCCCC),
+                        centeredLabel(dw, 102, "github.com/sliang951753/lvgl-java-binding", 12, 0xFF4EC9B0),
+                        keyBtn("OK", (dw - 100) / 2, 150, 100, 36, dispatch, new EditorIntent.DismissDialog()));
+        return modalShell(W, H, dispatch, dialog);
+    }
+
+    /** Full-screen dim backdrop (click dismisses) with the dialog on top. */
+    private static El modalShell(int W, int H, Consumer<EditorIntent> dispatch, El dialog) {
+        return El.box().width(W).height(H).bgColor(0x00000000).borderWidth(0).padAll(0).scrollable(false)
+                .children(
+                        El.button().width(W).height(H).bgColor(0x99000000).borderWidth(0).radius(0).padAll(0)
+                                .onClicked(() -> dispatch.accept(new EditorIntent.DismissDialog())),
+                        dialog);
+    }
+
+    private static El centeredLabel(int w, int y, String text, int px, int color) {
+        return El.box().x(0).y(y).width(w).height(px + 8).borderWidth(0).padAll(0)
+                .children(El.label().text(text).textColor(color).fontSize(px).align(LvAlign.CENTER));
+    }
+
+    private static El keyBtn(String label, int x, int y, int w, int h,
+                             Consumer<EditorIntent> dispatch, EditorIntent intent) {
+        return El.button().x(x).y(y).width(w).height(h).bgColor(0xFF3C3C3C).borderWidth(0).radius(4).padAll(0)
+                .onClicked(() -> dispatch.accept(intent))
+                .children(El.label().text(label).textColor(0xFFCCCCCC).fontSize(16).align(LvAlign.CENTER));
     }
 
     // --- helpers --------------------------------------------------------------

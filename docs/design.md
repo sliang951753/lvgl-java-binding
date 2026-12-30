@@ -2095,5 +2095,30 @@ wire IDs; per-type C vtable; facades stay state-only).
     base-only OK, ctest 3/3. Verified live: 3 tabs, File dropdown, Close Tab action switches
     active doc + status-bar language.
 
+159. Functional menus completed + Save/Go-to-Line/About/Run-Terminal (user: "按顺序继续完成"
+    item 1). All title-bar menus now do real work:
+    - FileOps side-effect port (guideline Rule 5): interface FileOps.save(name,content) +
+      InMemoryFileOps double injected into EditorStore (constructor). menuAction("save")
+      persists via the port and sets a transient status toast "Saved <name>"; editing/
+      navigation clears the toast. A real app supplies disk/remote I/O without touching
+      the reducer.
+    - Go to Line: a pure-MVI numeric-keypad modal (no LVGL textarea text readback, which
+      would need a forbidden C->Java upcall). State gotoLineVisible/gotoLineText; intents
+      GotoLineInput(digit|"back")/GotoLineConfirm/DismissDialog. Confirm parses+clamps the
+      line, moves the cursor, scrolls, toasts "Ln N". Keypad buttons sized 64px on a 73px
+      pitch inside a 240px dialog (15px symmetric margins) to avoid right-edge clipping.
+    - About modal (aboutVisible) + Run/Terminal bottom panels (bottomPanel "output"/
+      "terminal", panelText). Run generates simulated per-language build/run output; the
+      panel docks above the status bar and shrinks the editor viewport (panelH=150).
+      TogglePanel/menuAction run|terminal toggle; a close x dismisses.
+    - Modal shell: full-screen transparent container + dim backdrop button (click
+      dismisses) + centered dialog on top (later sibling renders above). centeredLabel
+      wraps text in a full-width box + align(CENTER) (lesson 157 parent-relative align).
+    Glyphs: keypad backspace uses "Del" (not U+232B), About uses ASCII "-" (Montserrat has
+    no em-dash) to avoid tofu. Tests: +5 pure JUnit contracts (435 total); demo selftest
+    renders the keypad/About/output-panel frames. Gate: Java 435, ALL EXAMPLES OK,
+    base-only OK, ctest 3/3 (no C change). Verified live: Save toast, Go to Line 12 jump
+    (Ln 12 Col 1), About dialog, OUTPUT panel with monospace simulated javac/java output.
+
 
 

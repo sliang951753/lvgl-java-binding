@@ -1052,3 +1052,26 @@ Multi-document: opening explorer files accumulates tabs; `ActivateTab`/`CloseTab
 them; the active doc drives the editor, title bar and status-bar language. Shared monospace
 `FONT_METRICS` are applied to every doc via `store.setFontMetrics(...)`. The reducer is
 covered by pure JUnit contracts (`EditorStoreTest`, no native library).
+
+### 8.13 Functional menus, Save, Go to Line, panels (lesson 159)
+
+Every title-bar menu now performs real work:
+
+- **Save** goes through a `FileOps` side-effect port (Rule 5): `interface FileOps { void
+  save(String name, String content); }`, injected into `EditorStore` (default
+  `InMemoryFileOps`). The reducer never touches the filesystem; a real app supplies a
+  disk/remote implementation. Saving shows a transient status **toast** (`Saved <name>`)
+  that editing/navigation clears.
+- **Go to Line** is a pure-MVI numeric-keypad modal — *not* an LVGL textarea, because
+  reading textarea text back into Java would require a forbidden C→Java upcall. Intents
+  `GotoLineInput("0".."9"|"back")`, `GotoLineConfirm`, `DismissDialog`; confirm parses and
+  clamps the line, moves the cursor and scrolls.
+- **About** modal and **Run/Terminal** bottom panels (`bottomPanel` = `"output"`/
+  `"terminal"`, `panelText`). Run renders simulated per-language build/run output; the
+  panel docks above the status bar and shrinks the editor viewport. `TogglePanel` or the
+  menu toggles it; a close × dismisses.
+
+Modals use a `modalShell`: a full-screen transparent container holding a dim backdrop
+button (click dismisses) plus the centered dialog as a later sibling (renders on top).
+Centered text uses a full-width wrapper box + `align(CENTER)` (lesson 157). Avoid
+non-Montserrat glyphs (use `Del`, ASCII `-`) to prevent tofu.

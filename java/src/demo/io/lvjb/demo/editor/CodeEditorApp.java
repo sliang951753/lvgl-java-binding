@@ -138,6 +138,24 @@ public final class CodeEditorApp {
         store.dispatch(new EditorIntent.CloseTab(0));
         if (store.state().peek().docs.size() != n - 1) throw new AssertionError("CloseTab failed");
         pump.tick();
+        // lesson 159: Save toast, Go to Line modal, About modal, Run panel
+        store.dispatch(new EditorIntent.MenuAction("save"));
+        String svToast = store.state().peek().toast;
+        if (svToast == null || !svToast.startsWith("Saved ")) throw new AssertionError("save toast failed: " + svToast);
+        store.dispatch(new EditorIntent.MenuAction("gotoLine"));
+        pump.tick();   // render the keypad modal
+        if (!store.state().peek().gotoLineVisible) throw new AssertionError("gotoLine modal should open");
+        store.dispatch(new EditorIntent.GotoLineInput("5"));
+        store.dispatch(new EditorIntent.GotoLineConfirm());
+        if (store.state().peek().activeDoc().cursorLine != 4) throw new AssertionError("gotoLine jump failed");
+        store.dispatch(new EditorIntent.MenuAction("about"));
+        pump.tick();   // render the About modal
+        if (!store.state().peek().aboutVisible) throw new AssertionError("about modal should open");
+        store.dispatch(new EditorIntent.DismissDialog());
+        store.dispatch(new EditorIntent.MenuAction("run"));
+        pump.tick();   // render the output panel
+        if (!"output".equals(store.state().peek().bottomPanel)) throw new AssertionError("run panel should open");
+        store.dispatch(new EditorIntent.MenuAction("run"));
         // restore a clean state for interactive use
         store.dispatch(new EditorIntent.OpenFile(0));
         pump.tick();

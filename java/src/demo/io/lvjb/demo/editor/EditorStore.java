@@ -41,6 +41,11 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
     private final FileEntry[] files = sampleFiles();
     private int untitledSeq = 0;
     private int fontLineHeight = 0, fontAdvance = 0;   // shared mono metrics (all docs same font)
+    private final FileOps fileOps;
+
+    public EditorStore() { this(new InMemoryFileOps()); }
+    public EditorStore(FileOps fileOps) { this.fileOps = fileOps; }
+    public FileOps fileOps() { return fileOps; }
 
     @Override public ReadState<EditorState> state() { return state; }
     public FileEntry[] files() { return files; }
@@ -74,11 +79,12 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
             b.openMenu = null;
         } else if (intent instanceof EditorIntent.Key) {
             handleKey(b, ((EditorIntent.Key) intent).keyCode);
-            b.openMenu = null;
+            b.openMenu = null; b.toast = null;
         } else if (intent instanceof EditorIntent.SetCursor) {
             EditorIntent.SetCursor sc = (EditorIntent.SetCursor) intent;
             Doc d = active(b);
             if (d != null) { d.model.setCursor(sc.line, sc.col, sc.extend); syncDoc(b, b.active, false); }
+            b.toast = null;
         } else if (intent instanceof EditorIntent.StartSelect) {
             b.selecting = true;
             Doc d = active(b); if (d != null) d.ctl.selecting.set(true);
@@ -112,6 +118,32 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
             b.openMenu = null;
         } else if (intent instanceof EditorIntent.MetricsReady) {
             // projections refreshed by main after the FONT_METRICS pull; just recompose
+        } else if (intent instanceof EditorIntent.GotoLineInput) {
+            String key = ((EditorIntent.GotoLineInput) intent).key;
+            if ("back".equals(key)) {
+                if (!b.gotoLineText.isEmpty()) b.gotoLineText = b.gotoLineText.substring(0, b.gotoLineText.length() - 1);
+            } else if (b.gotoLineText.length() < 6) {
+                b.gotoLineText = b.gotoLineText + key;
+            }
+        } else if (intent instanceof EditorIntent.GotoLineConfirm) {
+            Doc d = active(b);
+            if (d != null && !b.gotoLineText.isEmpty()) {
+                int line;
+                try { line = Integer.parseInt(b.gotoLineText); } catch (NumberFormatException e) { line = 1; }
+                line = Math.max(1, Math.min(line, d.model.lineCount()));
+                d.model.setCursor(line - 1, 0, false);
+                int vc = Math.max(1, d.ctl.visibleCount());
+                d.ctl.scrollToLine(RichEditView.scrollToCursor(d.ctl.scrollLine(), line - 1, d.model.lineCount(), vc));
+                syncDoc(b, b.active, false);
+                b.toast = "Ln " + line;
+            }
+            b.gotoLineVisible = false; b.gotoLineText = "";
+        } else if (intent instanceof EditorIntent.DismissDialog) {
+            b.gotoLineVisible = false; b.aboutVisible = false; b.gotoLineText = "";
+        } else if (intent instanceof EditorIntent.TogglePanel) {
+            String which = ((EditorIntent.TogglePanel) intent).which;
+            if (which.equals(s.bottomPanel)) { b.bottomPanel = null; }
+            else { b.bottomPanel = which; b.panelText = panelContent(b, which); }
         }
 
         state.set(b.build());
@@ -208,7 +240,41 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
             case "toggleSidebar": b.sidebarVisible = !b.sidebarVisible; break;
             case "toggleKeyboard": b.keyboardVisible = !b.keyboardVisible; break;
             case "toggleReadOnly": b.readOnly = !b.readOnly; applyReadOnly(b); break;
-            default: break;   // save / gotoLine / run / terminal / about: dismiss only (demo)
+            case "save":
+                if (d != null) { fileOps.save(d.name, d.model.text()); b.toast = "Saved " + d.name; }
+                break;
+            case "gotoLine":
+                if (d != null) { b.gotoLineVisible = true; b.gotoLineText = ""; }
+                break;
+            case "run":
+                b.bottomPanel = "output".equals(b.bottomPanel) ? null : "output";
+                b.panelText = panelContent(b, "output");
+                break;
+            case "terminal":
+                b.bottomPanel = "terminal".equals(b.bottomPanel) ? null : "terminal";
+                b.panelText = panelContent(b, "terminal");
+                break;
+            case "about": b.aboutVisible = true; break;
+            default: break;
+        }
+    }
+
+    /** Simulated Run output / terminal banner for the bottom panel (demo, no real I/O). */
+    private String panelContent(EditorState.Builder b, String which) {
+        Doc d = active(b);
+        String name = d != null ? d.name : "(no file)";
+        String lang = d != null ? d.lang : "Plain Text";
+        if ("terminal".equals(which)) {
+            return "lvjb-editor:~/workspace$ echo \"Hello from " + name + "\"\n"
+                 + "Hello from " + name + "\nlvjb-editor:~/workspace$ ";
+        }
+        switch (lang) {
+            case "Java":   return "> javac " + name + "\n> java demo.Main\nhi\n[Process exited 0]";
+            case "C++":    return "> g++ -std=c++17 " + name + " -o main\n> ./main\ncount = 5\n[Process exited 0]";
+            case "Shell":  return "> bash " + name + "\nBuilding in /workspace/build\nDone: /workspace/build\n[Process exited 0]";
+            case "Python": return "> python3 " + name + "\ncount = 5\n[Process exited 0]";
+            case "HTML":   return "> open " + name + "\nServing on http://localhost:8080\n[Process running]";
+            default:       return "> run " + name + "\n(no runner for " + lang + ")\n[Process exited 0]";
         }
     }
 

@@ -74,4 +74,19 @@ public interface EditorIntent {
 
     /** Emitted once after the FONT_METRICS pull sets the real line height/advance. */
     final class MetricsReady implements EditorIntent {}
+
+    /** Lesson 159: a digit ("0".."9") or "back" pressed in the Go to Line keypad. */
+    final class GotoLineInput implements EditorIntent {
+        public final String key;
+        public GotoLineInput(String key) { this.key = key; }
+    }
+    /** Confirm the Go to Line modal: jump to the typed line and dismiss. */
+    final class GotoLineConfirm implements EditorIntent {}
+    /** Dismiss any open modal (Go to Line / About). */
+    final class DismissDialog implements EditorIntent {}
+    /** Toggle a bottom panel: "output" (Run) or "terminal". */
+    final class TogglePanel implements EditorIntent {
+        public final String which;
+        public TogglePanel(String which) { this.which = which; }
+    }
 }

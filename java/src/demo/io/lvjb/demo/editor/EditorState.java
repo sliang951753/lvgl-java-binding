@@ -52,6 +52,12 @@ public final class EditorState {
     public final boolean selecting;       // long-press drag selection in progress
     public final String openMenu;         // null, or "File"/"Edit"/"Selection"/"View"/...
     public final int activity;            // 0 explorer, 1 search, 2 git, 3 run, 4 extensions
+    public final String toast;            // transient status message (e.g. "Saved Main.java"), null otherwise
+    public final boolean gotoLineVisible; // Go to Line modal open
+    public final String gotoLineText;     // digits typed in the Go to Line modal
+    public final boolean aboutVisible;    // About modal open
+    public final String bottomPanel;      // null, "output" (Run) or "terminal"
+    public final String panelText;        // content shown in the bottom panel
     public final long rev;                // reducer revision (distinct snapshot per dispatch)
 
     private EditorState(Builder b) {
@@ -63,6 +69,12 @@ public final class EditorState {
         this.selecting = b.selecting;
         this.openMenu = b.openMenu;
         this.activity = b.activity;
+        this.toast = b.toast;
+        this.gotoLineVisible = b.gotoLineVisible;
+        this.gotoLineText = b.gotoLineText;
+        this.aboutVisible = b.aboutVisible;
+        this.bottomPanel = b.bottomPanel;
+        this.panelText = b.panelText;
         this.rev = b.rev;
     }
 
@@ -81,6 +93,12 @@ public final class EditorState {
         b.selecting = selecting;
         b.openMenu = openMenu;
         b.activity = activity;
+        b.toast = toast;
+        b.gotoLineVisible = gotoLineVisible;
+        b.gotoLineText = gotoLineText;
+        b.aboutVisible = aboutVisible;
+        b.bottomPanel = bottomPanel;
+        b.panelText = panelText;
         b.rev = rev;
         return b;
     }
@@ -94,6 +112,12 @@ public final class EditorState {
         boolean selecting = false;
         String openMenu = null;
         int activity = 0;
+        String toast = null;
+        boolean gotoLineVisible = false;
+        String gotoLineText = "";
+        boolean aboutVisible = false;
+        String bottomPanel = null;
+        String panelText = "";
         long rev = 0;
         Builder() {}
         EditorState build() { return new EditorState(this); }

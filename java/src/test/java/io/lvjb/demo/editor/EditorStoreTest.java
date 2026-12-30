@@ -159,4 +159,75 @@ class EditorStoreTest {
         assertTrue(s(st).rev > r0);
         assertThrows(UnsupportedOperationException.class, () -> s(st).docs.add(null));
     }
+
+    // --- lesson 159: functional menus / Save / Go to Line / About / panels ----
+    @Test void savePersistsViaFileOpsAndShowsToast() {
+        InMemoryFileOps ops = new InMemoryFileOps();
+        EditorStore st = new EditorStore(ops);
+        st.dispatch(new EditorIntent.OpenFile(0));
+        st.dispatch(new EditorIntent.MenuAction("save"));
+        assertEquals("Main.java", ops.lastSavedName());
+        assertNotNull(ops.content("Main.java"));
+        assertEquals("Saved Main.java", s(st).toast);
+        // editing clears the toast
+        st.dispatch(new EditorIntent.SetCursor(0, 0, false));
+        st.dispatch(new EditorIntent.Key('x'));
+        assertNull(s(st).toast);
+    }
+
+    @Test void goToLineKeypadAndConfirm() {
+        EditorStore st = new EditorStore();
+        st.dispatch(new EditorIntent.OpenFile(0));
+        st.dispatch(new EditorIntent.MenuAction("gotoLine"));
+        assertTrue(s(st).gotoLineVisible);
+        st.dispatch(new EditorIntent.GotoLineInput("1"));
+        st.dispatch(new EditorIntent.GotoLineInput("0"));
+        assertEquals("10", s(st).gotoLineText);
+        st.dispatch(new EditorIntent.GotoLineInput("back"));
+        assertEquals("1", s(st).gotoLineText);
+        st.dispatch(new EditorIntent.GotoLineInput("2"));   // "12"
+        st.dispatch(new EditorIntent.GotoLineConfirm());
+        assertFalse(s(st).gotoLineVisible);
+        assertEquals(11, s(st).activeDoc().cursorLine);     // line 12 -> index 11
+        assertEquals("Ln 12", s(st).toast);
+    }
+
+    @Test void goToLineClampsAndCancelDismisses() {
+        EditorStore st = new EditorStore();
+        st.dispatch(new EditorIntent.OpenFile(0));
+        int lc = s(st).activeDoc().model.lineCount();
+        st.dispatch(new EditorIntent.MenuAction("gotoLine"));
+        st.dispatch(new EditorIntent.GotoLineInput("9"));
+        st.dispatch(new EditorIntent.GotoLineInput("9"));
+        st.dispatch(new EditorIntent.GotoLineInput("9"));   // 999 > lineCount
+        st.dispatch(new EditorIntent.GotoLineConfirm());
+        assertEquals(lc - 1, s(st).activeDoc().cursorLine); // clamped to last line
+        st.dispatch(new EditorIntent.MenuAction("gotoLine"));
+        st.dispatch(new EditorIntent.DismissDialog());
+        assertFalse(s(st).gotoLineVisible);
+        assertEquals("", s(st).gotoLineText);
+    }
+
+    @Test void aboutModalOpenAndDismiss() {
+        EditorStore st = new EditorStore();
+        st.dispatch(new EditorIntent.MenuAction("about"));
+        assertTrue(s(st).aboutVisible);
+        st.dispatch(new EditorIntent.DismissDialog());
+        assertFalse(s(st).aboutVisible);
+    }
+
+    @Test void runAndTerminalPanelsToggleWithContent() {
+        EditorStore st = new EditorStore();
+        st.dispatch(new EditorIntent.OpenFile(0));   // Java
+        st.dispatch(new EditorIntent.MenuAction("run"));
+        assertEquals("output", s(st).bottomPanel);
+        assertTrue(s(st).panelText.contains("javac"));
+        st.dispatch(new EditorIntent.MenuAction("run"));   // toggle off
+        assertNull(s(st).bottomPanel);
+        st.dispatch(new EditorIntent.MenuAction("terminal"));
+        assertEquals("terminal", s(st).bottomPanel);
+        assertTrue(s(st).panelText.contains("lvjb-editor"));
+        st.dispatch(new EditorIntent.TogglePanel("terminal"));
+        assertNull(s(st).bottomPanel);
+    }
 }
