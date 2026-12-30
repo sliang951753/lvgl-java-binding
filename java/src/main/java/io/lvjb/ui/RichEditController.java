@@ -22,6 +22,11 @@ public final class RichEditController {
     public int lineHeight = 24;
     /** Monospace glyph advance (from FONT_METRICS); for pointer column math. */
     public int advance = 11;
+    /** Lesson 156: configurable editor palette (defaults preserve the original dark look;
+     *  a host app — e.g. the VSCode demo — overrides these for its own theme). */
+    public int bg = 0xFF1E1E2E, gutterBg = 0xFF181825, text = 0xFFCDD6F4, gutterText = 0xFF585B70;
+    /** Lesson 156: the RichEdit display node, captured via ref (no structural navigation). */
+    public Node editorNode;
     int lineCount;
     int visibleCount = 1;
 

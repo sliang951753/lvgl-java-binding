@@ -2012,5 +2012,35 @@ wire IDs; per-type C vtable; facades stay state-only).
     READ-ONLY. C test_keyboard_routing asserts q/space/backspace->KEY, ABC switches layer with no
     KEY, upper Q->'Q'. Gate: ctest 3/3, Java 409, ALL EXAMPLES OK, base-only OK.
 
+156. Framework/app extraction + VSCode code-editor demo (5-language highlighting).
+    Review found the generic editor polluted with app domain logic: EditorModel baked a
+    hardcoded Java tokenizer (KEYWORDS/TYPES/Catppuccin colors) into io.lvjb.ui, and
+    RichEditView hardcoded the dark palette. Extraction (Plan A):
+    - New io.lvjb.ui.SyntaxHighlighter interface (per-line, stateless: List<Span>
+      highlight(String)); EditorModel is now language-agnostic — it takes a highlighter
+      (default SyntaxHighlighter.PLAIN = one neutral span) and keeps only buffer/cursor/
+      selection/undo/readOnly + the content-cached lineSpans. of(src) -> plain;
+      of(src, highlighter) -> colored.
+    - RichEditView colors moved to RichEditController palette fields (bg/gutterBg/text/
+      gutterText, defaults preserve the old look); added ctl.editorNode captured via
+      El.ref so hosts get the display node WITHOUT fragile children().get(n) navigation.
+    - New io.lvjb.syntax library (domain, built ON the interface): DarkPlus palette
+      (VSCode Dark+), KeywordHighlighter base (comments/strings/numbers/keywords/
+      preproc/$vars/@decorators) + JavaHighlighter, CppHighlighter (# preproc), ShellHighlighter
+      (# comments, $vars), PythonHighlighter (# comments, @decorators), HtmlHighlighter
+      (tags/attrs/strings/comments). Per-line stateless: multi-line block comments color
+      only within their opening line (documented limitation).
+    - New demo io.lvjb.demo.editor.CodeEditorApp: VSCode layout (title bar / activity bar /
+      explorer side bar / tab bar / RichEdit / blue status bar), one sample file per
+      language, click-to-switch swaps buffer + highlighter, optional native keyboard +
+      read-only toggles in the status bar. DEMO_SELFTEST exercises all 5 highlighters,
+      file switch, edit, read-only, keyboard show/ESC-hide.
+    Lessons: label fontSize must be a BUILT-IN Montserrat size (12/16/18/20/24/28; 14 is
+    unbuilt) or lvjb_style_text throws "font size N"; arbitrary px needs a TTF fontFamily.
+    Chrome glyphs must be ASCII/Font-Awesome — em-dash/middot/triangle render as tofu in
+    Montserrat. Gate: Java 416 (410 + 6 highlighter contracts), ALL EXAMPLES OK (incl.
+    CodeEditorApp selftest), base-only OK, ctest 3/3 (no C change). Verified live: VSCode
+    layout, Java + Python highlighting, file switch, native keyboard, clean glyphs.
+
 
 

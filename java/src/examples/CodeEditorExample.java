@@ -52,7 +52,8 @@ public final class CodeEditorExample {
         StateStore store = new StateStore();
         EventDispatcher dispatcher = new EventDispatcher();
         EditorModel model = EditorModel.of(
-                "public class Demo {\n    String s = \"hi\";\n    int n = 42; // note\n}");
+                "public class Demo {\n    String s = \"hi\";\n    int n = 42; // note\n}",
+                new io.lvjb.syntax.JavaHighlighter());
         // EditorModel is a plain mutable object (not a State); bump a revision State
         // after each edit so the Host re-renders (render lambda subscribes to rev).
         io.lvjb.ui.State<Integer> rev = io.lvjb.ui.State.of(0);

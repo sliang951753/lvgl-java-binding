@@ -952,7 +952,7 @@ syntax-highlighted spangroup, Java-owned buffer/cursor/undo, virtualized scroll,
 touch tap-to-cursor + long-press selection, and an **optional native keyboard**.
 
 ```java
-EditorModel model = EditorModel.of(source);          // Java owns lines/cursor/undo
+EditorModel model = EditorModel.of(source, new JavaHighlighter()); // pluggable highlight (156)
 RichEditController ctl = new RichEditController();
 VirtualKeyboard kb = new VirtualKeyboard();          // thin El.keyboard() wrapper
 State<Boolean> readOnly = State.of(false);
@@ -966,7 +966,7 @@ El.IntHandler keyHandler = k -> {                    // physical + virtual share
 };
 // in render: model.setReadOnly(readOnly.get());
 El editor = RichEditView.render(ctl, model, SIZE, vpH, GUTTER, contentW, 0, keyHandler);
-kbTargetId.set(re.id());                             // route keyboard KEY to this node
+kbTargetId.set(ctl.editorNode.id());                 // ref capture (156), no struct navigation
 if (kb.visible.get())
     kids.add(kb.render(width, height, kbTargetId.get()));   // optional tray
 ```
@@ -987,3 +987,32 @@ source edits**. LVGL keeps native layer switching (lower/upper/special/number).
 delete-selection no-ops while cursor navigation still works; the demo's
 Read-only/Edit button toggles it and the status bar shows `READ-ONLY`. The
 keyboard is optional (`kb.visible`), independent of read-only.
+
+### 8.11 Pluggable syntax highlighting + VSCode editor demo (lesson 156)
+
+The framework editor is **language-agnostic**. `EditorModel` owns only buffer/
+cursor/selection/undo/read-only; coloring is supplied through a
+`io.lvjb.ui.SyntaxHighlighter` (per-line, stateless `List<Span> highlight(String)`):
+
+```java
+EditorModel plain = EditorModel.of(text);                       // neutral, no highlight
+EditorModel java  = EditorModel.of(text, new JavaHighlighter()); // colored
+```
+
+`io.lvjb.syntax` is a reusable domain library built ON that interface (not part of
+the generic core): `DarkPlus` (the VSCode Dark+ palette), a `KeywordHighlighter`
+base, and `JavaHighlighter`, `CppHighlighter` (`#` preprocessor), `ShellHighlighter`
+(`#` comments, `$VAR`), `PythonHighlighter` (`#` comments, `@decorator`),
+`HtmlHighlighter` (tags/attributes/strings/comments). Highlighting is per-line, so
+multi-line block comments color only within their opening line.
+
+`io.lvjb.demo.editor.CodeEditorApp` is the VSCode-styled reference app: title bar,
+activity bar, explorer side bar (one sample file per language), tab bar, the
+RichEdit, and a blue status bar with Keyboard / Read-only toggles. Clicking a file
+swaps the buffer and its highlighter; `ctl.bg/gutterBg/text/gutterText` set the
+editor palette, and `ctl.editorNode` (captured via `El.ref`) gives the display node
+for keyboard routing without structural navigation.
+
+**Chrome gotchas:** label `fontSize` must be a built-in Montserrat size
+(12/16/18/20/24/28 — 14 is unbuilt) or it throws; use a TTF `fontFamily` for
+arbitrary px. Keep chrome text ASCII (em-dash/middot/triangle render as tofu).

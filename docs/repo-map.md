@@ -33,12 +33,14 @@ build/               Build outputs (git-ignored): cm (headless), cm-sdl (SDL), c
 | `ui/State.java`, `ReadState`, `Remember`, `Effects`, `CompositionLocal` | Reactive primitives |
 | `ui/FocusGroupScope.java`, `ThemeScope.java`, `Navigator.java` | Input groups / theme / screen stack |
 | `ui/LazyList.java`, `LazyListController.java`, `HeightIndex.java` | Virtualized list (+ commandedY scroll) |
+| `ui/EditorModel.java`, `RichEditView.java`, `RichEditController.java`, `VirtualKeyboard.java`, `SyntaxHighlighter.java` | Generic editable RichEdit (language-agnostic; pluggable highlighter, palette, editorNode ref) |
+| `syntax/` | Domain highlighter library ON `SyntaxHighlighter`: `DarkPlus` (VSCode Dark+), `KeywordHighlighter` + Java/C++/Shell/Python/HTML |
 | `ui/Decimator.java`, `AnimTimeline.java` | Chart LOD / keyframe timelines |
 | `ui/draw/` | `DrawScope`, `Brush` (pattern), `Stroke`, `TextStyle` (ttf/builtin) |
 
 Other Java trees: `java/src/test/java` (JUnit), `java/src/examples` (`io.lvjb.examples`,
 print `EXAMPLE OK`), `java/src/demo` (`io.lvjb.demo`: TrendApp, Win11Paint/Explorer/Settings,
-HmiConsole, SmartHome…).
+HmiConsole, SmartHome, `editor/CodeEditorApp` — VSCode-style 5-language editor…).
 
 ## C — `native/`
 | Path | Role |

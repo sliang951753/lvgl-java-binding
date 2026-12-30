@@ -3,6 +3,9 @@
 > 状态:**B1–B6 全部实现并提交**(lesson 142–155);RichEdit 主线完工。B6 虚拟键盘用方案 B
 > (LVGL 原生 lv_keyboard + 自定义 C 回调路由 KEY 到编辑器,KB_TARGET=181,不改 LVGL 源码)+
 > 只读/编辑双模式 + 键盘可选。键盘渲染须 floating(true)+align(BOTTOM_MID)+fontSize(16)。
+> lesson 156:框架/应用抽离——EditorModel 语言无关(SyntaxHighlighter 可插拔),高亮移到
+> io.lvjb.syntax(Java/C++/Shell/HTML/Python,VSCode Dark+);VSCode 风格 demo
+> io.lvjb.demo.editor.CodeEditorApp(5 语言切换 + 原生键盘 + 只读)。
 > 方式:**LVGL 公开 API 扩展**(T1 wrap,不改 LVGL 源码、不引 private 头)+ **方案 A**(Java 上层持有业务逻辑与 T2 复合)。
 > 默认字体:**Maple Mono v7.9**(Regular/Bold/Italic/BoldItalic,assets/fonts,应用经 FontRegistry 可替换)。
 > 方法论:单批单 commit · 先红后绿 · 每批 C 断言 + Java 契约 + example + 门禁 + lesson。

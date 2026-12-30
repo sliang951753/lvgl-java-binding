@@ -131,16 +131,28 @@ class EditorModelTest {
     }
 
     @Test void tokenizerHighlights() {
-        EditorModel m = EditorModel.of("public class Demo { String s = \"hi\"; } // note");
+        // lesson 156: highlighting is pluggable; Java rules live in io.lvjb.syntax (VSCode Dark+).
+        EditorModel m = EditorModel.of("public class Demo { String s = \"hi\"; } // note",
+                new io.lvjb.syntax.JavaHighlighter());
         List<EditorModel.Span> spans = m.lineSpans(0);
         boolean kw = false, str = false, comment = false, type = false;
         for (EditorModel.Span sp : spans) {
-            if (sp.text.equals("public") && sp.argb == 0xFFCBA6F7 && sp.flags == 1) kw = true;
-            if (sp.text.equals("String") && sp.argb == 0xFF89B4FA) type = true;
-            if (sp.text.equals("\"hi\"") && sp.argb == 0xFFA6E3A1) str = true;
-            if (sp.text.startsWith("//") && sp.argb == 0xFF6C7086 && sp.flags == 2) comment = true;
+            if (sp.text.equals("public") && sp.argb == io.lvjb.syntax.DarkPlus.KEYWORD && sp.flags == 1) kw = true;
+            if (sp.text.equals("String") && sp.argb == io.lvjb.syntax.DarkPlus.TYPE) type = true;
+            if (sp.text.equals("\"hi\"") && sp.argb == io.lvjb.syntax.DarkPlus.STRING) str = true;
+            if (sp.text.startsWith("//") && sp.argb == io.lvjb.syntax.DarkPlus.COMMENT && sp.flags == 2) comment = true;
         }
         assertTrue(kw); assertTrue(type); assertTrue(str); assertTrue(comment);
+    }
+
+    @Test void highlighterIsPluggableAndDefaultsToPlain() {
+        // default model = plain (one neutral span); a supplied highlighter colors tokens.
+        EditorModel plain = EditorModel.of("public int x;");
+        assertEquals(1, plain.lineSpans(0).size());
+        assertEquals(io.lvjb.ui.SyntaxHighlighter.PLAIN.highlight("public int x;").get(0).argb,
+                plain.lineSpans(0).get(0).argb);
+        EditorModel java = EditorModel.of("public int x;", new io.lvjb.syntax.JavaHighlighter());
+        assertTrue(java.lineSpans(0).size() > 1);   // keyword split out
     }
 
     @Test void cursorPosBytes() {

@@ -100,9 +100,9 @@ public final class RichEditView {
             for (EditorModel.Span sp : m.lineSpans(l)) {
                 texts.add(sp.text); argbs.add(sp.argb); sizes.add(fontSize); flags.add(sp.flags);
             }
-            if (l < renderLast - 1) { texts.add("\n"); argbs.add(0xFFCDD6F4); sizes.add(fontSize); flags.add(0); }
+            if (l < renderLast - 1) { texts.add("\n"); argbs.add(ctl.text); sizes.add(fontSize); flags.add(0); }
         }
-        if (texts.isEmpty()) { texts.add(" "); argbs.add(0xFFCDD6F4); sizes.add(fontSize); flags.add(0); }
+        if (texts.isEmpty()) { texts.add(" "); argbs.add(ctl.text); sizes.add(fontSize); flags.add(0); }
         int n = texts.size();
         int[] a = new int[n], sz = new int[n], fl = new int[n];
         for (int i = 0; i < n; i++) { a[i] = argbs.get(i); sz[i] = sizes.get(i); fl[i] = flags.get(i); }
@@ -113,7 +113,7 @@ public final class RichEditView {
         for (int l = first; l < last; l++) {
             gutter.add(El.label().x(6).y((l - first) * lh)
                     .width(gutterW - 12).height(lh)
-                    .text(String.valueOf(l + 1)).textColor(0xFF585B70));
+                    .text(String.valueOf(l + 1)).textColor(ctl.gutterText));
         }
 
         // cursor/selection: absolute in full mode, window-relative in virtualized mode
@@ -126,10 +126,11 @@ public final class RichEditView {
         }
 
         El re = El.richEdit().width(contentW)
-                .padAll(0).bgColor(0xFF1E1E2E).fontFamily("mono")
+                .padAll(0).bgColor(ctl.bg).fontFamily("mono")
                 .spans(spansBlob)
                 .cursorPos(Display.cursorPos(Math.max(0, curLineArg), m.cursorCol(), curVisible, fontSize))
                 .selectionRects(Display.selectionRects(sel.toArray(new int[0][])))
+                .ref(node -> ctl.editorNode = node)   // lesson 156: direct node capture (no struct nav)
                 .focusable().pointerLocal(true);   // pointer payload relative to obj (scroll-aware), lesson 154
         if (onKey != null) re = re.onKey(onKey);
         if (metricsPull > 0) re = re.fontMetrics(metricsPull);
@@ -155,7 +156,7 @@ public final class RichEditView {
             // Content static during scroll -> no Java re-render -> no flicker (lesson 149).
             re = re.height(Math.max(lh, lineCount * lh));
             scrollRegion = El.column(0).width(contentW).height(viewportH)
-                    .padAll(0).bgColor(0xFF1E1E2E)
+                    .padAll(0).bgColor(ctl.bg)
                     .scrollable(canScroll).scrollMode(DIR_VER).scrollOnFocus(false)
                     .ref(node -> ctl.viewport = node)
                     .onValue(EventMask.SCROLL, onScroll)
@@ -164,12 +165,12 @@ public final class RichEditView {
         } else {
             // viewport scrolls over topSpacer + visible RichEdit + bottomSpacer
             re = re.height(Math.max(lh, renderCount * lh));
-            El topSpacer = El.box().width(contentW).height(renderFirst * lh).bgColor(0xFF1E1E2E).scrollable(false);
-            El bottomSpacer = El.box().width(contentW).height(Math.max(0, (lineCount - renderLast) * lh)).bgColor(0xFF1E1E2E).scrollable(false);
+            El topSpacer = El.box().width(contentW).height(renderFirst * lh).bgColor(ctl.bg).scrollable(false);
+            El bottomSpacer = El.box().width(contentW).height(Math.max(0, (lineCount - renderLast) * lh)).bgColor(ctl.bg).scrollable(false);
             El content = El.column(0).width(contentW).height(Layout.contentSize())
-                    .padAll(0).bgColor(0xFF1E1E2E).scrollable(false).children(topSpacer, re, bottomSpacer);
+                    .padAll(0).bgColor(ctl.bg).scrollable(false).children(topSpacer, re, bottomSpacer);
             scrollRegion = El.column(0).width(contentW).height(viewportH)
-                    .padAll(0).bgColor(0xFF1E1E2E)
+                    .padAll(0).bgColor(ctl.bg)
                     .scrollable(canScroll).scrollMode(DIR_VER).scrollOnFocus(false)
                     .ref(node -> ctl.viewport = node)
                     .onValue(EventMask.SCROLL, onScroll)
@@ -177,10 +178,10 @@ public final class RichEditView {
                     .x(gutterW).y(0);
         }
 
-        return El.box().width(gutterW + contentW).height(viewportH).padAll(0).bgColor(0xFF1E1E2E)
+        return El.box().width(gutterW + contentW).height(viewportH).padAll(0).bgColor(ctl.bg)
                 .children(
                         El.box().x(0).y(0).width(gutterW).height(viewportH)
-                                .bgColor(0xFF181825).padAll(0).children(gutter.toArray(new El[0])),
+                                .bgColor(ctl.gutterBg).padAll(0).children(gutter.toArray(new El[0])),
                         scrollRegion);
     }
 }

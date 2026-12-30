@@ -31,18 +31,6 @@ public final class EditorModel {
         public Span(String text, int argb, int flags) { this.text = text; this.argb = argb; this.flags = flags; }
     }
 
-    private static final int COL_TEXT = 0xFFCDD6F4, COL_KW = 0xFFCBA6F7, COL_TYPE = 0xFF89B4FA,
-            COL_STR = 0xFFA6E3A1, COL_COMMENT = 0xFF6C7086, COL_NUM = 0xFFFAB387;
-    private static final java.util.Set<String> KEYWORDS = new java.util.HashSet<>(java.util.Arrays.asList(
-            "public", "private", "protected", "class", "interface", "enum", "static", "final",
-            "void", "int", "long", "double", "float", "boolean", "char", "new", "return", "if",
-            "else", "for", "while", "do", "switch", "case", "break", "continue", "try", "catch",
-            "finally", "throw", "throws", "import", "package", "extends", "implements", "this",
-            "super", "null", "true", "false", "var", "const"));
-    private static final java.util.Set<String> TYPES = new java.util.HashSet<>(java.util.Arrays.asList(
-            "String", "Integer", "Long", "Double", "Boolean", "Object", "System", "List", "Map",
-            "ArrayList", "HashMap", "StringBuilder", "Override"));
-
     private final ArrayList<StringBuilder> lines = new ArrayList<>();
     private int curLine, curCol;
     private int anchorLine, anchorCol;             // selection anchor (== cursor when collapsed)
@@ -62,10 +50,17 @@ public final class EditorModel {
         }
     }
 
-    public EditorModel() { lines.add(new StringBuilder()); }
+    private final SyntaxHighlighter highlighter;     // lesson 156: pluggable, language-agnostic
 
-    public static EditorModel of(String source) {
-        EditorModel m = new EditorModel();
+    public EditorModel() { this(SyntaxHighlighter.PLAIN); }
+    public EditorModel(SyntaxHighlighter highlighter) {
+        this.highlighter = highlighter != null ? highlighter : SyntaxHighlighter.PLAIN;
+        lines.add(new StringBuilder());
+    }
+
+    public static EditorModel of(String source) { return of(source, SyntaxHighlighter.PLAIN); }
+    public static EditorModel of(String source, SyntaxHighlighter highlighter) {
+        EditorModel m = new EditorModel(highlighter);
         m.lines.clear();
         for (String l : source.split("\n", -1)) m.lines.add(new StringBuilder(l));
         if (m.lines.isEmpty()) m.lines.add(new StringBuilder());
@@ -206,45 +201,11 @@ public final class EditorModel {
         String text = lines.get(line).toString();
         CachedLine c = tokenCache.get(line);
         if (c != null && c.text.equals(text)) return c.spans;
-        List<Span> spans = tokenize(text);
+        List<Span> spans = highlighter.highlight(text);
         tokenizeCalls++;
         CachedLine nc = new CachedLine(); nc.text = text; nc.spans = spans;
         tokenCache.put(line, nc);
         return spans;
-    }
-
-    private static List<Span> tokenize(String s) {
-        List<Span> out = new ArrayList<>();
-        int i = 0, n = s.length();
-        StringBuilder plain = new StringBuilder();
-        while (i < n) {
-            char ch = s.charAt(i);
-            if (ch == '/' && i + 1 < n && s.charAt(i + 1) == '/') {
-                flush(out, plain); out.add(new Span(s.substring(i), COL_COMMENT, 2)); i = n;
-            } else if (ch == '"' || ch == '\'') {
-                flush(out, plain);
-                int j = i + 1; while (j < n && s.charAt(j) != ch) { if (s.charAt(j) == '\\') j++; j++; }
-                j = Math.min(j + 1, n);
-                out.add(new Span(s.substring(i, j), COL_STR, 0)); i = j;
-            } else if (Character.isDigit(ch)) {
-                flush(out, plain);
-                int j = i; while (j < n && (Character.isDigit(s.charAt(j)) || s.charAt(j) == '.')) j++;
-                out.add(new Span(s.substring(i, j), COL_NUM, 0)); i = j;
-            } else if (Character.isJavaIdentifierStart(ch)) {
-                int j = i; while (j < n && Character.isJavaIdentifierPart(s.charAt(j))) j++;
-                String w = s.substring(i, j);
-                if (KEYWORDS.contains(w)) { flush(out, plain); out.add(new Span(w, COL_KW, 1)); }
-                else if (TYPES.contains(w)) { flush(out, plain); out.add(new Span(w, COL_TYPE, 0)); }
-                else plain.append(w);
-                i = j;
-            } else { plain.append(ch); i++; }
-        }
-        flush(out, plain);
-        if (out.isEmpty()) out.add(new Span(" ", COL_TEXT, 0));
-        return out;
-    }
-    private static void flush(List<Span> out, StringBuilder plain) {
-        if (plain.length() > 0) { out.add(new Span(plain.toString(), COL_TEXT, 0)); plain.setLength(0); }
     }
 
     public String text() {

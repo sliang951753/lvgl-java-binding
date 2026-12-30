@@ -61,7 +61,8 @@ public final class CodeEditorDemo {
         // (lesson 152: the flicker was bg white->dark, not text lag).
         store.setTheme(0xFF89B4FA, 0xFFA6E3A1, true, 14);
         EventDispatcher dispatcher = new EventDispatcher();
-        EditorModel model = EditorModel.of(sampleSource(Integer.getInteger("codeeditor.lines", 279)));
+        EditorModel model = EditorModel.of(sampleSource(Integer.getInteger("codeeditor.lines", 279)),
+                new io.lvjb.syntax.JavaHighlighter());
 
         RichEditController ctl = new RichEditController();   // lineHeight provisional 24
         VirtualKeyboard kb = new VirtualKeyboard();          // B6: native keyboard (lesson 155)
