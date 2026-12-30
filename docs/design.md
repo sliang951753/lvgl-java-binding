@@ -2269,6 +2269,18 @@ wire IDs; per-type C vtable; facades stay state-only).
     selectToScrollRestoresDragSelectAndExplicitScrollChain). Gate: 467/467 JUnit 5,
     java.base only OK, DEMO_SELFTEST=1 OK, live Win32 visual check verified all 5 items.
 
+167. CodeEditorApp draggable floating virtual keyboard (touch & mouse drag):
+    Wrapped El.keyboard() inside a movable Fluent flyout container card in EditorView
+    (keeping El.keyboard() as .floating(true).align(BOTTOM_MID) inside the card so LVGL
+    buttonmatrix layout from lesson 155 stays intact) with a 30px top drag handle bar +
+    close button. Pointer PRESSED/PRESSING/RELEASED on the drag handle use absolute screen
+    coords (default local_coords=0) -> StartDragKeyboard/MoveKeyboard/EndDragKeyboard in
+    EditorStore compute zero-jitter clamped (kbX, kbY) in EditorState. Works identically
+    for both mouse drag and touch drag, clamped inside viewport bounds on resize.
+    Tests: +1 JUnit 5 contract (draggableVirtualKeyboardMovesAndClampsPosition).
+    Gate: 468/468 JUnit 5, java.base only OK, DEMO_SELFTEST=1 OK, live Win32 drag
+    visually verified moving (423,520) -> (73,205).
+
 
 
 

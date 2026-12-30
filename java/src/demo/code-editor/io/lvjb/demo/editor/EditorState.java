@@ -146,6 +146,8 @@ public final class EditorState {
     public final boolean sidebarVisible;
     public final int sidebarWidth;        // resizable: 180..420 (default 240)
     public final boolean keyboardVisible;
+    public final int kbX;                 // -1 = default bottom-center over editor
+    public final int kbY;                 // -1 = default bottom-center over editor
     public final boolean readOnly;
     public final boolean selectMode;      // false = Scroll drag mode, true = Text Select drag mode
     public final boolean selecting;       // active drag selection in progress
@@ -229,6 +231,8 @@ public final class EditorState {
         this.sidebarVisible = b.sidebarVisible;
         this.sidebarWidth = b.sidebarWidth;
         this.keyboardVisible = b.keyboardVisible;
+        this.kbX = b.kbX;
+        this.kbY = b.kbY;
         this.readOnly = b.readOnly;
         this.selectMode = b.selectMode;
         this.selecting = b.selecting;
@@ -328,7 +332,7 @@ public final class EditorState {
         return active == s.active && splitOpen == s.splitOpen && splitDocIndex == s.splitDocIndex
                 && focusedPane == s.focusedPane && darkMode == s.darkMode
                 && sidebarVisible == s.sidebarVisible && sidebarWidth == s.sidebarWidth
-                && keyboardVisible == s.keyboardVisible && readOnly == s.readOnly
+                && keyboardVisible == s.keyboardVisible && kbX == s.kbX && kbY == s.kbY && readOnly == s.readOnly
                 && selectMode == s.selectMode && selecting == s.selecting && activity == s.activity
                 && newFileVisible == s.newFileVisible
                 && editorFontSize == s.editorFontSize && showMinimap == s.showMinimap
@@ -366,7 +370,7 @@ public final class EditorState {
 
     @Override public int hashCode() {
         return Objects.hash(docs, active, splitOpen, splitDocIndex, focusedPane, darkMode,
-                sidebarVisible, sidebarWidth, keyboardVisible, readOnly, selecting, activity,
+                sidebarVisible, sidebarWidth, keyboardVisible, kbX, kbY, readOnly, selecting, activity,
                 editorFontSize, showMinimap, exitRequested, fontLineHeight, fontAdvance,
                 workspaceRoot, workspaceDir, workspaceItems, workspaceNames, renamingFileIndex, renameText,
                 contextMenuFileIndex, fileBrowserMode, browserDir, browserPathInput, browserItems,
@@ -392,6 +396,8 @@ public final class EditorState {
         b.sidebarVisible = sidebarVisible;
         b.sidebarWidth = sidebarWidth;
         b.keyboardVisible = keyboardVisible;
+        b.kbX = kbX;
+        b.kbY = kbY;
         b.readOnly = readOnly;
         b.selectMode = selectMode;
         b.selecting = selecting;
@@ -465,6 +471,8 @@ public final class EditorState {
         boolean sidebarVisible = true;
         int sidebarWidth = 270;
         boolean keyboardVisible = false;
+        int kbX = -1;
+        int kbY = -1;
         boolean readOnly = false;
         boolean selectMode = false;
         boolean selecting = false;

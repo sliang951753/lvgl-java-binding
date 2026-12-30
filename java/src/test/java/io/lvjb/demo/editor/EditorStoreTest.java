@@ -566,4 +566,29 @@ class EditorStoreTest {
                 18, 400, 60, 500, 0, k -> {});
         assertNotNull(scrollTree);
     }
+
+    @Test void draggableVirtualKeyboardMovesAndClampsPosition() {
+        EditorStore st = new EditorStore();
+        st.dispatch(new EditorIntent.ToggleKeyboard());
+        assertTrue(s(st).keyboardVisible);
+        assertEquals(-1, s(st).kbX);
+        assertEquals(-1, s(st).kbY);
+        // Drag from (300, 500) starting at cur=(200, 480) to (420, 310) -> delta (+120, -190) -> (320, 290)
+        st.dispatch(new EditorIntent.StartDragKeyboard(300, 500, 200, 480));
+        st.dispatch(new EditorIntent.MoveKeyboard(420, 310, 600, 540));
+        assertEquals(320, s(st).kbX);
+        assertEquals(290, s(st).kbY);
+        // Clamp to screen bounds
+        st.dispatch(new EditorIntent.MoveKeyboard(-500, -500, 600, 540));
+        assertEquals(4, s(st).kbX);
+        assertEquals(FluentTokens.TITLE_H + 4, s(st).kbY);
+        st.dispatch(new EditorIntent.MoveKeyboard(2000, 2000, 600, 540));
+        assertEquals(600, s(st).kbX);
+        assertEquals(540, s(st).kbY);
+        // After EndDragKeyboard, further MoveKeyboard events are ignored
+        st.dispatch(new EditorIntent.EndDragKeyboard());
+        st.dispatch(new EditorIntent.MoveKeyboard(100, 100, 600, 540));
+        assertEquals(600, s(st).kbX);
+        assertEquals(540, s(st).kbY);
+    }
 }

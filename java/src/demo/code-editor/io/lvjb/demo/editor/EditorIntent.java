@@ -105,6 +105,23 @@ public interface EditorIntent {
         public ResizeSidebar(int widthPx) { this.widthPx = widthPx; }
     }
 
+    // --- Draggable floating virtual keyboard ---
+    final class StartDragKeyboard implements EditorIntent {
+        public final int screenX, screenY, curX, curY;
+        public StartDragKeyboard(int screenX, int screenY, int curX, int curY) {
+            this.screenX = screenX; this.screenY = screenY;
+            this.curX = curX; this.curY = curY;
+        }
+    }
+    final class MoveKeyboard implements EditorIntent {
+        public final int screenX, screenY, maxX, maxY;
+        public MoveKeyboard(int screenX, int screenY, int maxX, int maxY) {
+            this.screenX = screenX; this.screenY = screenY;
+            this.maxX = maxX; this.maxY = maxY;
+        }
+    }
+    final class EndDragKeyboard implements EditorIntent {}
+
     // --- Explorer inline rename & context menu (Module A) ---
     final class OpenContextMenu implements EditorIntent {
         public final int fileIndex;

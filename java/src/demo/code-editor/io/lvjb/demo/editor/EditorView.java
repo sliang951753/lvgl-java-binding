@@ -2,6 +2,7 @@ package io.lvjb.demo.editor;
 
 import io.lvjb.demo.editor.EditorState.Doc;
 import io.lvjb.generated.LvAlign;
+import io.lvjb.runtime.EventMask;
 import io.lvjb.ui.El;
 
 import java.util.ArrayList;
@@ -51,13 +52,52 @@ public final class EditorView {
             }
             kids.add(StatusBarView.render(s, dispatch, W, H, t));
 
-            // Optional native virtual keyboard (status-bar toggle)
+            // Optional draggable floating native virtual keyboard (status-bar toggle)
             Doc activeDoc = s.activeDoc();
             if (s.keyboardVisible && activeDoc != null && activeDoc.ctl.editorNode != null) {
-                kids.add(El.keyboard().width(editorW).height(FluentTokens.KB_H).fontSize(16)
+                int kbW = Math.min(760, Math.max(460, editorW - 24));
+                int kbHeaderH = 30;
+                int kbTotalH = kbHeaderH + FluentTokens.KB_H + 2;
+                int defaultKbX = editorX + Math.max(0, (editorW - kbW) / 2);
+                int defaultKbY = H - FluentTokens.STATUS_H - kbTotalH - 8;
+                int maxKbX = Math.max(4, W - kbW - 4);
+                int maxKbY = Math.max(FluentTokens.TITLE_H + 4, H - FluentTokens.STATUS_H - kbTotalH - 4);
+                final int kbX = Math.max(4, Math.min(maxKbX, s.kbX < 0 ? defaultKbX : s.kbX));
+                final int kbY = Math.max(FluentTokens.TITLE_H + 4, Math.min(maxKbY, s.kbY < 0 ? defaultKbY : s.kbY));
+
+                // Top drag handle bar (absolute screen coords -> zero jitter while dragging!)
+                El dragHandle = El.box().x(0).y(0).width(kbW - 36).height(kbHeaderH)
+                        .bgColor(t.surfaceCardAlt).borderWidth(0).radius(0).padAll(0)
+                        .clickable(true).scrollable(false)
+                        .onValue(EventMask.PRESSED, (sx, sy) -> {
+                            if (sx >= 0 && sy >= 0) dispatch.accept(new EditorIntent.StartDragKeyboard(sx, sy, kbX, kbY));
+                        })
+                        .onValue(EventMask.PRESSING, (sx, sy) -> {
+                            if (sx >= 0 && sy >= 0) dispatch.accept(new EditorIntent.MoveKeyboard(sx, sy, maxKbX, maxKbY));
+                        })
+                        .onValue(EventMask.RELEASED, (sx, sy) -> dispatch.accept(new EditorIntent.EndDragKeyboard()))
+                        .children(
+                                El.box().x(12).y(13).width(28).height(4).bgColor(t.textDisabled)
+                                        .borderWidth(0).radius(2).padAll(0).clickable(false),
+                                FluentTokens.icon(FluentTokens.IC_KEYBOARD, 13, t.accentPrimary)
+                                        .x(48).y(0).align(LvAlign.LEFT_MID),
+                                FluentTokens.uiLabel("Virtual Keyboard  (Drag bar to move)", 12, t.textSecondary)
+                                        .x(70).y(0).align(LvAlign.LEFT_MID));
+
+                El closeBtn = El.button().x(kbW - 34).y(3).width(28).height(24)
+                        .bgColor(t.surfaceCardAlt).borderWidth(0).radius(4).padAll(0)
+                        .onClicked(() -> dispatch.accept(new EditorIntent.ToggleKeyboard()))
+                        .children(FluentTokens.icon(FluentTokens.IC_CLOSE, 12, t.textSecondary).align(LvAlign.CENTER));
+
+                El keyboard = El.keyboard().width(kbW - 2).height(FluentTokens.KB_H).fontSize(16)
                         .floating(true).align(LvAlign.BOTTOM_MID)
                         .kbTarget(activeDoc.ctl.editorNode.id())
-                        .kbMode(io.lvjb.generated.LvKeyboardMode.MODE_TEXT_LOWER));
+                        .kbMode(io.lvjb.generated.LvKeyboardMode.MODE_TEXT_LOWER);
+
+                kids.add(El.box().x(kbX).y(kbY).width(kbW).height(kbTotalH)
+                        .bgColor(t.surfaceFlyout).borderWidth(1).borderColor(t.strokeFlyout)
+                        .radius(FluentTokens.RADIUS_CARD).padAll(0).scrollable(false)
+                        .children(dragHandle, closeBtn, keyboard));
             }
 
             // Mutually exclusive Flyouts & Modals (top Z-order)

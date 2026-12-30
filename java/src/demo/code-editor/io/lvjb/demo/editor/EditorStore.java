@@ -54,6 +54,8 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
     private List<int[]> currentFindMatches = Collections.emptyList();
     private final List<String> terminalHistory = new ArrayList<>();
     private int terminalHistoryPos = -1;
+    private boolean kbDragging = false;
+    private int kbDragOffX = 0, kbDragOffY = 0;
 
     public EditorStore() { this(new InMemoryFileOps()); }
 
@@ -148,6 +150,23 @@ public final class EditorStore implements Store<EditorState, EditorIntent> {
                 d.ctl.selecting.set(false);
             }
             b.toast = b.selectMode ? "Mode: Text Select (drag selects)" : "Mode: Scroll (drag scrolls)";
+        } else if (intent instanceof EditorIntent.StartDragKeyboard) {
+            EditorIntent.StartDragKeyboard d = (EditorIntent.StartDragKeyboard) intent;
+            kbDragging = true;
+            kbDragOffX = d.screenX - d.curX;
+            kbDragOffY = d.screenY - d.curY;
+            return; // internal drag anchor only, no recomposition needed
+        } else if (intent instanceof EditorIntent.MoveKeyboard) {
+            if (!kbDragging) return;
+            EditorIntent.MoveKeyboard m = (EditorIntent.MoveKeyboard) intent;
+            int minY = FluentTokens.TITLE_H + 4;
+            int nx = Math.max(4, Math.min(Math.max(4, m.maxX), m.screenX - kbDragOffX));
+            int ny = Math.max(minY, Math.min(Math.max(minY, m.maxY), m.screenY - kbDragOffY));
+            b.kbX = nx;
+            b.kbY = ny;
+        } else if (intent instanceof EditorIntent.EndDragKeyboard) {
+            kbDragging = false;
+            return;
         } else if (intent instanceof EditorIntent.OpenNewFileDialog) {
             clearAllOverlays(b);
             b.newFileVisible = true;
