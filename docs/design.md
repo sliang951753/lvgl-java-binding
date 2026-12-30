@@ -2381,6 +2381,14 @@ wire IDs; per-type C vtable; facades stay state-only).
       demo JARs. Gate: PUBLIC-API-ONLY audit clean, 476/476 JUnit 5, java.base only OK, 9/9 demo
       JARs verified (8/8 bounded exit 0 + WidgetsDemo alive), live Win32 screenshots verified.
 
+174. Win11ExplorerApp on-screen keyboard Z-order above modal dialog scrim:
+    Win11ExplorerApp previously mounted ExplorerKeyboard in Scaffold.snackbar(...), which
+    renders underneath Scaffold.dialog(...), causing the Create New Folder / Rename modal
+    scrim to cover and block the touch keyboard. Fix: wrapped Scaffold (keyed "exp-scaffold"
+    to satisfy El.validateKeys sibling parity with "exp-kb-dock") and ExplorerKeyboard in a
+    top-level El.stack() so the keyboard always renders above the modal scrim.
+    Gate: Win11ExplorerApp DEMO_SELFTEST=1 OK, 476/476 JUnit 5, live Win32 screenshot verified.
+
 
 
 

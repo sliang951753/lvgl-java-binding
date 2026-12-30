@@ -155,14 +155,23 @@ public final class Win11ExplorerApp {
                             .scrollable(false).scrollbarMode(0)
                             .children(shellKids.toArray(new El[0]));
 
-                    return Scaffold.builder()
+                    El scaffold = Scaffold.builder()
                             .background(theme.bg)
                             .body(shell)
-                            .snackbar(El.when(state.keyboardOpen.get(), () ->
-                                    ExplorerKeyboard.overlay(state, accent)))
                             .dialog(El.when(dlg != null, () ->
                                     ExplorerDialogs.render(state, dlg, accent, curW, curH)))
-                            .build();
+                            .build()
+                            .key("exp-scaffold");
+
+                    // Keep the on-screen keyboard ABOVE Scaffold's dialog scrim so
+                    // New Folder / Rename modals never cover or block the keyboard.
+                    return El.stack().key("exp-root-stack")
+                            .fillMaxSize().padAll(0).borderWidth(0).radius(0)
+                            .bgColor(theme.bg).scrollable(false).scrollbarMode(0)
+                            .children(
+                                    scaffold,
+                                    El.when(state.keyboardOpen.get(), () ->
+                                            ExplorerKeyboard.overlay(state, accent)));
                 });
             }, HostPump.DEFAULT_EVENT_BUF_RECORDS)) {
                 hostRef[0] = pump.host();
