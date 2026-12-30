@@ -3071,6 +3071,113 @@ static void test_richedit_key(void)
 #endif
 }
 
+/* B4 (lesson 145): CURSOR_POS / SELECTION_RECTS blob builders */
+static uint32_t cursor_pos_blob(uint8_t *b, uint16_t line, uint16_t col, uint16_t flags, uint16_t size)
+{
+    b[0]=(uint8_t)line; b[1]=(uint8_t)(line>>8);
+    b[2]=(uint8_t)col;  b[3]=(uint8_t)(col>>8);
+    b[4]=(uint8_t)flags;b[5]=(uint8_t)(flags>>8);
+    b[6]=(uint8_t)size; b[7]=(uint8_t)(size>>8);
+    return 8;
+}
+static uint32_t selection_blob(uint8_t *b, uint16_t line, uint16_t c0, uint16_t c1)
+{
+    b[0]=1; b[1]=0;                         /* count = 1 */
+    b[2]=(uint8_t)line; b[3]=(uint8_t)(line>>8);
+    b[4]=(uint8_t)c0;   b[5]=(uint8_t)(c0>>8);
+    b[6]=(uint8_t)c1;   b[7]=(uint8_t)(c1>>8);
+    return 8;
+}
+
+/* --- B4 (lesson 145): cursor/selection overlay drawn from font metrics --------
+ * Caret green appears when visible, disappears when hidden; selection highlights
+ * an empty region; cursor/selection ops do NOT rebuild spans (count unchanged). */
+static void test_richedit_cursor(void)
+{
+#if LVJB_PORT_HEADLESS
+    lvjb_core_init();
+    const lvjb_port *port = lvjb_port_get();
+    lvjb_port_cfg cfg = {320, 240, "richedit-cursor"};
+    CHECK(port->init(&cfg) == 0);
+
+    uint8_t u[1024], blob[512];
+    uint32_t n;
+    n = name_blob(blob, 0, "mono", LVJB_TEST_MAPLE_PATH);
+    CHECK(lvjb_apply_batch(u, font_cfg_update(u, LVJB_PROP_FONT_SRC, blob, n)) == 0);
+
+    uint8_t b[128] = {0};
+    b[0]='L'; b[1]='J'; b[2]='B'; b[3]='1'; b[4]=1; b[6]=2;
+    b[16]=LVJB_OP_CREATE; b[17]=150; b[25]=LVJB_WIDGET_SPAN;
+    b[31]=LVJB_OP_UPDATE; b[32]=150; b[36]=5;
+    uint32_t o = 38;
+    b[o++]=LVJB_PROP_X; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=10; o+=3;
+    b[o++]=LVJB_PROP_Y; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=10; o+=3;
+    b[o++]=LVJB_PROP_WIDTH; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=280&0xFF; b[o++]=(280>>8)&0xFF; o+=2;
+    b[o++]=LVJB_PROP_HEIGHT; b[o++]=0; b[o++]=LVJB_VT_I32; b[o++]=120; o+=3;
+    b[o++]=LVJB_PROP_BG_COLOR; b[o++]=0; b[o++]=LVJB_VT_I32;
+    b[o++]=0x2E; b[o++]=0x1E; b[o++]=0x1E; b[o++]=0xFF;       /* 0xFF1E1E2E LE */
+    CHECK(lvjb_apply_batch(b, o) == 0);
+    lv_obj_t *re = lvjb_registry_get(150);
+    CHECK(re != NULL);
+
+    /* two lines: "AAAA\n" + "BBBB", white, 18px */
+    const uint32_t a2[2] = {0xFFFFFFFF, 0xFFFFFFFF};
+    const uint16_t sz2[2] = {18, 18}, fl2[2] = {0, 0};
+    const char *t2[2] = { "AAAA\n", "BBBB" };
+    n = spans_blob(blob, 2, a2, sz2, fl2, t2);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 150, LVJB_PROP_SPANS, blob, n)) == 0);
+    lv_obj_update_layout(lv_screen_active());
+    lv_refr_now(NULL);
+
+    /* metric grid (mirrors the C draw math) */
+    lv_font_t *mf = lvjb_fonts_acquire_family("mono", 18, 0);
+    CHECK(mf != NULL);
+    lv_font_glyph_dsc_t gd;
+    CHECK(lv_font_get_glyph_dsc(mf, &gd, 'M', 'M'));
+    int32_t adv = gd.adv_w, lh = mf->line_height;
+    CHECK(adv > 0 && lh > 0);
+    lv_area_t cc; lv_obj_get_content_coords(re, &cc);
+
+    /* caret visible at line 0 col 2 -> green caret pixels present */
+    n = cursor_pos_blob(blob, 0, 2, 1, 18);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 150, LVJB_PROP_CURSOR_POS, blob, n)) == 0);
+    lv_refr_now(NULL);
+    int cx = cc.x1 + 2 * adv, found_caret = 0;
+    for (int y = cc.y1 + 2; y < cc.y1 + lh - 2 && !found_caret; y++)
+        for (int x = cx - 1; x <= cx + 2; x++)
+            if (px_is(x, y, 0xFFA6E3A1)) { found_caret = 1; break; }
+    CHECK(found_caret);
+    CHECK(lv_spangroup_get_span_count(re) == 2);   /* cursor op did NOT rebuild spans */
+
+    /* caret hidden -> green gone */
+    n = cursor_pos_blob(blob, 0, 2, 0, 18);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 150, LVJB_PROP_CURSOR_POS, blob, n)) == 0);
+    lv_refr_now(NULL);
+    int still = 0;
+    for (int y = cc.y1 + 2; y < cc.y1 + lh - 2 && !still; y++)
+        for (int x = cx - 1; x <= cx + 2; x++)
+            if (px_is(x, y, 0xFFA6E3A1)) { still = 1; break; }
+    CHECK(!still);
+
+    /* selection on line 1 cols 5..10 (empty area beyond "BBBB") -> highlight drawn */
+    n = selection_blob(blob, 1, 5, 10);
+    CHECK(lvjb_apply_batch(u, blob_update(u, 150, LVJB_PROP_SELECTION_RECTS, blob, n)) == 0);
+    lv_refr_now(NULL);
+    int found_sel = 0;
+    for (int y = cc.y1 + lh + 2; y < cc.y1 + 2 * lh - 2 && !found_sel; y++)
+        for (int x = cc.x1 + 5 * adv + 1; x < cc.x1 + 10 * adv - 1; x++)
+            if (!px_is(x, y, 0xFF1E1E2E)) { found_sel = 1; break; }   /* not plain bg */
+    CHECK(found_sel);
+    CHECK(lv_spangroup_get_span_count(re) == 2);   /* selection op did NOT rebuild spans */
+
+    lvjb_fonts_release(mf);
+    lvjb_core_deinit();
+    port->deinit();
+#else
+    CHECK(1);
+#endif
+}
+
 /* --- D1e: complete native draw family (ops 21..29) ---------------------------
  * Every public lv_draw_* entry point gets a wire op. Assertions: draw-task
  * type counts via DRAW_TASK_ADDED (public getter) + pixel readback. */
@@ -6208,6 +6315,8 @@ int main(int argc, char **argv)
     test_richedit_incremental();
     printf("RUN RichEdit keyboard KEY delivery (lesson 144)\n");
     test_richedit_key();
+    printf("RUN RichEdit cursor/selection overlay (lesson 145)\n");
+    test_richedit_cursor();
 
     printf("RUN complete draw family (D1e)\n");
     test_draw_family();

@@ -862,6 +862,10 @@ public final class El {
     public El spanAt(byte[] spanBlob) { return withProp(io.lvjb.runtime.PropId.SPAN_SET_AT, spanBlob); }
     /** B2 (lesson 143): delete the span at index (shifts others). */
     public El spanDeleteAt(int index) { return withProp(io.lvjb.runtime.PropId.SPAN_DELETE_AT, index); }
+    /** B4 (lesson 145): caret position (Display.cursorPos blob). */
+    public El cursorPos(byte[] cursorBlob) { return withProp(io.lvjb.runtime.PropId.CURSOR_POS, cursorBlob); }
+    /** B4 (lesson 145): selection highlights (Display.selectionRects blob). */
+    public El selectionRects(byte[] selBlob) { return withProp(io.lvjb.runtime.PropId.SELECTION_RECTS, selBlob); }
     /** B1 (lesson 142): RichEdit font family (FontRegistry name/chain; default "mono"). */
     public El fontFamily(String family) { return withProp(io.lvjb.runtime.PropId.FONT_FAMILY, family); }
     public El shadow(int width, int ofsX, int ofsY, int spread, int argb, int opa) {

@@ -307,6 +307,12 @@ public final class PropId {
     public static final int SPAN_SET_AT        = 176;
     /** I32 index: delete the span at index (shifts others). */
     public static final int SPAN_DELETE_AT     = 177;
+    // --- B4 (lesson 145): cursor/selection overlay (append-only) ---
+    /** BLOB 8B: line u16|col u16|flags u16(bit0=visible)|fontSize u16. C draws the
+     *  caret from font metrics; moving the cursor emits ONLY this prop (no SPANS rebuild). */
+    public static final int CURSOR_POS         = 178;
+    /** BLOB: count u16|count*(line u16|colStart u16|colEnd u16). Selection highlights. */
+    public static final int SELECTION_RECTS    = 179;
 
     /** Encode an {@link #ALIGN_TO} descriptor blob. */
     public static byte[] alignTo(int anchorNodeId, int lvAlign, int ofsX, int ofsY, boolean clamp) {

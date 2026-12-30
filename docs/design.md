@@ -1828,5 +1828,30 @@ wire IDs; per-type C vtable; facades stay state-only).
     kill the actual java pid (two same-named SDL windows confused screenshots). Gate: Java 385/385,
     base-only OK, ALL EXAMPLES OK, ctest 3/3.
 
+145. RichEdit B4 — cursor/selection overlay + Java EditorModel (PERFORMANCE-focused):
+    Architecture: Java owns editor STATE (EditorModel T2: line buffer/cursor/selection/undo/
+    tokenizer); C draws the caret/selection overlay from real font metrics. New props (append-only
+    >177): CURSOR_POS=178 (BLOB 8B line|col|flags bit0=visible|fontSize), SELECTION_RECTS=179
+    (BLOB count|count*(line|c0|c1)). C lvjb_richedit.c: re_state gains cursor/selection/metric_font;
+    a LV_EVENT_DRAW_POST cb (re_draw_cb) draws selection rects (bg 0x45475A@60) + a 2px caret
+    (0xA6E3A1) using lv_font_get_glyph_dsc('M').adv_w + font->line_height + content coords - scroll,
+    clipped to the content box (re_clip). Metric font cached per (family,size), released on DELETE.
+    KEY PERFORMANCE WIN: a cursor move emits ONLY CURSOR_POS (8B) + lv_obj_invalidate — NO SPANS
+    rebuild (no span reconstruction, no per-span font acquire). Selection emits only SELECTION_RECTS.
+    C test_richedit_cursor: caret green present(visible)/absent(hidden), selection highlights an
+    empty region, span count UNCHANGED after cursor/selection ops; RED by disabling caret draw.
+    Java EditorModel (io.lvjb.ui): ArrayList<StringBuilder> lines, delta moveCursor, selectionRects,
+    coalesced snapshot undo/redo, per-line tokenizer with CONTENT-CACHED tokens (unchanged lines are
+    cache hits even after index shifts; tokenizeCalls counter proves only the edited line re-tokenizes).
+    Display.cursorPos/selectionRects + El.cursorPos/selectionRects. CodeEditorExample asserts the
+    perf contract headlessly (cursor-move diff contains CURSOR_POS but NOT SPANS) + edit/undo/selection;
+    SDL visual verified (syntax highlight + caret + selection band + Undo, no tofu).
+    GOTCHA: EditorModel is a plain mutable object, NOT a State — mutating it does NOT mark the Host
+    renderDirty, so the render lambda won't re-run. Fix: a State<Integer> revision bumped after each
+    edit; the render lambda reads rev.get() to subscribe. (DeclarativeCounterExample works because
+    count IS a State.) Also moveCursor is DELTA-based (arrow keys), not absolute — tests must use
+    deltas. Undo is coalesced line-list snapshots (simple/correct; the render+tokenize hot paths are
+    where incrementalism matters). Gate: Java 395/395, base-only OK, ALL EXAMPLES OK, ctest 3/3.
+
 
 

@@ -27,12 +27,20 @@
 #define RE_MAX_INST   16
 #define RE_MAX_FONTS  256
 #define RE_FAMILY_MAX 64
+#define RE_MAX_SEL    64
 
 typedef struct {
     lv_obj_t *obj;                       /* NULL = free slot */
     char family[RE_FAMILY_MAX];          /* FontRegistry name/chain, default "mono" */
-    lv_font_t *fonts[RE_MAX_FONTS];      /* acquired manager fonts (one per span) */
+    lv_font_t *fonts[RE_MAX_FONTS];      /* acquired manager fonts (parallel to spans) */
     uint16_t nfonts;
+    /* B4 (lesson 145): cursor/selection overlay state (Java owns line/col logic) */
+    uint16_t cur_line, cur_col, cur_flags;   /* cur_flags bit0 = visible */
+    uint16_t edit_size;                      /* metric-grid font size (from CURSOR_POS) */
+    lv_font_t *metric_font;                  /* cached base-family font for advance/line_height */
+    uint16_t metric_size;
+    struct { uint16_t line, c0, c1; } sel[RE_MAX_SEL];
+    uint16_t nsel;
 } re_state;
 
 static re_state g_re[RE_MAX_INST];
@@ -53,6 +61,11 @@ static re_state *re_alloc(lv_obj_t *obj)
             g_re[i].obj = obj;
             g_re[i].nfonts = 0;
             snprintf(g_re[i].family, RE_FAMILY_MAX, "mono");
+            g_re[i].cur_line = g_re[i].cur_col = g_re[i].cur_flags = 0;
+            g_re[i].edit_size = 18;
+            g_re[i].metric_font = NULL;
+            g_re[i].metric_size = 0;
+            g_re[i].nsel = 0;
             return &g_re[i];
         }
     }
@@ -230,6 +243,115 @@ static bool re_delete_span_at(lv_obj_t *obj, re_state *s, uint16_t index)
     return true;
 }
 
+/* --- B4 (lesson 145): cursor/selection overlay ----------------------------- */
+/* Java owns the editor buffer/cursor/selection STATE (line/col); C draws the
+ * caret + highlights from real font metrics. Moving the cursor updates only
+ * CURSOR_POS (no SPANS rebuild) — the performance win for a code editor. */
+
+static lv_font_t *re_metric_font(re_state *s)
+{
+    uint16_t size = s->edit_size ? s->edit_size : 18;
+    if (s->metric_font && s->metric_size == size) return s->metric_font;
+    if (s->metric_font) lvjb_fonts_release(s->metric_font);
+    s->metric_font = lvjb_fonts_acquire_family(s->family, size, 0);
+    s->metric_size = size;
+    return s->metric_font;
+}
+
+static bool re_cursor_pos(lv_obj_t *obj, re_state *s, const uint8_t *blob, uint32_t len)
+{
+    if (len < 8) return false;
+    re_cur c = { blob, blob + len, false };
+    s->cur_line = re_u16(&c);
+    s->cur_col = re_u16(&c);
+    s->cur_flags = re_u16(&c);
+    uint16_t size = re_u16(&c);
+    if (c.bad) return false;
+    if (size) s->edit_size = size;
+    lv_obj_invalidate(obj);
+    return true;
+}
+
+static bool re_selection_rects(lv_obj_t *obj, re_state *s, const uint8_t *blob, uint32_t len)
+{
+    if (len < 2) return false;
+    re_cur c = { blob, blob + len, false };
+    uint16_t count = re_u16(&c);
+    if (c.bad || count > RE_MAX_SEL) return false;
+    for (uint16_t i = 0; i < count; i++) {
+        s->sel[i].line = re_u16(&c);
+        s->sel[i].c0 = re_u16(&c);
+        s->sel[i].c1 = re_u16(&c);
+    }
+    if (c.bad) return false;
+    s->nsel = count;
+    lv_obj_invalidate(obj);
+    return true;
+}
+
+static bool re_clip(lv_area_t *a, const lv_area_t *cc)
+{
+    if (a->x1 < cc->x1) a->x1 = cc->x1;
+    if (a->y1 < cc->y1) a->y1 = cc->y1;
+    if (a->x2 > cc->x2) a->x2 = cc->x2;
+    if (a->y2 > cc->y2) a->y2 = cc->y2;
+    return a->x2 >= a->x1 && a->y2 >= a->y1;
+}
+
+static void re_draw_cb(lv_event_t *e)
+{
+    if (lv_event_get_code(e) != LV_EVENT_DRAW_POST) return;
+    lv_obj_t *obj = lv_event_get_current_target(e);
+    re_state *s = re_get(obj);
+    if (!s || (!s->nsel && !(s->cur_flags & 1u))) return;
+    lv_font_t *mf = re_metric_font(s);
+    if (!mf) return;
+    lv_font_glyph_dsc_t gd;
+    if (!lv_font_get_glyph_dsc(mf, &gd, 'M', 'M')) return;
+    int32_t adv = gd.adv_w;
+    int32_t lh = mf->line_height;
+    if (adv <= 0 || lh <= 0) return;
+    lv_area_t cc; lv_obj_get_content_coords(obj, &cc);
+    int32_t sx = lv_obj_get_scroll_x(obj);
+    int32_t sy = lv_obj_get_scroll_y(obj);
+    lv_layer_t *layer = lv_event_get_layer(e);
+
+    for (uint16_t i = 0; i < s->nsel; i++) {           /* selection highlights */
+        uint16_t c0 = s->sel[i].c0, c1 = s->sel[i].c1;
+        if (c1 < c0) { uint16_t t = c0; c0 = c1; c1 = t; }
+        lv_area_t a;
+        a.x1 = cc.x1 + (int32_t)c0 * adv - sx;
+        a.x2 = cc.x1 + (int32_t)c1 * adv - sx - 1;
+        a.y1 = cc.y1 + (int32_t)s->sel[i].line * lh - sy;
+        a.y2 = a.y1 + lh - 1;
+        if (!re_clip(&a, &cc)) continue;
+        lv_draw_rect_dsc_t dsc;
+        lv_draw_rect_dsc_init(&dsc);
+        dsc.base.layer = layer;
+        dsc.bg_color = lv_color_make(0x45, 0x47, 0x5A);
+        dsc.bg_opa = LV_OPA_60;
+        dsc.radius = 0;
+        lv_draw_rect(layer, &dsc, &a);
+    }
+
+    if (s->cur_flags & 1u) {                           /* caret (2px) */
+        lv_area_t a;
+        a.x1 = cc.x1 + (int32_t)s->cur_col * adv - sx;
+        a.x2 = a.x1 + 1;
+        a.y1 = cc.y1 + (int32_t)s->cur_line * lh - sy;
+        a.y2 = a.y1 + lh - 1;
+        if (re_clip(&a, &cc)) {
+            lv_draw_rect_dsc_t dsc;
+            lv_draw_rect_dsc_init(&dsc);
+            dsc.base.layer = layer;
+            dsc.bg_color = lv_color_make(0xA6, 0xE3, 0xA1);
+            dsc.bg_opa = LV_OPA_COVER;
+            dsc.radius = 0;
+            lv_draw_rect(layer, &dsc, &a);
+        }
+    }
+}
+
 /* --- instance event callback (cleanup; input arrives in B3) ---------------- */
 
 static void re_event_cb(lv_event_t *e)
@@ -237,7 +359,11 @@ static void re_event_cb(lv_event_t *e)
     if (lv_event_get_code(e) == LV_EVENT_DELETE) {
         lv_obj_t *obj = lv_event_get_target(e);
         re_state *s = re_get(obj);
-        if (s) { re_release_fonts(s); s->obj = NULL; }
+        if (s) {
+            re_release_fonts(s);
+            if (s->metric_font) { lvjb_fonts_release(s->metric_font); s->metric_font = NULL; }
+            s->obj = NULL;
+        }
     }
 }
 
@@ -253,6 +379,8 @@ static lv_obj_t *richedit_create(lv_obj_t *parent)
      * so it can join a focus group and receive LV_EVENT_KEY from a keypad indev
      * (physical keyboard). Java drives editing via El.onKey (Plan A). */
     lv_obj_add_flag(obj, LV_OBJ_FLAG_CLICK_FOCUSABLE);
+    /* B4 (lesson 145): draw caret/selection overlay after the spans (DRAW_POST). */
+    lv_obj_add_event_cb(obj, re_draw_cb, LV_EVENT_DRAW_POST, NULL);
     /* LVGL 9.6: wrapping/expansion is controlled by the object width (set via
      * the generic WIDTH prop), not the deprecated lv_spangroup_set_mode. */
     return obj;
@@ -275,6 +403,10 @@ static bool richedit_set(lv_obj_t *obj, uint16_t prop, const lvjb_value_view *v)
         return re_set_span_at(obj, s, v->blob, v->blob_len);
     if (prop == LVJB_PROP_SPAN_DELETE_AT && v->type == LVJB_VT_I32)
         return re_delete_span_at(obj, s, (uint16_t)v->i32);
+    if (prop == LVJB_PROP_CURSOR_POS && v->type == LVJB_VT_BLOB)
+        return re_cursor_pos(obj, s, v->blob, v->blob_len);
+    if (prop == LVJB_PROP_SELECTION_RECTS && v->type == LVJB_VT_BLOB)
+        return re_selection_rects(obj, s, v->blob, v->blob_len);
     return false;
 }
 

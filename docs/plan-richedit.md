@@ -1,6 +1,6 @@
 # Plan: RichEdit — 继承原生 spangroup 的可编辑富文本(代码编辑器地基)
 
-> 状态:**B1/B2/B3 已实现并提交**(lesson 142/143/144);B4/B5 待做。虚拟键盘按用户要求放最后。
+> 状态:**B1/B2/B3/B4 已实现并提交**(lesson 142/143/144/145);B5 待做。虚拟键盘按用户要求放最后。
 > 方式:**LVGL 公开 API 扩展**(T1 wrap,不改 LVGL 源码、不引 private 头)+ **方案 A**(Java 上层持有业务逻辑与 T2 复合)。
 > 默认字体:**Maple Mono v7.9**(Regular/Bold/Italic/BoldItalic,assets/fonts,应用经 FontRegistry 可替换)。
 > 方法论:单批单 commit · 先红后绿 · 每批 C 断言 + Java 契约 + example + 门禁 + lesson。
@@ -99,7 +99,7 @@
 | **B1** ✅ | 富文本控件(原位重构 SPAN)+ 颜色/字号/字重 + 字体 | SPAN(30)、SPANS(85)、FONT_FAMILY(175)、Maple Mono | T1 wrap(非 C 子类) |
 | **B2** ✅ | 增量 span(按 index 替换/追加/删除) | SPAN_SET_AT(176)、SPAN_DELETE_AT(177) | 并行字体追踪;LVGL 无 insert-at-index |
 | **B3** ✅ | 物理键盘输入面(复用通用 KEY 路径)+ El.richEdit/onKey | CLICK_FOCUSABLE、LV_EVENT_KEY(21)、RichEditInputExample | 修饰键/IME 延后;虚拟键盘延后 |
-| **B4** | 光标/选区 overlay + Java 编辑器模型(T2) | CURSOR_RECT(173)、SELECTION_RECTS(174)、EditorModel | 几何对齐、undo |
+| **B4** ✅ | 光标/选区 overlay(C DRAW_POST)+ Java EditorModel(T2) | CURSOR_POS(178)、SELECTION_RECTS(179)、EditorModel、CodeEditorExample | 光标移动不重建 SPANS(性能);逐行 tokenize 缓存 |
 | **B5** | 虚拟化 + 滚动 + 行号 + demo 代码编辑器 | RichEdit composable、CodeEditorDemo | spangroup 虚拟化 |
 
 每批门禁:`ctest --test-dir build/cm` + `tools/run-java-tests.sh` + `tools/run-examples.sh`
@@ -192,7 +192,13 @@
   缓解:① 批内先做字符 + 导航键;② 修饰键经 SDL indev 扩展或伴随隐藏 textarea 捕获;
   ③ IME 组合可后续经 `LV_EVENT_INSERT`/专用 indev 迭代。**此批可能需多轮**,先红后绿逐步逼近。
 
-### B4 — 光标/选区 overlay + Java 编辑器模型
+### B4 — 光标/选区 overlay + Java 编辑器模型 ✅(已实现,见 lesson 145)
+> **实际**:prop 用 **CURSOR_POS=178 / SELECTION_RECTS=179**(append-only,>177;非原计划 173/174)。
+> C 侧 **LV_EVENT_DRAW_POST** 绘 caret/选区(真实字体度量 adv_w/line_height + content coords - scroll);
+> **光标移动仅发 CURSOR_POS,不重建 SPANS**(核心性能收益)。Java **EditorModel**(io.lvjb.ui,T2):
+> 行缓冲/delta cursor/选区/合并 undo/逐行 content-cached tokenizer。CodeEditorExample headless 断言
+> 「光标移动 diff 含 CURSOR_POS 不含 SPANS」+ SDL 视觉验证。注意:EditorModel 非 State,需 rev State
+> 触发 Host re-render。下文为原始规划,实际以 lesson 145 为准。
 **Wire**:`PropId.CURSOR_RECT=173`(blob:`x f32|y f32|w f32|h f32|visible u8`),
 `SELECTION_RECTS=174`(blob:`count u16|count*(x f32|y f32|w f32|h f32)`)。
 **C**:constructor 建光标子 obj(细 rect)+ 选区 rect 池;set 按 prop 定位/显隐;

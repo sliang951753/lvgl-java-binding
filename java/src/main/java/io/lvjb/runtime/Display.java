@@ -129,6 +129,25 @@ public final class Display {
         return b.array();
     }
 
+    /** B4 (lesson 145): caret position. Blob 8B: line u16|col u16|flags u16(bit0=visible)|fontSize u16.
+     *  C draws the caret from font metrics; moving the cursor emits ONLY this prop. */
+    public static byte[] cursorPos(int line, int col, boolean visible, int fontSize) {
+        ByteBuffer b = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN);
+        b.putShort((short) line).putShort((short) col).putShort((short) (visible ? 1 : 0))
+                .putShort((short) fontSize);
+        return b.array();
+    }
+
+    /** B4 (lesson 145): selection highlights. Blob: count u16|count*(line u16|colStart u16|colEnd u16).
+     *  Each rect is {line, c0, c1}. Empty array clears the selection. */
+    public static byte[] selectionRects(int[][] rects) {
+        ByteBuffer b = ByteBuffer.allocate(2 + 6 * rects.length).order(ByteOrder.LITTLE_ENDIAN);
+        b.putShort((short) rects.length);
+        for (int[] r : rects)
+            b.putShort((short) r[0]).putShort((short) r[1]).putShort((short) r[2]);
+        return b.array();
+    }
+
     // --- W5: scale content (append-only) ---
 
     /** SCALE_SECTIONS blob v1: ver|pad|count u16|count*(min i32|max i32|argb u32).

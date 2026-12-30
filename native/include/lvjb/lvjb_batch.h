@@ -408,6 +408,11 @@ enum lvjb_prop_id {
     LVJB_PROP_SPAN_SET_AT       = 176, /* BLOB: index u16|argb u32|fontSize u16|flags u16|
                                         * len u16|utf8. Replace span at index; index==count appends. */
     LVJB_PROP_SPAN_DELETE_AT    = 177, /* I32 index: delete span at index (shifts others). */
+    /* B4 (lesson 145): cursor/selection overlay (append-only). Java owns line/col
+     * state; C draws the caret/highlights from real font metrics (no SPANS rebuild
+     * on cursor move — performance). */
+    LVJB_PROP_CURSOR_POS        = 178, /* BLOB 8B: line u16|col u16|flags u16(bit0=visible)|fontSize u16 */
+    LVJB_PROP_SELECTION_RECTS   = 179, /* BLOB: count u16|count*(line u16|colStart u16|colEnd u16) */
 };
 
 /** Event mask bits (mirrors EventMask.java). */
