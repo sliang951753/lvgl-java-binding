@@ -32,18 +32,29 @@ public final class RichEditController {
     /** Lesson 163: editor internals — current-line highlight + brighter active line number. */
     public boolean showCurrentLine = true;
     public int gutterActive = 0xFFC6C6C6;        // active line number color (brighter than gutterText)
+    public int currentLineBg = 0xFFFFFFFF;       // current-line band color (white in dark, blue/black in light)
     public int currentLineOpa = 22;              // current-line band overlay opacity (0..255)
     /** Lesson 163: minimap (right-side document overview); off by default. */
     public boolean showMinimap = false;
     public int minimapWidth = 64;
+    public int minimapSliderBg = 0xFFFFFFFF;     // minimap viewport slider color
+    /** Extra selection/highlight rects (e.g. Find & Replace matches) merged into SELECTION_RECTS. */
+    public java.util.List<int[]> extraHighlights = java.util.Collections.emptyList();
+    /** Desktop press+drag selection: disable scroll-chaining from RichEdit to viewport. */
+    public boolean dragSelect = false;
+    /** Incrementing focus-request trigger so RichEdit re-claims keypad focus. */
+    public int focusSeq = 1;
+    /** Deferred scroll target when scrollToLine is called before viewport mounts. */
+    int pendingScrollLine = -1;
     int lineCount;
     int visibleCount = 1;
 
     final State<Integer> scrollLine = State.of(0);
-    /** True while a long-press drag is selecting text (disables viewport scroll). */
+    /** True while a press/long-press drag is selecting text (disables viewport scroll). */
     public final State<Boolean> selecting = State.of(false);
 
-    /** Pointer handlers (lesson 153): tap places cursor; long-press+drag selects. */
+    /** Pointer handlers (lesson 153): press/tap places cursor; drag selects. */
+    public El.PointHandler onPress;
     public El.PointHandler onTap;
     public El.PointHandler onLongPress;
     public El.PointHandler onPressing;
@@ -59,18 +70,35 @@ public final class RichEditController {
     public State<Integer> scrollLineState() { return scrollLine; }
 
     /** Scroll so {@code line} is at the top of the viewport (clamped); positions the
-     *  native scrollbar via a relative SCROLL_TO command and updates the window. */
+     *  native scrollbar via a relative SCROLL_TO command and updates the window. If called
+     *  before the viewport mounts (e.g. opening a file from Search/Problems), defers until mount. */
     public void scrollToLine(int line) {
+        if (viewport == null || lineCount <= 0) {
+            int req = Math.max(0, line);
+            pendingScrollLine = req;
+            if (scrollLine.get() != req) scrollLine.set(req);
+            return;
+        }
+        pendingScrollLine = -1;
         int max = Math.max(0, lineCount - visibleCount);
         int clamped = Math.max(0, Math.min(line, max));
         int target = clamped * lineHeight;
         int delta = commandedY - target;   // lv_obj_scroll_by: positive = scroll up
         commandedY = target;
         if (scrollLine.get() != clamped) scrollLine.set(clamped);
-        if (viewport != null && delta != 0) {
+        if (delta != 0) {
             ByteBuffer b = ByteBuffer.allocate(12).order(ByteOrder.LITTLE_ENDIAN);
             b.putInt(0).putInt(delta).putInt(0);
             viewport.command(PropId.SCROLL_TO, b.array());
+        }
+    }
+
+    /** Called when viewport mounts to apply any deferred scrollToLine target. */
+    void flushPendingScroll() {
+        if (pendingScrollLine >= 0 && viewport != null && lineCount > 0) {
+            int target = pendingScrollLine;
+            pendingScrollLine = -1;
+            scrollToLine(target);
         }
     }
 

@@ -128,17 +128,28 @@ public final class RichEditView {
             int line = full ? r[0] : r[0] - renderFirst;
             if (full || (line >= 0 && line < renderCount)) sel.add(new int[]{line, r[1], r[2]});
         }
+        if (ctl.extraHighlights != null) {
+            for (int[] r : ctl.extraHighlights) {
+                if (sel.size() >= 64) break;
+                int line = full ? r[0] : r[0] - renderFirst;
+                if (full || (line >= 0 && line < renderCount)) sel.add(new int[]{line, r[1], r[2]});
+            }
+        }
 
         El re = El.richEdit().width(editorW)
-                .padAll(0).bgColor(ctl.bg).fontFamily("mono")
+                .padAll(0).bgColor(ctl.bg).borderWidth(0).radius(0).fontFamily("mono")
                 .spans(spansBlob)
                 .cursorPos(Display.cursorPos(Math.max(0, curLineArg), m.cursorCol(), curVisible, fontSize))
                 .selectionRects(Display.selectionRects(sel.toArray(new int[0][])))
                 .ref(node -> ctl.editorNode = node)   // lesson 156: direct node capture (no struct nav)
                 .focusable().pointerLocal(true);   // pointer payload relative to obj (scroll-aware), lesson 154
+        if (io.lvjb.ui.FocusGroupScope.activeGroup() <= 0) re = re.focusDefault();
+        if (ctl.focusSeq > 0) re = re.autoFocus(ctl.focusSeq);
+        if (ctl.dragSelect) re = re.prop(io.lvjb.runtime.PropId.SCROLL_CHAIN, 0);
         if (onKey != null) re = re.onKey(onKey);
         if (metricsPull > 0) re = re.fontMetrics(metricsPull);
-        // pointer interaction (lesson 153): tap=cursor, long-press+drag=selection
+        // pointer interaction: press/tap=cursor, drag/long-press=selection
+        if (ctl.onPress != null) re = re.onValue(EventMask.PRESSED, ctl.onPress);
         if (ctl.onTap != null) re = re.onValue(EventMask.CLICKED, ctl.onTap);
         if (ctl.onLongPress != null) re = re.onValue(EventMask.LONG_PRESSED, ctl.onLongPress);
         if (ctl.onPressing != null) re = re.onValue(EventMask.PRESSING, ctl.onPressing);
@@ -160,23 +171,23 @@ public final class RichEditView {
             // Content static during scroll -> no Java re-render -> no flicker (lesson 149).
             re = re.height(Math.max(lh, lineCount * lh));
             scrollRegion = El.column(0).width(editorW).height(viewportH)
-                    .padAll(0).bgColor(ctl.bg)
+                    .padAll(0).bgColor(ctl.bg).borderWidth(0).radius(0)
                     .scrollable(canScroll).scrollMode(DIR_VER).scrollOnFocus(false)
-                    .ref(node -> ctl.viewport = node)
+                    .ref(node -> { ctl.viewport = node; ctl.flushPendingScroll(); })
                     .onValue(EventMask.SCROLL, onScroll)
                     .children(re)
                     .x(gutterW).y(0);
         } else {
             // viewport scrolls over topSpacer + visible RichEdit + bottomSpacer
             re = re.height(Math.max(lh, renderCount * lh));
-            El topSpacer = El.box().width(editorW).height(renderFirst * lh).bgColor(ctl.bg).scrollable(false);
-            El bottomSpacer = El.box().width(editorW).height(Math.max(0, (lineCount - renderLast) * lh)).bgColor(ctl.bg).scrollable(false);
+            El topSpacer = El.box().width(editorW).height(renderFirst * lh).bgColor(ctl.bg).borderWidth(0).radius(0).scrollable(false);
+            El bottomSpacer = El.box().width(editorW).height(Math.max(0, (lineCount - renderLast) * lh)).bgColor(ctl.bg).borderWidth(0).radius(0).scrollable(false);
             El content = El.column(0).width(editorW).height(Layout.contentSize())
-                    .padAll(0).bgColor(ctl.bg).scrollable(false).children(topSpacer, re, bottomSpacer);
+                    .padAll(0).bgColor(ctl.bg).borderWidth(0).radius(0).scrollable(false).children(topSpacer, re, bottomSpacer);
             scrollRegion = El.column(0).width(editorW).height(viewportH)
-                    .padAll(0).bgColor(ctl.bg)
+                    .padAll(0).bgColor(ctl.bg).borderWidth(0).radius(0)
                     .scrollable(canScroll).scrollMode(DIR_VER).scrollOnFocus(false)
-                    .ref(node -> ctl.viewport = node)
+                    .ref(node -> { ctl.viewport = node; ctl.flushPendingScroll(); })
                     .onValue(EventMask.SCROLL, onScroll)
                     .children(content)
                     .x(gutterW).y(0);
@@ -184,16 +195,18 @@ public final class RichEditView {
 
         List<El> outer = new ArrayList<>();
         outer.add(El.box().x(0).y(0).width(gutterW).height(viewportH)
-                .bgColor(ctl.gutterBg).padAll(0).children(gutter.toArray(new El[0])));
+                .bgColor(ctl.gutterBg).borderWidth(0).radius(0).padAll(0).scrollable(false).children(gutter.toArray(new El[0])));
         outer.add(scrollRegion);
         // lesson 163: current-line highlight — viewport-relative, non-interactive translucent
         // band over the cursor line (repositions on scroll re-render; clicks pass through).
         if (ctl.showCurrentLine && curLine >= first && curLine < last) {
             outer.add(El.box().x(gutterW).y((curLine - first) * lh).width(editorW).height(lh)
-                    .bgColor(0xFFFFFFFF).opa(ctl.currentLineOpa).clickable(false).scrollable(false).padAll(0));
+                    .bgColor(ctl.currentLineBg).opa(ctl.currentLineOpa).borderWidth(0).radius(0)
+                    .clickable(false).scrollable(false).padAll(0));
         }
         if (ctl.showMinimap) outer.add(minimap(ctl, m, gutterW + editorW, viewportH, mmW, first, vc, lineCount));
         return El.box().width(gutterW + contentW).height(viewportH).padAll(0).bgColor(ctl.bg)
+                .borderWidth(0).radius(0).scrollable(false)
                 .children(outer.toArray(new El[0]));
     }
 
@@ -211,13 +224,13 @@ public final class RichEditView {
             int bw = Math.max(2, Math.min(text.length(), 60) * (mmW - 10) / 60);
             kids.add(El.box().x(4).y(Math.round(l * ppl)).width(bw)
                     .height(Math.max(1, Math.round(sample * ppl * 0.8f)))
-                    .bgColor(minimapColor(m, l, ctl)).opa(180).radius(0).clickable(false).scrollable(false).padAll(0));
+                    .bgColor(minimapColor(m, l, ctl)).opa(180).borderWidth(0).radius(0).clickable(false).scrollable(false).padAll(0));
         }
         kids.add(El.box().x(0).y(Math.round(first * ppl)).width(mmW)
                 .height(Math.max(6, Math.round(vc * ppl)))
-                .bgColor(0xFFFFFFFF).opa(60).radius(0).clickable(false).scrollable(false).padAll(0));
+                .bgColor(ctl.minimapSliderBg).opa(48).borderWidth(0).radius(0).clickable(false).scrollable(false).padAll(0));
         El.PointHandler onClick = (px, py) -> ctl.scrollToLine(clampScroll(Math.round(py / ppl), lineCount, vc));
-        return El.box().x(x).y(0).width(mmW).height(viewportH).bgColor(ctl.gutterBg).padAll(0)
+        return El.box().x(x).y(0).width(mmW).height(viewportH).bgColor(ctl.gutterBg).borderWidth(0).padAll(0)
                 .scrollable(false).pointerLocal(true).clickable(true).radius(0)
                 .onValue(EventMask.CLICKED, onClick)
                 .children(kids.toArray(new El[0]));

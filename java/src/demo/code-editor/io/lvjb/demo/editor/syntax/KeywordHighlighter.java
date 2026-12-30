@@ -33,6 +33,15 @@ public class KeywordHighlighter implements SyntaxHighlighter {
             cNum = DarkPlus.NUMBER, cPreproc = DarkPlus.PREPROC, cVar = DarkPlus.VARIABLE,
             cDecorator = DarkPlus.DECORATOR;
 
+    /** Apply a Dark+ or Light+ {@link SyntaxPalette} and return {@code this}. */
+    public KeywordHighlighter withPalette(SyntaxPalette p) {
+        if (p == null) return this;
+        cText = p.text; cKw = p.keyword; cControl = p.control; cType = p.type;
+        cStr = p.string; cComment = p.comment; cNum = p.number; cPreproc = p.preproc;
+        cVar = p.variable; cDecorator = p.decorator;
+        return this;
+    }
+
     @Override
     public List<Span> highlight(String line) { return highlightStateful(line, 0).spans; }
 

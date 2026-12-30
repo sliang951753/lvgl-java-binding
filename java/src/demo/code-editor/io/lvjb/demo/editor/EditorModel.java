@@ -51,12 +51,19 @@ public final class EditorModel {
         }
     }
 
-    private final SyntaxHighlighter highlighter;     // lesson 156: pluggable, language-agnostic
+    private SyntaxHighlighter highlighter;           // lesson 156: pluggable, language-agnostic
 
     public EditorModel() { this(SyntaxHighlighter.PLAIN); }
     public EditorModel(SyntaxHighlighter highlighter) {
         this.highlighter = highlighter != null ? highlighter : SyntaxHighlighter.PLAIN;
         lines.add(new StringBuilder());
+    }
+
+    /** Swap highlighter (theme or language switch) and invalidate cached spans. */
+    public void setHighlighter(SyntaxHighlighter hl) {
+        this.highlighter = hl != null ? hl : SyntaxHighlighter.PLAIN;
+        tokenCache.clear();
+        carryFrontier = -1;
     }
 
     public static EditorModel of(String source) { return of(source, SyntaxHighlighter.PLAIN); }
@@ -77,13 +84,29 @@ public final class EditorModel {
 
     public void moveCursor(int dLine, int dCol, boolean extend) {
         if (!extend) { anchorLine = curLine; anchorCol = curCol; }
-        int nl = clamp(curLine + dLine, 0, lines.size() - 1);
-        int nc = clamp(curCol + dCol, 0, lines.get(nl).length());
-        if (nl != curLine && dCol == 0) nc = clamp(curCol, 0, lines.get(nl).length());
+        int nl = curLine;
+        int nc = curCol;
+        if (dLine == 0 && dCol == -1 && curCol == 0 && curLine > 0) {
+            nl = curLine - 1;
+            nc = lines.get(nl).length();
+        } else if (dLine == 0 && dCol == 1 && curCol == lines.get(curLine).length() && curLine + 1 < lines.size()) {
+            nl = curLine + 1;
+            nc = 0;
+        } else {
+            nl = clamp(curLine + dLine, 0, lines.size() - 1);
+            nc = clamp(curCol + dCol, 0, lines.get(nl).length());
+            if (nl != curLine && dCol == 0) nc = clamp(curCol, 0, lines.get(nl).length());
+        }
         curLine = nl; curCol = nc;
         if (!extend) { anchorLine = curLine; anchorCol = curCol; }
         coalescing = false;
     }
+
+    /** Move cursor to start of current line (HOME). */
+    public void moveToLineStart(boolean extend) { setCursor(curLine, 0, extend); }
+
+    /** Move cursor to end of current line (END). */
+    public void moveToLineEnd(boolean extend) { setCursor(curLine, lines.get(curLine).length(), extend); }
 
     /** Absolute cursor placement (pointer tap / selection). extend keeps the anchor. */
     public void setCursor(int line, int col, boolean extend) {
@@ -120,6 +143,60 @@ public final class EditorModel {
         lines.get(curLine).insert(curCol, c);
         curCol++; anchorLine = curLine; anchorCol = curCol;
         invalidate(curLine);
+    }
+
+    /** Insert a multi-character string (indentation, completion, replace) at the cursor. */
+    public void insertString(String s) {
+        if (readOnly || s == null || s.isEmpty()) return;
+        coalescing = false;
+        beginEdit();
+        if (hasSelection()) deleteSelectionNoUndo();
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (c == '\n') {
+                StringBuilder cur = lines.get(curLine);
+                String tail = cur.substring(curCol);
+                cur.delete(curCol, cur.length());
+                lines.add(curLine + 1, new StringBuilder(tail));
+                curLine++; curCol = 0;
+            } else {
+                lines.get(curLine).insert(curCol, c);
+                curCol++;
+            }
+        }
+        anchorLine = curLine; anchorCol = curCol;
+        invalidateFrom(0);
+        coalescing = false;
+    }
+
+    /** Delete the character after the cursor (KeyCode.DEL). */
+    public void deleteForward() {
+        if (readOnly) return;
+        if (hasSelection()) { deleteSelection(); return; }
+        StringBuilder cur = lines.get(curLine);
+        if (curCol < cur.length()) {
+            beginEdit();
+            cur.deleteCharAt(curCol);
+            anchorLine = curLine; anchorCol = curCol;
+            invalidate(curLine);
+        } else if (curLine + 1 < lines.size()) {
+            beginEdit();
+            cur.append(lines.get(curLine + 1));
+            lines.remove(curLine + 1);
+            anchorLine = curLine; anchorCol = curCol;
+            invalidateFrom(curLine);
+        }
+    }
+
+    private void deleteSelectionNoUndo() {
+        int l0 = curLine, c0 = curCol, l1 = anchorLine, c1 = anchorCol;
+        if (l0 > l1 || (l0 == l1 && c0 > c1)) { int t = l0; l0 = l1; l1 = t; t = c0; c0 = c1; c1 = t; }
+        StringBuilder first = lines.get(l0);
+        String tail = lines.get(l1).substring(c1);
+        first.delete(c0, first.length());
+        first.append(tail);
+        for (int l = l1; l > l0; l--) lines.remove(l);
+        curLine = l0; curCol = c0; anchorLine = l0; anchorCol = c0;
     }
 
     public void deleteBackward() {

@@ -3,6 +3,11 @@ package io.lvjb.demo.editor;
 import io.lvjb.demo.editor.EditorState.Doc;
 import io.lvjb.ui.KeyCode;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -255,5 +260,214 @@ class EditorStoreTest {
         assertTrue(s(st).panelText.contains("lvjb-editor"));
         st.dispatch(new EditorIntent.TogglePanel("terminal"));
         assertNull(s(st).bottomPanel);
+    }
+
+    // --- Fluent UI 2 overhaul MVI contracts (lesson 164) ---------------------
+    @Test void toggleThemeSwitchesDarkAndLightAndUpdatesPalette() {
+        EditorStore st = new EditorStore();
+        st.dispatch(new EditorIntent.OpenFile(0));
+        assertTrue(s(st).darkMode);
+        int darkBg = s(st).activeDoc().ctl.bg;
+        st.dispatch(new EditorIntent.ToggleTheme());
+        assertFalse(s(st).darkMode);
+        assertNotEquals(darkBg, s(st).activeDoc().ctl.bg);
+        st.dispatch(new EditorIntent.ToggleTheme());
+        assertTrue(s(st).darkMode);
+        assertEquals(darkBg, s(st).activeDoc().ctl.bg);
+    }
+
+    @Test void dirtyTrackingAndGitCommitClearDirty() {
+        InMemoryFileOps ops = new InMemoryFileOps();
+        EditorStore st = new EditorStore(ops);
+        st.dispatch(new EditorIntent.OpenFile(0));
+        assertFalse(s(st).activeDoc().isDirty());
+        assertEquals(0, s(st).dirtyDocCount());
+        st.dispatch(new EditorIntent.Key('A'));
+        assertTrue(s(st).activeDoc().isDirty());
+        assertEquals(1, s(st).dirtyDocCount());
+        st.dispatch(new EditorIntent.GitCommitAll());
+        assertFalse(s(st).activeDoc().isDirty());
+        assertEquals(0, s(st).dirtyDocCount());
+        assertEquals(1, s(st).commitCount);
+        assertEquals("Main.java", ops.lastSavedName());
+    }
+
+    @Test void explorerInlineRenameAndDeleteSyncViaFileOps() {
+        InMemoryFileOps ops = new InMemoryFileOps();
+        EditorStore st = new EditorStore(ops);
+        st.dispatch(new EditorIntent.OpenFile(0));
+        st.dispatch(new EditorIntent.MenuAction("save"));
+        st.dispatch(new EditorIntent.StartRename(0));
+        assertEquals(0, s(st).renamingFileIndex);
+        st.dispatch(new EditorIntent.UpdateRenameText("App.java"));
+        st.dispatch(new EditorIntent.CommitRename());
+        assertEquals(-1, s(st).renamingFileIndex);
+        assertEquals("App.java", s(st).activeDoc().name);
+        assertEquals("App.java", s(st).workspaceNames.get(0));
+        assertNotNull(ops.content("App.java"));
+        // delete file closes its open tab
+        st.dispatch(new EditorIntent.DeleteFile(0));
+        assertTrue(s(st).docs.isEmpty());
+        assertNull(ops.content("App.java"));
+    }
+
+    @Test void splitEditorOpensTwoIndependentPanes() {
+        EditorStore st = new EditorStore();
+        st.dispatch(new EditorIntent.OpenFile(0));
+        st.dispatch(new EditorIntent.OpenFile(1));
+        assertFalse(s(st).splitOpen);
+        st.dispatch(new EditorIntent.ToggleSplit());
+        assertTrue(s(st).splitOpen);
+        assertEquals(1, s(st).focusedPane);
+        assertNotEquals(s(st).active, s(st).splitDocIndex);
+        st.dispatch(new EditorIntent.ToggleSplit());
+        assertFalse(s(st).splitOpen);
+        assertEquals(0, s(st).focusedPane);
+    }
+
+    @Test void commandPaletteFuzzySearchAndExecution() {
+        EditorStore st = new EditorStore();
+        st.dispatch(new EditorIntent.OpenFile(0));
+        st.dispatch(new EditorIntent.OpenCommandPalette(">theme"));
+        assertTrue(s(st).commandPaletteOpen);
+        assertFalse(EditorStore.filterCommands(s(st).commandQuery, s(st).workspaceNames).isEmpty());
+        st.dispatch(new EditorIntent.ExecuteCommand("cmd:toggleTheme"));
+        assertFalse(s(st).commandPaletteOpen);
+        assertFalse(s(st).darkMode);
+    }
+
+    @Test void findAndReplaceWithOptionsAndReplaceAll() {
+        EditorStore st = new EditorStore();
+        st.dispatch(new EditorIntent.OpenFile(0));
+        st.dispatch(new EditorIntent.OpenFind(true));
+        st.dispatch(new EditorIntent.UpdateFindQuery("count"));
+        int hits = s(st).findMatchCount;
+        assertTrue(hits >= 3, "expected multiple 'count' hits, got " + hits);
+        st.dispatch(new EditorIntent.FindStep(1));
+        assertEquals(1, s(st).findMatchIndex);
+        st.dispatch(new EditorIntent.UpdateReplaceQuery("total"));
+        st.dispatch(new EditorIntent.ReplaceAll());
+        assertEquals(0, s(st).findMatchCount);
+        assertTrue(s(st).activeDoc().model.text().contains("total"));
+        st.dispatch(new EditorIntent.CloseFind());
+        assertFalse(s(st).findOpen);
+    }
+
+    @Test void sidebarSearchAndJumpToLocation() {
+        EditorStore st = new EditorStore();
+        st.dispatch(new EditorIntent.UpdateSidebarSearch("Counter"));
+        assertFalse(s(st).searchResults.isEmpty());
+        EditorState.SearchHit first = s(st).searchResults.get(0);
+        st.dispatch(new EditorIntent.JumpToLocation(first.fileName, first.line, first.col));
+        assertEquals(first.fileName, s(st).activeDoc().name);
+        assertEquals(first.line, s(st).activeDoc().cursorLine);
+    }
+
+    @Test void statusBarFlyoutsUpdateBranchIndentEncodingLanguageAndFontSize() {
+        EditorStore st = new EditorStore();
+        st.dispatch(new EditorIntent.OpenFile(0));
+        st.dispatch(new EditorIntent.SelectBranch("develop"));
+        assertEquals("develop", s(st).gitBranch);
+        st.dispatch(new EditorIntent.CreateBranch("feat/test"));
+        assertEquals("feat/test", s(st).gitBranch);
+        assertTrue(s(st).gitBranches.contains("feat/test"));
+        st.dispatch(new EditorIntent.SetIndent(2, false));
+        assertEquals(2, s(st).activeDoc().indentSpaces);
+        assertFalse(s(st).activeDoc().useSpaces);
+        st.dispatch(new EditorIntent.SetEncoding("UTF-16 LE"));
+        assertEquals("UTF-16 LE", s(st).activeDoc().encoding);
+        st.dispatch(new EditorIntent.SetLanguage("Python"));
+        assertEquals("Python", s(st).activeDoc().lang);
+        st.dispatch(new EditorIntent.SetEditorFontSize(20));
+        assertEquals(20, s(st).editorFontSize);
+    }
+
+    @Test void intelliSenseTriggersOnDotAndInsertsCompletion() {
+        EditorStore st = new EditorStore();
+        st.dispatch(new EditorIntent.OpenFile(0));
+        st.dispatch(new EditorIntent.SetCursor(0, 0, false));
+        st.dispatch(new EditorIntent.Key('.'));
+        assertTrue(s(st).intelliSenseOpen);
+        assertFalse(s(st).intelliSenseItems.isEmpty());
+        String expectedInsert = s(st).intelliSenseItems.get(0).insertText;
+        st.dispatch(new EditorIntent.AcceptIntelliSense(0));
+        assertFalse(s(st).intelliSenseOpen);
+        assertTrue(s(st).activeDoc().model.lineText(0).startsWith("." + expectedInsert));
+    }
+
+    @Test void selectionIsReplacedOnTypingAndBackspace() {
+        EditorStore st = new EditorStore();
+        st.dispatch(new EditorIntent.OpenFile(0));
+        st.dispatch(new EditorIntent.SetCursor(0, 0, false));
+        st.dispatch(new EditorIntent.SetCursor(0, 7, true)); // select "package"
+        assertTrue(s(st).activeDoc().model.hasSelection());
+        st.dispatch(new EditorIntent.Key('X'));
+        assertFalse(s(st).activeDoc().model.hasSelection());
+        assertTrue(s(st).activeDoc().model.lineText(0).startsWith("X demo;"));
+    }
+
+    @Test void largeBenchmarkExceedsFullRenderMaxForVirtualization() {
+        EditorStore st = new EditorStore();
+        st.dispatch(new EditorIntent.OpenFile(5)); // LargeBenchmark.java
+        assertEquals("LargeBenchmark.java", s(st).activeDoc().name);
+        assertTrue(s(st).activeDoc().model.lineCount() > RichEditView.FULL_RENDER_MAX);
+    }
+
+    @Test void localFileOpsOpensFolderAndSingleFileParentDir(@TempDir Path tempDir) throws Exception {
+        Path sub = Files.createDirectory(tempDir.resolve("src"));
+        Path f = sub.resolve("Hello.java");
+        Files.write(f, "public class Hello {\n    // TODO fix\n}\n".getBytes(StandardCharsets.UTF_8));
+
+        // 1. Open folder -> starts on Welcome Screen (0 open docs) with real listing
+        EditorStore st = new EditorStore(new LocalFileOps(tempDir));
+        assertTrue(s(st).docs.isEmpty());
+        assertEquals(tempDir.toAbsolutePath().normalize().toString(), s(st).workspaceDir);
+        assertTrue(s(st).workspaceNames.contains("src"));
+
+        // 2. Open single file -> workspace switches to its parent dir AND file opens
+        st.dispatch(new EditorIntent.OpenLocalPath(f.toString()));
+        assertEquals(sub.toAbsolutePath().normalize().toString(), s(st).workspaceDir);
+        assertEquals(1, s(st).docs.size());
+        assertEquals("Hello.java", s(st).activeDoc().name);
+        // Real DocumentAnalyzer detects the TODO warning
+        assertTrue(s(st).warningCount() >= 1);
+
+        // 3. Edit + Save writes real bytes back to disk
+        st.dispatch(new EditorIntent.SetCursor(0, 0, false));
+        st.dispatch(new EditorIntent.Key('/'));
+        st.dispatch(new EditorIntent.Key('/'));
+        st.dispatch(new EditorIntent.MenuAction("save"));
+        String onDisk = new String(Files.readAllBytes(f), StandardCharsets.UTF_8);
+        assertTrue(onDisk.startsWith("//public class Hello"));
+    }
+
+    @Test void newlineThenTypeAndHomeEndAndLineWrap() {
+        EditorStore st = new EditorStore();
+        st.dispatch(new EditorIntent.OpenFile(0));
+        st.dispatch(new EditorIntent.SetCursor(0, 13, false)); // end of "package demo;"
+        st.dispatch(new EditorIntent.Key(KeyCode.ENTER));
+        st.dispatch(new EditorIntent.Key('A'));
+        st.dispatch(new EditorIntent.Key('B'));
+        assertEquals(1, s(st).activeDoc().cursorLine);
+        assertEquals(2, s(st).activeDoc().cursorCol);
+        assertEquals("AB", s(st).activeDoc().model.lineText(1));
+        st.dispatch(new EditorIntent.Key(KeyCode.HOME));
+        assertEquals(0, s(st).activeDoc().cursorCol);
+        st.dispatch(new EditorIntent.Key(KeyCode.END));
+        assertEquals(2, s(st).activeDoc().cursorCol);
+        // LEFT from col 0 wraps to end of line 0
+        st.dispatch(new EditorIntent.Key(KeyCode.HOME));
+        st.dispatch(new EditorIntent.Key(KeyCode.LEFT));
+        assertEquals(0, s(st).activeDoc().cursorLine);
+        assertEquals(13, s(st).activeDoc().cursorCol);
+    }
+
+    @Test void realProblemsDetectUnclosedBrace() {
+        EditorStore st = new EditorStore();
+        st.dispatch(new EditorIntent.OpenFile(0));
+        assertEquals(0, s(st).errorCount());
+        st.dispatch(new EditorIntent.SetCursor(0, 0, false));
+        st.dispatch(new EditorIntent.Key('{')); // unmatched brace
+        assertTrue(s(st).errorCount() >= 1);
     }
 }

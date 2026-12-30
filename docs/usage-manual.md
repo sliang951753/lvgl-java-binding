@@ -1107,3 +1107,22 @@ ctl.showCurrentLine = true;
 ctl.gutterActive = 0xFFFFFFFF;
 ctl.showMinimap = true; ctl.minimapWidth = 64;
 ```
+
+### 8.15 Fluent UI 2 CodeEditorApp: Dark/Light dual theme & full RichEdit showcase (lesson 164)
+
+`CodeEditorApp` (`java/src/demo/code-editor`) is now a modular Fluent UI 2 (Windows 11 Dark
+& Light Mode) MVI reference app:
+
+- **Dual theme (`FluentTokens` + `SyntaxPalette`)**: `ToggleTheme` switches UI surfaces
+  (`#202020/#1C1C1C/#2B2B2B` Dark vs `#F3F3F3/#FFFFFF/#F9F9F9` Light), swaps `EditorModel`'s
+  `SyntaxHighlighter` between `DarkPlus` and `LightPlus` via `EditorModel.setHighlighter(...)`,
+  updates every `RichEditController` palette, and calls `StateStore.setTheme(...)`.
+- **JAR-portable fonts**: `FluentTokens.initFonts()` extracts `MapleMono-*`, `Lato-Regular`,
+  `Ubuntu-Medium`, `fa-solid-900`, and `NotoSansSC-subset` from `/assets/fonts/` inside the
+  standalone fat-JAR so `java -jar dist/demos/CodeEditorApp.jar` runs from any directory.
+- **Full RichEdit capabilities**: multi-document tabs with dirty-dot tracking, side-by-side
+  Split Right dual `RichEditView` panes, Command Palette (`>` commands + fuzzy file open),
+  Find & Replace (`Aa`/`ab`/`.*` regex + match highlights), IntelliSense completion popup +
+  side Documentation card (triggered on `.` or toolbar), Status Bar Flyouts (Git branch,
+  Spaces/Tabs, Encoding, Language Mode live re-highlight, Read-only amber lock popover, Font
+  size zoom `12–20px`), and `LargeBenchmark.java` (2000 lines) for hybrid lazy virtualization.

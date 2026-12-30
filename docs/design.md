@@ -2195,5 +2195,36 @@ wire IDs; per-type C vtable; facades stay state-only).
     base-only OK, ctest 3/3. Verified live: minimap thin lines + slider, white active line
     number, current-line band. Docs: lessons 162/163, manual 8.14.
 
+164. CodeEditorApp Fluent UI 2 overhaul (Dark & Light dual theme + full RichEdit showcase):
+    Fixed standalone fat-JAR startup crash (CodeEditorApp previously hardcoded relative
+    assets/fonts paths, causing FreeType load failure and FONT_METRICS pull AssertionError when
+    launched outside the repo root; FluentTokens.initFonts now resolves -Dlvjb.maple.dir ->
+    JAR classpath /assets/fonts/* temp cache -> local assets/fonts/*). Rebuilt the demo to
+    Microsoft Fluent UI 2 across both Dark Mode (#202020/#1C1C1C/#2B2B2B) and Light Mode
+    (#F3F3F3/#FFFFFF/#F9F9F9) with paired Dark+/Light+ SyntaxPalette and live StateStore.setTheme
+    sync. Modularized pure MVI views (TitleBarView 38px + Command Center, ActivityBarView 48px
+    with 3x16px accent pill + dirty badge, SideBarView with Explorer inline rename/context menu +
+    cross-file Search + Source Control commit + Run/Extensions, EditorPaneView with Dirty dot +
+    side-by-side Split Right, BottomPanelView with PROBLEMS/OUTPUT/TERMINAL/DEBUG Pivot tabs,
+    StatusBarView with brand branch pill + amber Read-only warning + Flyouts, OverlaysView with
+    Command Palette, Find & Replace case/word/regex, and IntelliSense + side Docs card). Fixed
+    RichEditView stray LVGL theme borders (.borderWidth(0).radius(0)), selection replacement on
+    typing/backspace, and added 2000-line LargeBenchmark.java for hybrid virtualization demo.
+    Real data sources + critical live-tested input fixes: replaced mock workspace/git/problems/
+    intellisense with LocalFileOps (real local folders & single-file->parent-dir launch + Open
+    Folder/File browser modal + Welcome screen when 0 tabs open), async daemon-thread Git
+    branch/status (prevents 3s startup white screen), DocumentAnalyzer (real bracket/TODO/long-
+    line problems), and document-symbol IntelliSense. Fixed 4 live-reproduced bugs: (1) wrapped
+    EditorView/CommandPalette in FocusGroupScope.provide(1/2) so Win32 physical keyboard binds
+    to RichEdit; (2) LVGL keypad LV_KEY_ENTER synthesizes LV_EVENT_PRESSED with indev point (0,0)
+    -> negative local coords, which previously reset cursor to (0,0) after newline — guarded
+    onPress/onPressing with px<0||py<0; (3) removed onTap/onLongPress (0,0) anchor reset + added
+    SCROLL_CHAIN=0 for true desktop press+drag text selection; (4) unified pollEvents+metrics
+    tick so REC_FONT_METRICS is never swallowed when opening files lazily from Welcome screen.
+    Zero C/LVGL changes, zero new JNI, java.base only. Gate: 461/461 JUnit 5, base-only OK,
+    CodeEditorApp DEMO_SELFTEST=1 OK, 10/10 live Win32 Use Cases visually verified. Docs: lesson
+    164, manual 8.15.
+
+
 
 

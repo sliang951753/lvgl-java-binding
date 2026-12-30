@@ -1,0 +1,301 @@
+package io.lvjb.demo.editor;
+
+import io.lvjb.demo.editor.EditorState.Doc;
+import io.lvjb.demo.editor.EditorState.SearchHit;
+import io.lvjb.generated.LvAlign;
+import io.lvjb.runtime.EventMask;
+import io.lvjb.ui.El;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+
+/**
+ * Fluent UI 2 Side Bar Card (8px radius, 1px subtle border):
+ * <ul>
+ *   <li>0 Explorer: 28px rows, blue pill indicator, inline rename (textArea + bottom focus line),
+ *       long-press &amp; ellipsis context menu, New File button.</li>
+ *   <li>1 Search: live cross-file search input + case toggle + clickable jump results.</li>
+ *   <li>2 Source Control: modified/dirty files list + Commit All action.</li>
+ *   <li>3 Run &amp; Debug: quick launch profiles.</li>
+ *   <li>4 Extensions: installed syntax highlighters &amp; RichEdit capabilities.</li>
+ * </ul>
+ */
+public final class SideBarView {
+    private SideBarView() {}
+
+    private static final String[] HEADERS = {
+        "EXPLORER", "SEARCH", "SOURCE CONTROL", "RUN AND DEBUG", "EXTENSIONS"
+    };
+
+    public static El render(EditorState s, Consumer<EditorIntent> dispatch,
+                            int x, int y, int w, int h, FluentTokens t) {
+        List<El> kids = new ArrayList<>();
+
+        // Header row
+        kids.add(FluentTokens.uiBoldLabel(HEADERS[Math.max(0, Math.min(s.activity, 4))], 11, t.textSecondary)
+                .x(14).y(12));
+        if (s.activity == 0) {
+            kids.add(El.button().x(w - 58).y(6).width(24).height(24)
+                    .bgColor(t.surfaceCard).borderWidth(0).radius(4).padAll(0)
+                    .onClicked(() -> dispatch.accept(new EditorIntent.MenuAction("newFile")))
+                    .children(FluentTokens.icon(FluentTokens.IC_PLUS, 11, t.textSecondary).align(LvAlign.CENTER)));
+        }
+        // Width cycle button (200 / 240 / 320px resize helper)
+        kids.add(El.button().x(w - 30).y(6).width(24).height(24)
+                .bgColor(t.surfaceCard).borderWidth(0).radius(4).padAll(0)
+                .onClicked(() -> {
+                    int next = s.sidebarWidth < 240 ? 240 : (s.sidebarWidth < 300 ? 320 : 200);
+                    dispatch.accept(new EditorIntent.ResizeSidebar(next));
+                })
+                .children(FluentTokens.icon(FluentTokens.IC_ELLIPSIS, 11, t.textSecondary).align(LvAlign.CENTER)));
+
+        if (s.activity == 0) renderExplorer(s, dispatch, w, h, t, kids);
+        else if (s.activity == 1) renderSearch(s, dispatch, w, h, t, kids);
+        else if (s.activity == 2) renderSourceControl(s, dispatch, w, h, t, kids);
+        else if (s.activity == 3) renderRunDebug(s, dispatch, w, t, kids);
+        else renderExtensions(w, t, kids);
+
+        return El.box().x(x).y(y).width(w).height(h)
+                .bgColor(t.surfaceCard).borderWidth(1).borderColor(t.strokeCard)
+                .radius(FluentTokens.RADIUS_CARD).padAll(0).scrollable(false)
+                .children(kids.toArray(new El[0]));
+    }
+
+    private static void renderExplorer(EditorState s, Consumer<EditorIntent> dispatch,
+                                       int w, int h, FluentTokens t, List<El> kids) {
+        String folderTitle = folderName(s.workspaceDir);
+        kids.add(FluentTokens.icon(FluentTokens.IC_CHEV_D, 10, t.textSecondary).x(12).y(40));
+        kids.add(FluentTokens.uiBoldLabel(folderTitle, 11, t.textPrimary).x(26).y(38).width(w - 60));
+        // Open Folder button in section header
+        kids.add(El.button().x(w - 30).y(34).width(22).height(20)
+                .bgColor(t.surfaceCard).borderWidth(0).radius(3).padAll(0)
+                .onClicked(() -> dispatch.accept(new EditorIntent.OpenFileBrowser("folder")))
+                .children(FluentTokens.icon(FluentTokens.IC_FOLDER_OP, 11, t.accentPrimary).align(LvAlign.CENTER)));
+
+        int rowY = 60;
+        // Parent directory ("..") row when browsing a real local folder
+        if (!s.workspaceDir.isEmpty()) {
+            kids.add(El.button().x(8).y(rowY).width(w - 16).height(26)
+                    .bgColor(t.surfaceCard).borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
+                    .onClicked(() -> dispatch.accept(new EditorIntent.NavigateUpDir()))
+                    .children(
+                            FluentTokens.icon(FluentTokens.IC_LEVEL_UP, 11, t.textSecondary).x(12).y(0).align(LvAlign.LEFT_MID),
+                            FluentTokens.uiLabel(".. (Parent Folder)", 12, t.textSecondary).x(30).y(0).align(LvAlign.LEFT_MID)));
+            rowY += 28;
+        }
+
+        for (int i = 0; i < s.workspaceItems.size(); i++) {
+            final int idx = i;
+            WorkspaceItem item = s.workspaceItems.get(i);
+            String name = item.name;
+            boolean active = !item.directory && s.activeDoc() != null && s.activeDoc().fullPath.equals(item.fullPath);
+            boolean dirty = !item.directory && isDirty(s, item.fullPath);
+
+            if (s.renamingFileIndex == i && !item.directory) {
+                kids.add(El.box().x(8).y(rowY).width(w - 16).height(28)
+                        .bgColor(t.surfaceInput).borderWidth(1).borderColor(t.strokeInput)
+                        .radius(FluentTokens.RADIUS_CONTROL).padAll(0).scrollable(false)
+                        .children(
+                                El.textArea().x(4).y(2).width(w - 72).height(22).oneLine(true)
+                                        .text(s.renameText).bgColor(t.surfaceInput).textColor(t.textPrimary)
+                                        .borderWidth(0).padAll(2).focusable().autoFocus(1)
+                                        .onTextChanged(v -> dispatch.accept(new EditorIntent.UpdateRenameText(v)))
+                                        .onKey(k -> {
+                                            if (k == io.lvjb.ui.KeyCode.ENTER) dispatch.accept(new EditorIntent.CommitRename());
+                                            else if (k == io.lvjb.ui.KeyCode.ESC) dispatch.accept(new EditorIntent.CancelRename());
+                                        }),
+                                El.box().x(0).y(26).width(w - 16).height(2).bgColor(t.strokeFocus)
+                                        .borderWidth(0).radius(0).padAll(0).clickable(false),
+                                El.button().x(w - 64).y(2).width(22).height(22)
+                                        .bgColor(t.accentBrand).borderWidth(0).radius(3).padAll(0)
+                                        .onClicked(() -> dispatch.accept(new EditorIntent.CommitRename()))
+                                        .children(FluentTokens.icon(FluentTokens.IC_CHECK, 10, t.accentOnBrand).align(LvAlign.CENTER)),
+                                El.button().x(w - 40).y(2).width(22).height(22)
+                                        .bgColor(t.fillControl).borderWidth(0).radius(3).padAll(0)
+                                        .onClicked(() -> dispatch.accept(new EditorIntent.CancelRename()))
+                                        .children(FluentTokens.icon(FluentTokens.IC_CLOSE, 10, t.textPrimary).align(LvAlign.CENTER))));
+            } else {
+                List<El> rowKids = new ArrayList<>();
+                if (active) {
+                    rowKids.add(El.box().x(2).y(6).width(3).height(16)
+                            .bgColor(t.accentPrimary).borderWidth(0).radius(2).padAll(0).clickable(false));
+                }
+                rowKids.add(FluentTokens.icon(item.directory ? FluentTokens.IC_FOLDER : FluentTokens.IC_FILE, 12,
+                        item.directory ? t.semanticWarning : (active ? t.accentPrimary : t.textSecondary))
+                        .x(12).y(0).align(LvAlign.LEFT_MID));
+                rowKids.add(FluentTokens.uiLabel(name, 13, active ? t.textPrimary : t.textSecondary)
+                        .x(30).y(0).align(LvAlign.LEFT_MID));
+                if (dirty) {
+                    rowKids.add(El.box().x(w - 50).y(11).width(6).height(6)
+                            .bgColor(t.accentPrimary).borderWidth(0).radius(3).padAll(0).clickable(false));
+                }
+                if (!item.directory) {
+                    rowKids.add(El.button().x(w - 40).y(2).width(22).height(24)
+                            .bgColor(active ? t.fillSelected : t.surfaceCard)
+                            .borderWidth(0).radius(3).padAll(0)
+                            .onClicked(() -> dispatch.accept(new EditorIntent.OpenContextMenu(idx)))
+                            .children(FluentTokens.icon(FluentTokens.IC_ELLIPSIS, 10, t.textSecondary).align(LvAlign.CENTER)));
+                }
+
+                kids.add(El.button().x(8).y(rowY).width(w - 16).height(28)
+                        .bgColor(active ? t.fillSelected : t.surfaceCard)
+                        .borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
+                        .onClicked(() -> dispatch.accept(new EditorIntent.OpenFile(idx)))
+                        .onValue(EventMask.LONG_PRESSED, (px, py) -> {
+                            if (!item.directory) dispatch.accept(new EditorIntent.OpenContextMenu(idx));
+                        })
+                        .children(rowKids.toArray(new El[0])));
+            }
+            rowY += 30;
+            if (rowY > h - 34) break;
+        }
+    }
+
+    private static String folderName(String dir) {
+        if (dir == null || dir.isEmpty()) return "LVJB-WORKSPACE";
+        String clean = dir.endsWith("\\") || dir.endsWith("/") ? dir.substring(0, dir.length() - 1) : dir;
+        int sep = Math.max(clean.lastIndexOf('\\'), clean.lastIndexOf('/'));
+        String base = sep >= 0 ? clean.substring(sep + 1) : clean;
+        return base.isEmpty() ? clean : base.toUpperCase();
+    }
+
+    private static void renderSearch(EditorState s, Consumer<EditorIntent> dispatch,
+                                     int w, int h, FluentTokens t, List<El> kids) {
+        // Search input + Case toggle
+        kids.add(El.box().x(10).y(38).width(w - 20).height(30)
+                .bgColor(t.surfaceInput).borderWidth(1).borderColor(t.strokeInput)
+                .radius(FluentTokens.RADIUS_CONTROL).padAll(0).scrollable(false)
+                .children(
+                        El.textArea().x(4).y(2).width(w - 54).height(24).oneLine(true)
+                                .text(s.searchQuery).bgColor(t.surfaceInput).textColor(t.textPrimary)
+                                .borderWidth(0).padAll(2).focusable().autoFocus(1)
+                                .onTextChanged(v -> dispatch.accept(new EditorIntent.UpdateSidebarSearch(v)))
+                                .onKey(k -> {
+                                    if (k == io.lvjb.ui.KeyCode.ENTER && !s.searchResults.isEmpty()) {
+                                        SearchHit first = s.searchResults.get(0);
+                                        dispatch.accept(new EditorIntent.JumpToLocation(first.fileName, first.line, first.col));
+                                    }
+                                }),
+                        El.button().x(w - 48).y(3).width(24).height(24)
+                                .bgColor(s.searchCaseSensitive ? t.accentBrand : t.fillControl)
+                                .borderWidth(0).radius(3).padAll(0)
+                                .onClicked(() -> dispatch.accept(new EditorIntent.ToggleSidebarSearchCase()))
+                                .children(FluentTokens.uiBoldLabel("Aa", 11,
+                                        s.searchCaseSensitive ? t.accentOnBrand : t.textSecondary).align(LvAlign.CENTER))));
+
+        String summary = s.searchQuery.isEmpty()
+                ? "Type to search across workspace"
+                : (s.searchResults.size() + " result(s)");
+        kids.add(FluentTokens.uiLabel(summary, 11, t.textSecondary).x(12).y(74));
+
+        int ry = 96;
+        for (SearchHit hit : s.searchResults) {
+            if (ry > h - 46) break;
+            kids.add(El.button().x(8).y(ry).width(w - 16).height(40)
+                    .bgColor(t.surfaceCard).borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
+                    .onClicked(() -> dispatch.accept(new EditorIntent.JumpToLocation(hit.fileName, hit.line, hit.col)))
+                    .children(
+                            FluentTokens.uiBoldLabel(hit.fileName + ":" + (hit.line + 1), 11, t.accentPrimary)
+                                    .x(8).y(4),
+                            FluentTokens.monoLabel(hit.preview, 11, t.textSecondary)
+                                    .x(8).y(20).width(w - 32)));
+            ry += 42;
+        }
+    }
+
+    private static void renderSourceControl(EditorState s, Consumer<EditorIntent> dispatch,
+                                            int w, int h, FluentTokens t, List<El> kids) {
+        kids.add(FluentTokens.uiLabel("Branch: " + s.gitBranch + "  (commits: " + s.commitCount + ")",
+                12, t.textSecondary).x(12).y(38));
+
+        kids.add(El.button().x(12).y(62).width(w - 24).height(30)
+                .bgColor(t.accentBrand).borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
+                .onClicked(() -> dispatch.accept(new EditorIntent.GitCommitAll()))
+                .children(FluentTokens.uiBoldLabel("Commit All Changes", 12, t.accentOnBrand).align(LvAlign.CENTER)));
+
+        kids.add(FluentTokens.uiBoldLabel("CHANGES", 11, t.textSecondary).x(12).y(104));
+        int ry = 124;
+        int shown = 0;
+        for (int i = 0; i < s.docs.size(); i++) {
+            Doc d = s.docs.get(i);
+            if (!d.isDirty()) continue;
+            final int docIdx = i;
+            kids.add(El.button().x(8).y(ry).width(w - 16).height(26)
+                    .bgColor(t.surfaceCard).borderWidth(0).radius(4).padAll(0)
+                    .onClicked(() -> dispatch.accept(new EditorIntent.ActivateTab(docIdx)))
+                    .children(
+                            FluentTokens.uiLabel(d.name, 12, t.textPrimary).x(10).y(0).align(LvAlign.LEFT_MID),
+                            FluentTokens.uiBoldLabel("M", 11, t.semanticWarning).x(w - 34).y(0).align(LvAlign.LEFT_MID)));
+            ry += 28;
+            shown++;
+            if (ry > h - 30) break;
+        }
+        // Real git status entries from workspace (shortened to single-line basename)
+        for (String line : s.gitStatusLines) {
+            if (ry > h - 26) break;
+            String code = line.length() >= 2 ? line.substring(0, 2).trim() : "M";
+            String file = line.length() > 3 ? line.substring(3).trim() : line;
+            int slash = Math.max(file.lastIndexOf('/'), file.lastIndexOf('\\'));
+            String shortName = slash >= 0 ? file.substring(slash + 1) : file;
+            if (shortName.length() > 22) shortName = shortName.substring(0, 20) + "..";
+            kids.add(El.box().x(8).y(ry).width(w - 16).height(24)
+                    .bgColor(t.surfaceCard).borderWidth(0).radius(4).padAll(0).scrollable(false)
+                    .children(
+                            FluentTokens.uiLabel(shortName, 11, t.textSecondary).x(10).y(0).width(w - 56).align(LvAlign.LEFT_MID),
+                            FluentTokens.uiBoldLabel(code, 10, t.accentPrimary).x(w - 38).y(0).align(LvAlign.LEFT_MID)));
+            ry += 25;
+            shown++;
+        }
+        if (shown == 0) {
+            kids.add(FluentTokens.uiLabel("No uncommitted changes.", 12, t.textDisabled).x(12).y(126));
+        }
+    }
+
+    private static void renderRunDebug(EditorState s, Consumer<EditorIntent> dispatch,
+                                       int w, FluentTokens t, List<El> kids) {
+        String active = s.activeDoc() != null ? s.activeDoc().name : "(no file)";
+        kids.add(FluentTokens.uiLabel("Active Target: " + active, 12, t.textSecondary).x(12).y(38));
+        kids.add(actionCard("Run Active File", FluentTokens.IC_RUN, 12, 66, w - 24, t.accentBrand, t.accentOnBrand,
+                () -> dispatch.accept(new EditorIntent.MenuAction("run"))));
+        kids.add(actionCard("Open Debug Console", FluentTokens.IC_BOLT, 12, 104, w - 24, t.fillControl, t.textPrimary,
+                () -> dispatch.accept(new EditorIntent.MenuAction("debug"))));
+        kids.add(actionCard("Open Terminal", FluentTokens.IC_TERMINAL, 12, 142, w - 24, t.fillControl, t.textPrimary,
+                () -> dispatch.accept(new EditorIntent.MenuAction("terminal"))));
+    }
+
+    private static void renderExtensions(int w, FluentTokens t, List<El> kids) {
+        String[][] exts = {
+            {"Java Language Pack", "Keyword + Block Comments"},
+            {"C/C++ Highlighter", "Preproc + STL Types"},
+            {"Python Support", "Decorators + Strings"},
+            {"HTML/XML Pack", "Tags + Attrs + Comments"},
+            {"Shell Script Pack", "$VAR + Bash Keywords"},
+            {"LVJB RichEdit Engine", "Hybrid Virtualization"}
+        };
+        int ry = 40;
+        for (String[] ex : exts) {
+            kids.add(El.box().x(10).y(ry).width(w - 20).height(44)
+                    .bgColor(t.surfaceCardAlt).borderWidth(1).borderColor(t.strokeCard)
+                    .radius(FluentTokens.RADIUS_CONTROL).padAll(0).scrollable(false)
+                    .children(
+                            FluentTokens.uiBoldLabel(ex[0], 12, t.textPrimary).x(10).y(6),
+                            FluentTokens.uiLabel(ex[1], 11, t.textSecondary).x(10).y(23)));
+            ry += 50;
+        }
+    }
+
+    private static El actionCard(String label, String glyph, int x, int y, int w, int bg, int fg, El.Handler onClick) {
+        return El.button().x(x).y(y).width(w).height(30)
+                .bgColor(bg).borderWidth(0).radius(FluentTokens.RADIUS_CONTROL).padAll(0)
+                .onClicked(onClick)
+                .children(
+                        FluentTokens.icon(glyph, 11, fg).x(12).y(0).align(LvAlign.LEFT_MID),
+                        FluentTokens.uiBoldLabel(label, 12, fg).x(30).y(0).align(LvAlign.LEFT_MID));
+    }
+
+    private static boolean isDirty(EditorState s, String fullPath) {
+        for (Doc d : s.docs) if (d.fullPath.equals(fullPath) && d.isDirty()) return true;
+        return false;
+    }
+}

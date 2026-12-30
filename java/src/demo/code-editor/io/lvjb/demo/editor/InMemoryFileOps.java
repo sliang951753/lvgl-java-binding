@@ -4,17 +4,32 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
- * Lesson 159: in-memory {@link FileOps} double for the demo / tests — records the latest
- * content per name with no disk I/O (guideline Rule 5: the reducer never touches the
- * filesystem directly). {@link #lastSavedName()} feeds the status-bar toast.
+ * In-memory {@link FileOps} implementation used by the demo and pure JUnit tests.
  */
 public final class InMemoryFileOps implements FileOps {
     private final Map<String, String> saved = new LinkedHashMap<>();
     private String lastSavedName;
 
-    @Override public void save(String name, String content) {
+    @Override
+    public void save(String name, String content) {
         saved.put(name, content);
         lastSavedName = name;
+    }
+
+    @Override
+    public void rename(String oldName, String newName) {
+        if (saved.containsKey(oldName)) {
+            String content = saved.remove(oldName);
+            saved.put(newName, content);
+        }
+        if (oldName != null && oldName.equals(lastSavedName)) {
+            lastSavedName = newName;
+        }
+    }
+
+    @Override
+    public void delete(String name) {
+        saved.remove(name);
     }
 
     public String lastSavedName() { return lastSavedName; }
