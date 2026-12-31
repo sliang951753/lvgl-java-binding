@@ -104,3 +104,55 @@ approach the widget-based `shadow` scene's NanoVG advantage, 1.8–2.3×).
 2. Canvas pixel-access frequency in real apps — is lazy readback (A) worth the LVGL change,
    or is display-only bypass (B) sufficient?
 3. Snapshot path (`lv_snapshot`) also reads back; keep optimized single-readback there.
+
+## 7. Unifying SW and GL so the app is backend-agnostic
+
+The app must not know whether SW (ThorVG/CPU) or NanoVG (GLES/GPU) renders. The
+abstraction is layered, and most of it already exists:
+
+```
+Java app  (El / DrawScope / State)          <- backend-agnostic, never branches
+   |  emits
+DisplayList IR  (vector bytecode)           <- universal, backend-agnostic (exists)
+   |  JNI batch
+binding native render dispatch              <- THE abstraction boundary for route 1
+   |  selects path by backend capability
+   +-- SW path:  lv_canvas -> CPU layer, ThorVG rasterizes, NO readback (CPU native)
+   +-- GL path:  GPU-direct FBO/display layer, NanoVG, lazy readback for pixel access
+   |  both use
+LVGL public API (lv_draw_vector / lv_draw_layer / lv_canvas)
+   |  draw-unit dispatch (preference score)
+SW draw unit (ThorVG)  /  NanoVG draw unit (GLES)
+```
+
+Key facts (source-grounded):
+- The **DisplayList is already the universal IR**: the Java app emits the same vector
+  bytecode regardless of backend. This is the primary unification — done.
+- **LVGL dispatches widgets automatically**: `lv_conf_nanovg.h` enables BOTH
+  `LV_USE_DRAW_SW=1` and `LV_USE_DRAW_NANOVG=1`; each draw task is claimed by the unit with
+  the highest `preference_score` (SW 100, NanoVG 80). The binding's widget code uses LVGL
+  public API and is already backend-agnostic.
+- The binding **already branches on backend** for the clip fast-path
+  (`lvjb_vector.c:877 #if !LV_USE_DRAW_SW` → GPU keeps the offscreen-layer path). So a
+  backend-dispatched artboard path is consistent with existing design.
+- Draw units expose a `name`/`idx` (`lv_draw_private.h`) and `lv_draw_get_unit_count()`
+  exists — a **runtime capability query** is feasible (detect NanoVG unit + EGL context),
+  so one binary can auto-select SW vs GL without the app knowing.
+
+### Route-1 unification mechanism
+`lvjb_canvas.c canvas_render` becomes backend-dispatched behind the unchanged
+`El.canvas()` / DisplayList API:
+1. **Capability query** at init: is a GPU draw unit (NanoVG) active with a valid EGL
+   context? (runtime draw-unit query, or compile-time `LV_USE_DRAW_NANOVG` /
+   `LVJB_HEADLESS_NANOVG` as today).
+2. **GL available** → replay DisplayList into a GPU FBO / display layer (Option A/B);
+   multi-layer `withLayer`/clip use LVGL FBO sub-layers; lazy readback only on pixel access.
+3. **Else (SW)** → replay into `lv_canvas` CPU buffer (ThorVG); no readback (SW is CPU);
+   multi-layer uses LVGL CPU sub-layers. Same canvas semantics.
+4. Pixel access (`c_read` / `lv_canvas_get_image`) is the **unified lazy-readback trigger**
+   on both paths: SW buffer is already CPU (zero cost); GL reads back once on demand.
+
+The app writes one `El.canvas()` program; the binding picks SW-CPU or GL-FBO internally.
+Multi-layer buffering is preserved on both (LVGL `lv_draw_layer` abstracts CPU vs FBO
+sub-layers). Compile-time selection (build/cm vs build/cm-nv) already achieves app
+transparency today; a runtime capability query makes a single binary auto-adapt.
