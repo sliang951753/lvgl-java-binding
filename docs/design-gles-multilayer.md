@@ -3,6 +3,29 @@
 Status: design for approval. Question driving this: "路线一可行,但 canvas 是重要功能;
 走 GLES 多层缓冲怎么做,不能缺失。"
 
+## 0. CRITICAL CORRECTION — two different "canvas" APIs
+
+Source verification corrected an earlier wrong premise:
+
+- **`El.canvas()` = VECTOR node (wire 10)**, NOT `lv_canvas`. Its draw lambda compiles to a
+  DISPLAY_LIST replayed on `LV_EVENT_DRAW_MAIN` via `lv_draw_vector`
+  (`lvjb_widgets.c vector_draw_event_cb` → `lvjb_vector_draw`). Under NanoVG this is
+  **already GPU-direct with NO readback**. GfxBench uses `El.canvas()`, so its canvas
+  scenes were never bottlenecked by `lv_canvas` readback. The benchmark's remaining
+  NanoVG gap is the **per-paint `glDrawArrays` flush** (inherent immediate-mode), and the
+  earlier "transform 10.38→7.24 after readback fix" was **thermal noise** (SW also drifted
+  3.30→5.11); the readback patch does not touch the VECTOR path.
+- **`WidgetType.CANVAS` (wire 40) = `lv_canvas`** buffered draw target (`Canvas.buffer` +
+  `DISPLAY_LIST` + `Canvas.export` → "C:<name>" image src; `CanvasExample`,
+  `runtime/Canvas.java`). THIS is the path that calls `lv_canvas_finish_layer` →
+  `on_layer_readback`. The step-1 single-`glReadPixels` patch benefits **this** path and
+  `lv_snapshot`, not `El.canvas()`.
+
+So "canvas GL path / Option B" really targets the **CANVAS(40) buffered canvas**: make its
+display GPU-direct and defer readback to export/pixel-access. `El.canvas()` (VECTOR) needs
+no change — it is already GPU-direct on both backends (SW renders the vector tasks to the
+CPU display layer; NanoVG to the GPU display layer).
+
 ## 1. How LVGL + NanoVG do layers today (source-grounded)
 
 LVGL offscreen rendering is built on `lv_layer_t` (`src/draw/lv_draw.c`
