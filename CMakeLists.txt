@@ -142,6 +142,11 @@ FetchContent_Declare(
     GIT_REPOSITORY https://github.com/lvgl/lvgl.git
     GIT_TAG        v9.6.1   # pinned; bump deliberately + re-run codegen
     GIT_SHALLOW    TRUE
+    # GLES acceleration: single-shot canvas-layer readback (one glReadPixels +
+    # CPU Y-flip instead of one glReadPixels per row). Idempotent (-N skips
+    # already-applied hunks on the reused local checkout). See
+    # docs/benchmark-nanovg-vs-sw.md.
+    PATCH_COMMAND  bash -c "patch -p1 -N -r /dev/null < ${CMAKE_CURRENT_SOURCE_DIR}/patches/lvgl-9.6.1-nanovg-readback.patch || true"
 #    SOURCE_DIR     ${CMAKE_CURRENT_SOURCE_DIR}/build/lvgl-961  # reuse local checkout if present
 )
 FetchContent_MakeAvailable(lvgl)

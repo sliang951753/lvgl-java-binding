@@ -93,6 +93,35 @@ queue-full) which fixes the queue case, but the pool ceiling still caps heavy sc
 roughly 900 objects. This is a single-ByteBuffer-diff architecture limit, independent of
 the draw backend.
 
+## Implemented: single-shot layer readback (GLES acceleration, step 1)
+
+`patches/lvgl-9.6.1-nanovg-readback.patch` (applied via FetchContent `PATCH_COMMAND`,
+idempotent) replaces the per-row loop in `on_layer_readback` with **one**
+`glReadPixels(0,0,w,h)` into a cached staging buffer (`u->readback_buf`, freed in
+`draw_delete`) followed by a CPU Y-flip `memcpy` into the draw buffer (RGB888 keeps the
+RGB→BGR swizzle). One GPU pipeline sync per layer instead of `h`.
+
+Measured at a thermally-stable 1600×900, count=20 (mean ms/frame, active frames):
+
+| scene | SW | NanoVG before | NanoVG after | note |
+|---|---|---|---|---|
+| transform | 5.11 | 10.38 | **7.24** | gap vs SW narrowed 3.1×→1.4× |
+| mixed | 5.04 | 11.37 | **9.87** | modest |
+| grad | 5.23 | 3.31 | **3.19** | NanoVG wins 1.6× (pixel-bound) |
+
+Render correctness verified by vision (smooth gradients, correct orientation, no torn
+rows). NOTE: sustained 4K runs thermally throttle the Adreno 750 and make per-frame A/B
+noisy (active-frame windows swing 15→57 ms); use short bursts at ≤1600×900 with cool-down
+for stable comparison. The remaining NanoVG gap on op-heavy scenes is the **per-paint
+flush**: `nvgFill` -> `renderFill` -> `glDrawArrays` issues a GL draw call per vector task
+(`nanovg_gl.h`), and each benchmark shape has a unique gradient/pattern paint so paths
+cannot batch. The per-shape `nvgSave/Restore`, `nvgTransform`, `nvgScissor`,
+`nvgGlobalCompositeOperation` are **pure CPU state updates** (no GL calls — verified in
+`nanovg.c`), so de-duplicating them yields negligible gain. Closing the gap needs
+order-safe paint batching (z-order risk for overlapping shapes) or a binding path that
+renders artboards without `lv_canvas` (the widget-based `shadow` scene already shows
+NanoVG winning 1.8-2.3x with no canvas readback).
+
 ## Takeaway
 
 NanoVG is **not a drop-in win** for this binding today: the `lv_canvas` GPU→CPU row-by-row
