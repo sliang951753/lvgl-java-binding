@@ -78,4 +78,12 @@ if [ -f build/cm/liblvjb_native.so ] && [ -d build/demo-classes ]; then
         | tee /dev/stderr | grep -q "EXAMPLE OK"
 fi
 
+# Standalone benchmark app gate (java/src/benchmark, parallel to demo/examples)
+if [ -f build/cm/liblvjb_native.so ] && [ -d build/benchmark-classes ]; then
+    echo "== GfxBench (render-throughput benchmark self-test) =="
+    BENCH_SELFTEST=1 java -Djava.library.path=build/cm \
+        -cp "build/classes:build/benchmark-classes" io.lvjb.benchmark.GfxBench \
+        | tee /dev/stderr | grep -q "BENCHMARK OK"
+fi
+
 echo "ALL EXAMPLES OK"

@@ -1126,3 +1126,19 @@ ctl.showMinimap = true; ctl.minimapWidth = 64;
   side Documentation card (triggered on `.` or toolbar), Status Bar Flyouts (Git branch,
   Spaces/Tabs, Encoding, Language Mode live re-highlight, Read-only amber lock popover, Font
   size zoom `12–20px`), and `LargeBenchmark.java` (2000 lines) for hybrid lazy virtualization.
+
+## GfxBench — standalone render benchmark (`java/src/benchmark`)
+
+A third app category parallel to `demo`/`examples`: `java/src/benchmark/gfx-bench`
+(`io.lvjb.benchmark.GfxBench`), compiled to `build/benchmark-classes` by
+`tools/run-java-tests.sh`, gated by `tools/run-benchmark.sh` (`BENCH_SELFTEST=1` →
+`BENCHMARK OK`, also wired into `tools/run-examples.sh`). It compares draw backends
+(SW+ThorVG `build/cm` vs NanoVG `build/cm-nv`, `-DLVJB_HEADLESS_NANOVG=ON`) feature-by-
+feature (grad/pattern/transform/text/shadow/mixed) under per-frame rotation+scale animation
+with no fps cap; native `LVJB_PERF=N` reports `lv_timer_handler` ms. The submit loop uses
+backpressure (wait+retry on `applyBatch -1` queue-full) so high-res scenes don't crash.
+Pure config logic is unit-tested (`GfxBenchConfigTest`). Findings + source-level root cause
+(canvas GPU→CPU **row-by-row `glReadPixels`** readback dominates canvas scenes; per-shape GL
+state overhead hurts op-heavy scenes; GPU wins only pixel-bound gradient/shadow) are in
+`docs/benchmark-nanovg-vs-sw.md`. Binding limit: heavy scenes cap ~900 objects (16 MiB pool
+/ `BATCH_QUEUE_CAP`).

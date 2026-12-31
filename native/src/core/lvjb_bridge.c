@@ -38,6 +38,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 /* --- batch queue (bounded slot count, heap-owned payloads) -----------------
  * Slot lifetime: submit acquires under g_pool_mutex and enqueues under
@@ -204,6 +205,16 @@ static void render_main(void *arg)
     lv_tick_get_cb_t prev_tick = lv_tick_get_cb();
     if (!prev_tick) lv_tick_set_cb(lvjb_os_tick_ms);
 
+    /* Benchmark hooks (env-triggered, inert when unset):
+     *  LVJB_PERF=<N>   log average lv_timer_handler time every N frames.
+     *  LVJB_DUMP=<N>   dump the composed frame to LVJB_DUMP_PATH at frame N. */
+    const char *perf_env = getenv("LVJB_PERF");
+    const char *dump_env = getenv("LVJB_DUMP");
+    const char *dump_path = getenv("LVJB_DUMP_PATH");
+    int perf_interval = perf_env ? atoi(perf_env) : 0;
+    int dump_frame = dump_env ? atoi(dump_env) : 0;
+    uint64_t perf_acc_ns = 0; int perf_count = 0; int frame_no = 0;
+
     while (!lvjb_atomic_load(&g_stop_req)) {
         /* 1) detach the pending span under the mutex: COPY the (data,len,cap)
          * tuples to a stack-local array and clear the slots BEFORE unlocking.
@@ -230,7 +241,32 @@ static void render_main(void *arg)
             lv_unlock();
         }
         /* 2) service LVGL (timers, refresh, input) */
-        lv_timer_handler();
+        if (perf_interval || dump_frame) {
+            struct timespec t0, t1;
+            clock_gettime(CLOCK_MONOTONIC, &t0);
+            lv_timer_handler();
+            clock_gettime(CLOCK_MONOTONIC, &t1);
+            uint64_t ns = (uint64_t)(t1.tv_sec - t0.tv_sec) * 1000000000ULL +
+                          (uint64_t)(t1.tv_nsec - t0.tv_nsec);
+            frame_no++;
+            if (perf_interval) {
+                perf_acc_ns += ns; perf_count++;
+                if (perf_count >= perf_interval) {
+                    fprintf(stderr, "PERF avg=%.3f ms/frame over %d frames\n",
+                            (double)perf_acc_ns / 1e6 / perf_count, perf_count);
+                    perf_acc_ns = 0; perf_count = 0;
+                }
+            }
+            if (dump_frame && frame_no == dump_frame && dump_path) {
+                lv_lock();
+                int dr = lvjb_port_headless_dump_ppm(dump_path);
+                lv_unlock();
+                fprintf(stderr, "DUMP frame %d -> %s (%s)\n", frame_no, dump_path,
+                        dr == 0 ? "ok" : "fail");
+            }
+        } else {
+            lv_timer_handler();
+        }
         lvjb_os_sleep_ms(5);
     }
 

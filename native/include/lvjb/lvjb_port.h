@@ -44,6 +44,10 @@ void lvjb_port_headless_set_flush_probe(lvjb_flush_probe cb);
  * Test-only — the binding never reads pixels back. */
 int lvjb_port_headless_get_pixel(int x, int y, unsigned int *argb);
 
+/* Benchmark hook: dump the composed headless frame to a binary P6 PPM.
+ * 0 on success, -1 if no display/buffer or file open failed. */
+int lvjb_port_headless_dump_ppm(const char *path);
+
 #ifdef __cplusplus
 }
 #endif

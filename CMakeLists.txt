@@ -123,7 +123,13 @@ set(CONFIG_LV_BUILD_DEMOS OFF CACHE BOOL "" FORCE)
 set(LV_BUILD_INSTALL OFF CACHE BOOL "" FORCE)  # only install binding outputs into bin/
 
 # ---- LVGL via FetchContent (no system packages) ----------------------------
-set(LV_BUILD_CONF_PATH ${CMAKE_CURRENT_SOURCE_DIR}/native/lv_conf.h CACHE STRING "" FORCE)
+option(LVJB_HEADLESS_NANOVG "Headless port renders via NanoVG EGL pbuffer (benchmark)" OFF)
+if(LVJB_HEADLESS_NANOVG)
+    set(LV_BUILD_CONF_PATH ${CMAKE_CURRENT_SOURCE_DIR}/native/lv_conf_nanovg.h CACHE STRING "" FORCE)
+    add_compile_definitions(LVJB_HEADLESS_NANOVG=1)
+else()
+    set(LV_BUILD_CONF_PATH ${CMAKE_CURRENT_SOURCE_DIR}/native/lv_conf.h CACHE STRING "" FORCE)
+endif()
 # Reuse an existing checkout for EVERY build dir (build/cm, build/win-*):
 # without this, a fresh build dir re-clones (and first wipes) SOURCE_DIR.
 if((NOT DEFINED FETCHCONTENT_SOURCE_DIR_LVGL OR FETCHCONTENT_SOURCE_DIR_LVGL STREQUAL "")
@@ -195,6 +201,9 @@ target_link_libraries(lvjb_core PUBLIC lvgl lvjb_os ${LVJB_FREETYPE_LIB})
 # ---- Port backend (all platform code lives here) ----------------------------
 add_library(lvjb_port STATIC native/src/port/lvjb_port_${LVJB_PORT}.c)
 target_link_libraries(lvjb_port PUBLIC lvjb_core)
+if(LVJB_HEADLESS_NANOVG)
+    target_include_directories(lvjb_port PRIVATE ${lvgl_SOURCE_DIR}/src)
+endif()
 if(LVJB_PORT STREQUAL "sdl")
     target_link_libraries(lvjb_port PUBLIC ${LVJB_SDL2_LIB})
 endif()
@@ -205,6 +214,10 @@ add_library(lvjb_native SHARED native/src/lvjb_native.c)
 # calls into lvjb_core/lvgl. List lvjb_core BEFORE lvjb_port so GNU ld resolves
 # lvjb_port_get in single-pass static archive linking (also works with --as-needed).
 target_link_libraries(lvjb_native PRIVATE lvjb_core lvjb_port)
+if(LVJB_HEADLESS_NANOVG)
+    # GPU benchmark port calls glFinish directly; link the system GLES/EGL driver.
+    target_link_libraries(lvjb_native PRIVATE /system/lib64/libEGL.so /system/lib64/libGLESv2.so)
+endif()
 # Windows: put the DLL at the build-dir root for every configuration (multi-
 # config generators would add Release/ Debug/), mirroring build/cm/liblvjb_
 # native.so so -Djava.library.path=<build dir> works on every platform.
@@ -330,10 +343,16 @@ if(LVJB_BUILD_TESTS)
     enable_testing()
     add_executable(test_batch native/test/test_batch.c)
     target_link_libraries(test_batch PRIVATE lvjb_port)
+    if(LVJB_HEADLESS_NANOVG)
+        target_link_libraries(test_batch PRIVATE /system/lib64/libEGL.so /system/lib64/libGLESv2.so)
+    endif()
     add_test(NAME batch_applier COMMAND test_batch)
 
     add_executable(test_bridge native/test/test_bridge.c)
     target_link_libraries(test_bridge PRIVATE lvjb_port)
+    if(LVJB_HEADLESS_NANOVG)
+        target_link_libraries(test_bridge PRIVATE /system/lib64/libEGL.so /system/lib64/libGLESv2.so)
+    endif()
     # D1c: flush-area probe exists only in the headless port
     if(LVJB_PORT STREQUAL "headless")
         target_compile_definitions(test_bridge PRIVATE LVJB_PORT_HEADLESS=1)
@@ -363,5 +382,8 @@ if(LVJB_BUILD_TESTS)
     # Phase 3 (A3b): declarative lv_group lifecycle
     add_executable(test_focus native/test/test_focus.c)
     target_link_libraries(test_focus PRIVATE lvjb_port)
+    if(LVJB_HEADLESS_NANOVG)
+        target_link_libraries(test_focus PRIVATE /system/lib64/libEGL.so /system/lib64/libGLESv2.so)
+    endif()
     add_test(NAME focus_group COMMAND test_focus)
 endif()
