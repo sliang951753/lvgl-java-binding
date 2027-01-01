@@ -43,7 +43,7 @@ static void present_init(void)
         "void main(){ gl_Position=vec4(p,0.,1.); vuv=uv; }";
     const char *fs =
         "precision mediump float; varying vec2 vuv; uniform sampler2D tex;"
-        "void main(){ vec4 c=texture2D(tex,vuv); gl_FragColor=vec4(c.b,c.g,c.r,1.0); }";
+        "void main(){ vec4 c=texture2D(tex,vuv); gl_FragColor=vec4(c.rgb,1.0); }";
     GLuint v = glCreateShader(GL_VERTEX_SHADER); glShaderSource(v,1,&vs,NULL); glCompileShader(v);
     GLuint f = glCreateShader(GL_FRAGMENT_SHADER); glShaderSource(f,1,&fs,NULL); glCompileShader(f);
     g_prog = glCreateProgram();
@@ -82,6 +82,16 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
         blit_texture(t); glDeleteTextures(1,&t);
+    }
+    if(getenv("LVJB_SDL_DUMP")){
+        static int cnt=0; cnt++;
+        if(cnt<=6 && px){
+            char path[512]; snprintf(path,sizeof(path),"%s.%d",getenv("LVJB_SDL_DUMP"),cnt);
+            FILE *fp=fopen(path,"wb");
+            if(fp){ fprintf(fp,"P6\n%d %d\n255\n",g_w,g_h);
+                for(int y=0;y<g_h;y++) for(int x=0;x<g_w;x++){ uint8_t *q=px+((size_t)y*g_w+x)*4; fputc(q[2],fp);fputc(q[1],fp);fputc(q[0],fp); }
+                fclose(fp); fprintf(stderr,"SDL px dumped cnt=%d\n",cnt); }
+        }
     }
     SDL_GL_SwapWindow(g_win);
     lv_display_flush_ready(disp);

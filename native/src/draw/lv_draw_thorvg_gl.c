@@ -353,9 +353,13 @@ static void start_layer(lv_draw_thorvg_gl_unit_t * u, lv_layer_t * layer)
     glBindFramebuffer(GL_FRAMEBUFFER, lf->fbo);
     glViewport(0, 0, w, h);
 
+    /* Zero-copy display layer: its FBO already holds the previous frame on GPU
+     * (ThorVG GL does not clear the target), so skip the costly CPU swizzle +
+     * re-upload of the whole draw_buf as background. */
+    int is_display = (db && g_display_buf && db->data == g_display_buf);
     size_t need = (size_t)w * h * 4;
     if(need > u->readback_cap) { free(u->readback); u->readback = malloc(need); u->readback_cap = u->readback ? need : 0; }
-    if(u->readback && db && db->data) {
+    if(!is_display && u->readback && db && db->data) {
         uint32_t stride = db->header.stride;
         for(int32_t y = 0; y < h; y++) {
             const uint8_t * src = db->data + (size_t)y * stride;
@@ -372,7 +376,7 @@ static void start_layer(lv_draw_thorvg_gl_unit_t * u, lv_layer_t * layer)
     /* NULL display/surface: use the already-current EGL context (passing the
      * handles makes ThorVG re-makeCurrent and fail with INSUFFICIENT_CONDITION). */
     tvg_glcanvas_set_target(u->canvas, NULL, NULL, ctx, (int32_t)lf->fbo, w, h, TVG_COLORSPACE_ABGR8888S);
-    if(u->readback) {
+    if(!is_display && u->readback) {
         Tvg_Paint bg = tvg_picture_new();
         if(tvg_picture_load_raw(bg, (const uint32_t *)u->readback, w, h, TVG_COLORSPACE_ABGR8888S, true) == TVG_RESULT_SUCCESS) {
             tvg_picture_set_size(bg, (float)w, (float)h);
@@ -533,32 +537,53 @@ static void glyph_cb(lv_draw_task_t * t, lv_draw_glyph_dsc_t * gd,
     }
     if(!gd || !gd->letter_coords) return;
     if(gd->format != LV_FONT_GLYPH_FORMAT_A8 && gd->format != LV_FONT_GLYPH_FORMAT_A1 &&
-       gd->format != LV_FONT_GLYPH_FORMAT_A2 && gd->format != LV_FONT_GLYPH_FORMAT_A4) return;
+       gd->format != LV_FONT_GLYPH_FORMAT_A2 && gd->format != LV_FONT_GLYPH_FORMAT_A4 &&
+       gd->format != LV_FONT_GLYPH_FORMAT_IMAGE) return;
     const void * bmp = lv_font_get_glyph_bitmap(gd->g, gd->_draw_buf);
-    if(!bmp) return;
-    int32_t bw = gd->g->box_w, bh = gd->g->box_h;
-    uint32_t stride = gd->g->stride ? gd->g->stride : bw;
+    /* The returned pointer is the lv_draw_buf_t holding the A8/ARGB glyph pixels.
+     * FreeType IGNORES gd->_draw_buf and returns its cache node's draw_buf, so we
+     * must read from the returned buffer, not gd->_draw_buf. */
+    const lv_draw_buf_t * gdb = (const lv_draw_buf_t *)bmp;
+    if(!gdb || !gdb->data) return;
+    int32_t bw = gdb->header.w > 0 ? gdb->header.w : gd->g->box_w;
+    int32_t bh = gdb->header.h > 0 ? gdb->header.h : gd->g->box_h;
+    uint32_t stride = gdb->header.stride ? gdb->header.stride : (uint32_t)bw;
     if(bw <= 0 || bh <= 0) return;
     uint8_t * rgba = malloc((size_t)bw * bh * 4);
     if(!rgba) return;
-    const uint8_t * alpha = bmp;
-    for(int32_t y = 0; y < bh; y++) {
-        for(int32_t x = 0; x < bw; x++) {
-            uint8_t a = alpha[y * stride + x];
-            uint8_t * p = rgba + ((size_t)y * bw + x) * 4;
-            p[0] = gd->color.red; p[1] = gd->color.green; p[2] = gd->color.blue;
-            p[3] = (uint8_t)((a * gd->opa) >> 8);
+    if(gdb->header.cf == LV_COLOR_FORMAT_A8) {
+        const uint8_t * alpha = gdb->data;
+        for(int32_t y = 0; y < bh; y++) {
+            for(int32_t x = 0; x < bw; x++) {
+                uint8_t a = alpha[y * stride + x];
+                uint8_t * p = rgba + ((size_t)y * bw + x) * 4;
+                p[0] = gd->color.red; p[1] = gd->color.green; p[2] = gd->color.blue;
+                p[3] = (uint8_t)((a * gd->opa) >> 8);
+            }
+        }
+    } else {
+        /* ARGB8888 (e.g. color glyph): swap BGR->RGB into ThorVG ABGR layout */
+        const uint8_t * s = gdb->data;
+        for(int32_t y = 0; y < bh; y++) {
+            for(int32_t x = 0; x < bw; x++) {
+                const uint8_t * q = s + (size_t)y * stride + (size_t)x * 4;
+                uint8_t * p = rgba + ((size_t)y * bw + x) * 4;
+                p[0] = q[2]; p[1] = q[1]; p[2] = q[0]; p[3] = (uint8_t)((q[3] * gd->opa) >> 8);
+            }
         }
     }
     Tvg_Paint pic = tvg_picture_new();
-    if(tvg_picture_load_pixels(pic, (const uint32_t *)rgba, bw, bw, bh, TVG_COLORSPACE_ABGR8888S, true) == TVG_RESULT_SUCCESS) {
+    /* user_owned=false -> Ownership::Transfer: ThorVG takes the buffer (the old
+     * code passed true=Borrow then freed it immediately, so the deferred canvas
+     * draw sampled freed memory -> faint/garbled glyphs). Do NOT free on success. */
+    if(tvg_picture_load_pixels(pic, (const uint32_t *)rgba, bw, bw, bh, TVG_COLORSPACE_ABGR8888S, false) == TVG_RESULT_SUCCESS) {
         tvg_picture_set_size(pic, (float)bw, (float)bh);
         tvg_paint_translate(pic, gd->letter_coords->x1 + g_label_ctx.ox, gd->letter_coords->y1 + g_label_ctx.oy);
         tvg_canvas_add(g_label_ctx.cv, pic);
     } else {
         tvg_paint_unref(pic, true);
+        free(rgba);
     }
-    free(rgba);
 }
 
 static void build_label(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_task_t * t, lv_layer_t * layer)
@@ -568,6 +593,26 @@ static void build_label(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_tas
     g_label_ctx.ox = -layer->buf_area.x1;
     g_label_ctx.oy = -layer->buf_area.y1;
     lv_draw_label_iterate_characters(t, dsc, &t->area, glyph_cb);
+}
+
+/* ---- letter: a single glyph (LVGL emits LETTER tasks for styled letters) ---- */
+static void build_letter(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_task_t * t, lv_layer_t * layer)
+{
+    lv_draw_letter_dsc_t * dsc = t->draw_dsc;
+    if(dsc->opa <= LV_OPA_MIN) return;
+    g_label_ctx.cv = cv;
+    g_label_ctx.ox = -layer->buf_area.x1;
+    g_label_ctx.oy = -layer->buf_area.y1;
+    lv_draw_glyph_dsc_t gd;
+    lv_draw_glyph_dsc_init(&gd);
+    gd.opa = dsc->opa;
+    gd.bg_coords = NULL;
+    gd.color = dsc->color;
+    gd.rotation = dsc->rotation;
+    gd.pivot = dsc->pivot;
+    lv_point_t pos = { t->area.x1, t->area.y1 };
+    lv_draw_unit_draw_letter_internal(t, &gd, &pos, dsc->font, dsc->unicode, glyph_cb);
+    if(gd._draw_buf) { lv_draw_buf_destroy(gd._draw_buf); gd._draw_buf = NULL; }
 }
 
 /* ---- image: decoded pixels -> picture ------------------------------------- */
@@ -590,13 +635,12 @@ static void build_image(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_tas
                 }
             }
             Tvg_Paint pic = tvg_picture_new();
-            if(tvg_picture_load_pixels(pic, (const uint32_t *)rgba, w, w, h, TVG_COLORSPACE_ABGR8888S, true) == TVG_RESULT_SUCCESS) {
+            if(tvg_picture_load_pixels(pic, (const uint32_t *)rgba, w, w, h, TVG_COLORSPACE_ABGR8888S, false) == TVG_RESULT_SUCCESS) {
                 tvg_picture_set_size(pic, (float)w, (float)h);
                 tvg_paint_set_opacity(pic, dsc->opa);
                 tvg_paint_translate(pic, t->area.x1 - layer->buf_area.x1, t->area.y1 - layer->buf_area.y1);
                 tvg_canvas_add(cv, pic);
-            } else tvg_paint_unref(pic, true);
-            free(rgba);
+            } else { tvg_paint_unref(pic, true); free(rgba); }
         }
     }
     lv_image_decoder_close(&dec);
@@ -635,13 +679,12 @@ static void build_layer(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_tas
         }
     } else { free(rgba); return; }
     Tvg_Paint pic = tvg_picture_new();
-    if(tvg_picture_load_pixels(pic, (const uint32_t *)rgba, cw, cw, ch, TVG_COLORSPACE_ABGR8888S, true) == TVG_RESULT_SUCCESS) {
+    if(tvg_picture_load_pixels(pic, (const uint32_t *)rgba, cw, cw, ch, TVG_COLORSPACE_ABGR8888S, false) == TVG_RESULT_SUCCESS) {
         tvg_picture_set_size(pic, (float)cw, (float)ch);
         tvg_paint_set_opacity(pic, dsc->opa);
         tvg_paint_translate(pic, t->area.x1 - layer->buf_area.x1, t->area.y1 - layer->buf_area.y1);
         tvg_canvas_add(cv, pic);
-    } else tvg_paint_unref(pic, true);
-    free(rgba);
+    } else { tvg_paint_unref(pic, true); free(rgba); }
 }
 
 /* ---- add a task's paints to the persistent layer canvas (no draw/readback) - */
@@ -664,9 +707,9 @@ static void render_task(lv_draw_thorvg_gl_unit_t * u, lv_draw_task_t * t)
     else if(t->type == LV_DRAW_TASK_TYPE_ARC) build_arc(u, cv, t, layer);
     else if(t->type == LV_DRAW_TASK_TYPE_LINE) build_line(u, cv, t, layer);
     else if(t->type == LV_DRAW_TASK_TYPE_LABEL) build_label(u, cv, t, layer);
+    else if(t->type == LV_DRAW_TASK_TYPE_LETTER) build_letter(u, cv, t, layer);
     else if(t->type == LV_DRAW_TASK_TYPE_IMAGE) build_image(u, cv, t, layer);
     else if(t->type == LV_DRAW_TASK_TYPE_LAYER) build_layer(u, cv, t, layer);
-    /* LETTER: single-glyph path handled via LABEL infrastructure in a later phase */
 }
 
 /* ---- draw unit callbacks -------------------------------------------------- */

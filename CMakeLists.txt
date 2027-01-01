@@ -248,7 +248,12 @@ if(LVJB_PORT STREQUAL "tgui")
     if(NOT LVJB_DRAW_THORVG_GL)
         message(FATAL_ERROR "LVJB_PORT=tgui requires -DLVJB_DRAW_THORVG_GL=ON")
     endif()
-    target_link_libraries(lvjb_port PUBLIC termuxgui android)
+    # NOTE: do NOT link libandroid here. It pulls libandroid_runtime, whose
+    # JNI_OnLoad registers com/android/internal/protolog/ProtoLogNative and aborts
+    # in a standalone JVM (Java demos). The port only uses the AHardwareBuffer*
+    # type via termuxgui + eglGetNativeClientBufferANDROID (EGL ext), no libandroid
+    # function calls, so the link is unnecessary.
+    target_link_libraries(lvjb_port PUBLIC termuxgui)
 endif()
 
 # ---- ThorVG GL draw unit (GPU vector/canvas; LVGL stays pristine) ------------
@@ -468,6 +473,9 @@ if(LVJB_BUILD_TESTS)
         add_executable(bench_tgui native/test/bench_tgui.c)
         target_link_libraries(bench_tgui PRIVATE lvjb_port)
         target_include_directories(bench_tgui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/native/src/draw)
+        add_executable(paint_tgui native/test/paint_tgui.c)
+        target_link_libraries(paint_tgui PRIVATE lvjb_port)
+        target_include_directories(paint_tgui PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/native/src/draw)
     endif()
     if(LVJB_DRAW_THORVG_GL)
         add_executable(test_canvas_image native/test/test_canvas_image.c)

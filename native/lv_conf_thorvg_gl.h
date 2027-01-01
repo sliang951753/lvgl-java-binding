@@ -50,7 +50,7 @@
 #else
 #define LV_USE_OS   LV_OS_NONE      /* binding owns threading in the port */
 #endif
-#define LV_DEF_REFR_PERIOD 33
+#define LV_DEF_REFR_PERIOD 8
 
 /* Widgets exposed by WidgetType (M2 set) */
 #define LV_USE_LABEL    1
@@ -125,13 +125,14 @@
 #define LV_USE_MATRIX 1
 #define LV_USE_THORVG 0
 #define LV_USE_DRAW_THORVG_GL 1
+#define LV_USE_DRAW_SW 0   /* pure ThorVG GL path: SW draw unit compiled out */
 #define LV_DRAW_HAS_VECTOR_SUPPORT 1
 #define LV_USE_THORVG_INTERNAL 0
 /* D1d internal clip: rounded-corner masking of sub-layers needs the complex
  * SW mask engine (lv_draw_mask_rect); explicit per lv_conf discipline. */
-#define LV_DRAW_SW_COMPLEX 1
+#define LV_DRAW_SW_COMPLEX 0
 /* D1e: LINEAR/RADIAL/CONICAL gradients on FILL/TRIANGLE (lv_grad_*_init) */
-#define LV_USE_DRAW_SW_COMPLEX_GRADIENTS 1
+#define LV_USE_DRAW_SW_COMPLEX_GRADIENTS 0
 /* D1e: up to 4 gradient stops on the wire (LVGL default is 2) */
 #define LV_GRADIENT_MAX_STOPS 4
 

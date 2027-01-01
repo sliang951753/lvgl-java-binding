@@ -14,28 +14,33 @@ static double now_sec(void){ struct timespec ts; clock_gettime(CLOCK_MONOTONIC,&
 static void build_scene(lv_obj_t *scr)
 {
     lv_obj_set_style_bg_color(scr, lv_color_hex(0x101820), 0);
+    /* scale the 800x480 design up to the native display so text is readable
+     * (coordinate scaling, not transform_scale: GL build_layer ignores transforms) */
+    int dw = lv_display_get_horizontal_resolution(NULL);
+    float S = (float)dw / 800.0f;
+    #define SX(x) ((int)((x)*S))
     /* row of buttons */
     for(int i=0;i<6;i++){
         lv_obj_t *b=lv_button_create(scr);
-        lv_obj_set_pos(b, 20+i*125, 20); lv_obj_set_size(b,115,55);
+        lv_obj_set_pos(b, SX(20+i*125), SX(20)); lv_obj_set_size(b,SX(115),SX(55));
         lv_obj_set_style_bg_color(b, lv_color_hex(0x30B060+i*0x101010), 0);
         lv_obj_t *l=lv_label_create(b); lv_label_set_text_fmt(l,"Btn %d",i); lv_obj_center(l);
     }
     /* bars + sliders */
     for(int i=0;i<4;i++){
-        lv_obj_t *bar=lv_bar_create(scr); lv_obj_set_pos(bar,20,100+i*40); lv_obj_set_size(bar,500,18);
+        lv_obj_t *bar=lv_bar_create(scr); lv_obj_set_pos(bar,SX(20),SX(100+i*40)); lv_obj_set_size(bar,SX(500),SX(18));
         lv_bar_set_value(bar, 20+i*20, LV_ANIM_OFF);
-        lv_obj_t *sl=lv_slider_create(scr); lv_obj_set_pos(sl,540,100+i*40); lv_obj_set_size(sl,220,18);
+        lv_obj_t *sl=lv_slider_create(scr); lv_obj_set_pos(sl,SX(540),SX(100+i*40)); lv_obj_set_size(sl,SX(220),SX(18));
         lv_slider_set_value(sl, 30+i*15, LV_ANIM_OFF);
     }
     /* labels + textarea + checkbox + switch */
-    lv_obj_t *ta=lv_textarea_create(scr); lv_obj_set_pos(ta,20,280); lv_obj_set_size(ta,360,70);
+    lv_obj_t *ta=lv_textarea_create(scr); lv_obj_set_pos(ta,SX(20),SX(280)); lv_obj_set_size(ta,SX(360),SX(70));
     lv_textarea_set_text(ta,"The quick brown fox jumps over the lazy dog. 0123456789");
-    lv_obj_t *cb=lv_checkbox_create(scr); lv_obj_set_pos(cb,400,285); lv_checkbox_set_text(cb,"Enable");
-    lv_obj_t *sw=lv_switch_create(scr); lv_obj_set_pos(cb,400,320); lv_obj_set_pos(sw,520,320);
+    lv_obj_t *cb=lv_checkbox_create(scr); lv_obj_set_pos(cb,SX(400),SX(285)); lv_checkbox_set_text(cb,"Enable");
+    lv_obj_t *sw=lv_switch_create(scr); lv_obj_set_pos(sw,SX(520),SX(320));
     /* vector artboard via lv_canvas (GL draw unit renders VECTOR tasks) */
     static uint8_t cbuf[340*120*4];
-    lv_obj_t *cv=lv_canvas_create(scr); lv_obj_set_pos(cv,20,370);
+    lv_obj_t *cv=lv_canvas_create(scr); lv_obj_set_pos(cv,SX(20),SX(370));
     lv_canvas_set_buffer(cv,cbuf,340,120,LV_COLOR_FORMAT_ARGB8888);
     lv_canvas_fill_bg(cv,lv_color_hex(0x182028),LV_OPA_COVER);
     lv_layer_t layer; lv_canvas_init_layer(cv,&layer);

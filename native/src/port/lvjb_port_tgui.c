@@ -46,7 +46,7 @@ static void present_init(void)
         "void main(){ gl_Position=vec4(p,0.,1.); vuv=uv; }";
     const char *fs =
         "precision mediump float; varying vec2 vuv; uniform sampler2D tex;"
-        "void main(){ vec4 c=texture2D(tex,vuv); gl_FragColor=vec4(c.b,c.g,c.r,1.0); }";
+        "void main(){ vec4 c=texture2D(tex,vuv); gl_FragColor=vec4(c.rgb,1.0); }";
     GLuint v=glCreateShader(GL_VERTEX_SHADER); glShaderSource(v,1,&vs,NULL); glCompileShader(v);
     GLuint f=glCreateShader(GL_FRAGMENT_SHADER); glShaderSource(f,1,&fs,NULL); glCompileShader(f);
     g_prog=glCreateProgram();
@@ -60,29 +60,51 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
 {
     int tw=0, th=0;
     GLuint tex = lv_draw_thorvg_gl_display_texture(&tw,&th);
-    GLuint src = (tex && tw==g_w && th==g_h) ? tex : 0;
-    GLuint tmp = 0;
-    if (!src) {
-        glGenTextures(1,&tmp); glBindTexture(GL_TEXTURE_2D,tmp);
+    if (tex && tw==g_w && th==g_h) {
+        /* Zero-copy: display FBO is already in HB orientation/color (GL render =
+         * V-flip+R/B-swap of the CPU staging path; present shader is self-inverse),
+         * so a plain 1:1 blit is correct (no shader swap/flip). */
+        GLuint rf; glGenFramebuffers(1,&rf); glBindFramebuffer(GL_READ_FRAMEBUFFER,rf);
+        glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,tex,0);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER,g_fbo);
+        glBlitFramebuffer(0,0,tw,th, 0,0,g_w,g_h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER,0); glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);
+        glDeleteFramebuffers(1,&rf);
+    } else {
+        GLuint tmp; glGenTextures(1,&tmp); glBindTexture(GL_TEXTURE_2D,tmp);
         glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,g_w,g_h,0,GL_RGBA,GL_UNSIGNED_BYTE,px);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
-        src = tmp;
+        glBindFramebuffer(GL_FRAMEBUFFER,g_fbo);
+        glViewport(0,0,g_w,g_h);
+        glDisable(GL_DEPTH_TEST); glDisable(GL_BLEND); glDisable(GL_SCISSOR_TEST);
+        glUseProgram(g_prog);
+        glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D,tmp);
+        glUniform1i(g_u_tex,0);
+        float verts[]={ -1,-1,0,1,  1,-1,1,1,  -1,1,0,0,  1,1,1,0 };
+        glEnableVertexAttribArray(0); glEnableVertexAttribArray(1);
+        glVertexAttribPointer(0,2,GL_FLOAT,GL_FALSE,16,verts);
+        glVertexAttribPointer(1,2,GL_FLOAT,GL_FALSE,16,verts+2);
+        glDrawArrays(GL_TRIANGLE_STRIP,0,4);
+        glDisableVertexAttribArray(0); glDisableVertexAttribArray(1);
+        glBindFramebuffer(GL_FRAMEBUFFER,0);
+        glDeleteTextures(1,&tmp);
     }
-    glBindFramebuffer(GL_FRAMEBUFFER,g_fbo);
-    glViewport(0,0,g_w,g_h);
-    glDisable(GL_DEPTH_TEST); glDisable(GL_BLEND); glDisable(GL_SCISSOR_TEST);
-    glUseProgram(g_prog);
-    glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D,src);
-    glUniform1i(g_u_tex,0);
-    float verts[]={ -1,-1,0,1,  1,-1,1,1,  -1,1,0,0,  1,1,1,0 };
-    glEnableVertexAttribArray(0); glEnableVertexAttribArray(1);
-    glVertexAttribPointer(0,2,GL_FLOAT,GL_FALSE,16,verts);
-    glVertexAttribPointer(1,2,GL_FLOAT,GL_FALSE,16,verts+2);
-    glDrawArrays(GL_TRIANGLE_STRIP,0,4);
-    glDisableVertexAttribArray(0); glDisableVertexAttribArray(1);
-    glBindFramebuffer(GL_FRAMEBUFFER,0);
-    if (tmp) glDeleteTextures(1,&tmp);
+    if(getenv("LVJB_TGUI_DUMP")){
+        static int cnt=0;
+        cnt++;
+        if(cnt==2){
+            glBindFramebuffer(GL_FRAMEBUFFER,g_fbo);
+            uint8_t *hb=malloc((size_t)g_w*g_h*4);
+            glReadPixels(0,0,g_w,g_h,GL_RGBA,GL_UNSIGNED_BYTE,hb);
+            FILE *fp=fopen(getenv("LVJB_TGUI_DUMP"),"wb");
+            if(fp){ fprintf(fp,"P6\n%d %d\n255\n",g_w,g_h);
+                for(int y=g_h-1;y>=0;y--) for(int x=0;x<g_w;x++){ uint8_t *q=hb+((size_t)y*g_w+x)*4; fputc(q[0],fp);fputc(q[1],fp);fputc(q[2],fp); }
+                fclose(fp); fprintf(stderr,"HB FBO dumped\n"); }
+            free(hb);
+            glBindFramebuffer(GL_FRAMEBUFFER,0);
+        }
+    }
     tgui_surface_view_set_buffer(g_c,g_a,g_sv,&g_hb);
     lv_display_flush_ready(disp);
 }
