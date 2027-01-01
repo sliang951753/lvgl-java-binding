@@ -11,7 +11,7 @@
  * Must come BEFORE the include guard: lv_conf_internal.h checks
  * LV_CONF_H-defined-ness only via #ifndef at include time. */
 #if defined(LVJB_PORT_SDL) && LVJB_PORT_SDL
-#define LV_USE_SDL 1
+#define LV_USE_SDL 0
 #if defined(LVJB_SDL_HEADER_FLAT) && LVJB_SDL_HEADER_FLAT
 #define LV_SDL_INCLUDE_PATH <SDL.h>
 #endif

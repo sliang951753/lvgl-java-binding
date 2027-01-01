@@ -29,3 +29,4 @@ java/src/main/java/**/generated/
 *.pyc
 build/cm-gl/
 native/test/gl_smoke
+build/cm-sdl-egl/
