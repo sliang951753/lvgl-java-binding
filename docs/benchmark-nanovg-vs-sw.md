@@ -122,10 +122,66 @@ order-safe paint batching (z-order risk for overlapping shapes) or a binding pat
 renders artboards without `lv_canvas` (the widget-based `shadow` scene already shows
 NanoVG winning 1.8-2.3x with no canvas readback).
 
+## Re-analysis (corrected): why GL is slower than SW on op-heavy scenes
+
+Premise correction: GfxBench uses `El.canvas()` = VECTOR(10) → `lv_draw_vector`, which is
+**GPU-direct with NO readback** on NanoVG (confirmed: `lvjb_vector.c` has no
+`lv_canvas`/`finish_layer`/readback; headless flush is `glFinish` only, readback deferred to
+dump). LVGL dispatch confirms NanoVG renders these vector tasks: task starts
+`preference_score=100`; NanoVG `evaluate` claims at 80 (`if>80`), SW only claims `if>=100`,
+so once NanoVG lowers to 80 SW cannot take it. The earlier "readback fix improved transform"
+was thermal noise (SW drifted too). The real gap is **per-shape GL render cost**, source:
+
+1. **Multi-pass stencil AA per fill** (`nanovg_gl.h`): `glnvg__fill` (concave paths) does a
+   stencil pass (`glDrawArrays TRIANGLE_FAN` per path) + AA fringe pass (`TRIANGLE_STRIP`
+   per path) + fill pass (`TRIANGLE_STRIP`) = **3+ draw calls per shape**, plus heavy stencil
+   state churn (`glEnable/glStencilFunc/glStencilOp/glColorMask` per shape). `glnvg__convexFill`
+   (convex) is lighter: fill + fringe = 2 draws, no stencil.
+2. **Per-flush buffer uploads**: `glnvg__renderFlush` does `glBufferData` for uniforms AND
+   vertices (`GL_STREAM_DRAW`) every flush, plus `glBindBuffer/glEnableVertexAttribArray/
+   glUseProgram`. Each `nvgFill` flushes (paint change) → 400 unique-paint shapes ≈ 400
+   flushes ≈ thousands of GL calls + GPU memory transfers.
+3. **Per-shape CPU work**: `nvgSave/Restore` (state stack copy), `lv_path_to_nvg` (path
+   conversion + bounds), `nvg__flattenPaths` + `nvg__expandFill` (AA fringe geometry) per fill.
+4. **No batching with unique paints**: NanoVG accumulates paths until paint change; the
+   benchmark gives every shape a unique gradient → one flush per shape, cannot batch.
+5. **`glFinish` per frame** (headless port): full GPU pipeline sync; SW has none.
+
+**ThorVG (SW)** rasterizes shapes straight into the CPU buffer with SIMD scanline rendering —
+no GL driver overhead, no stencil passes, no buffer uploads, efficient batching/caching. For
+many small unique-paint shapes this is fundamentally faster than NanoVG's GL multi-pass.
+
+**GPU wins pixel-bound work** (gradient/shadow): fill-rate dominated, GPU parallelism beats
+CPU despite draw-call overhead; shadow blur is GPU-friendly. Hence grad NanoVG 1.6x, shadow
+1.8-2.3x, but transform/text/mixed SW 1.3-3x.
+
+## Solutions (feasibility-ranked)
+
+1. **Workload-aware backend selection (recommended, practical).** GL is not universally
+   faster; route by content. Op-heavy / many-unique-paint artboards → SW (ThorVG); pixel-heavy
+   (gradient/shadow/blur) → NanoVG. The binding can pick the backend per artboard (or per
+   scene) instead of forcing GL everywhere. Caveat: with both units compiled, LVGL preference
+   score always lets NanoVG claim vector tasks, so forcing SW needs either a SW-only build for
+   that artboard or a score/dispatch override — design needed.
+2. **Reduce NanoVG per-shape passes (modest).** Disable `NVG_ANTIALIAS` removes the fringe
+   pass (fewer draws, quality tradeoff); ensure convex shapes hit `glnvg__convexFill` (2 draws,
+   no stencil) instead of `glnvg__fill` (3-pass). Cache/reuse vertex buffers for static
+   geometry to cut `glBufferData`. These trim constant factors but the per-paint flush remains.
+3. **Paint-sort batching (situational).** Sort non-overlapping shapes by paint so NanoVG
+   batches them into fewer flushes. Does NOT help the benchmark (every paint unique) and risks
+   z-order for overlapping shapes; only useful when many shapes share fills.
+4. **Async rendering / reduce `glFinish`.** Remove the per-frame full sync where timing
+   permits; helps latency, not the draw-call count.
+
+**Conclusion:** for op-heavy unique-paint vector scenes, SW (ThorVG CPU) is fundamentally
+faster than NanoVG's stencil multi-pass GL; the right answer is workload-aware backend
+selection, not forcing GL. NanoVG's clear wins are pixel-bound gradient/shadow/blur.
+
 ## Takeaway
 
-NanoVG is **not a drop-in win** for this binding today: the `lv_canvas` GPU→CPU row-by-row
-readback dominates canvas scenes, and per-shape GL overhead hurts op-heavy scenes. GPU
-wins clearly only for pixel-bound fills (gradient/shadow), especially at high resolution.
-To realize GPU benefit broadly: eliminate the per-row readback (LVGL), reduce per-shape GL
-state, and/or render full-screen vector artboards without `lv_canvas`.
+NanoVG is **not a drop-in win**: it wins pixel-bound fills (gradient/shadow, especially at
+high resolution) but loses op-heavy many-unique-paint scenes to ThorVG's CPU raster because of
+per-shape multi-pass stencil GL overhead. The `lv_canvas` row-by-row readback (fixed in step 1)
+only affects the CANVAS(40) buffered/export path and snapshot, NOT `El.canvas()` (VECTOR,
+already GPU-direct). Realize GPU benefit by workload-aware backend selection + reducing
+per-shape GL passes, not by forcing GL everywhere.
