@@ -7,9 +7,9 @@ set(CMAKE_CXX_STANDARD 14)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 # ---- Options ---------------------------------------------------------------
-set(LVJB_PORT "headless" CACHE STRING "Platform backend: headless | sdl | sdl_egl | win32")
-set_property(CACHE LVJB_PORT PROPERTY STRINGS headless sdl sdl_egl win32)
-set(_lvjb_valid_ports headless sdl sdl_egl win32)
+set(LVJB_PORT "headless" CACHE STRING "Platform backend: headless | sdl | sdl_egl | tgui | win32")
+set_property(CACHE LVJB_PORT PROPERTY STRINGS headless sdl sdl_egl tgui win32)
+set(_lvjb_valid_ports headless sdl sdl_egl tgui win32)
 if(NOT LVJB_PORT IN_LIST _lvjb_valid_ports)
     message(FATAL_ERROR "Unknown LVJB_PORT='${LVJB_PORT}'. Expected one of: ${_lvjb_valid_ports}")
 endif()
@@ -26,6 +26,8 @@ option(LVJB_FETCH_SDL2 "Build SDL2 from source via FetchContent instead of pkg-c
 include(FetchContent)
 if(LVJB_PORT STREQUAL "sdl" OR LVJB_PORT STREQUAL "sdl_egl")
     add_compile_definitions(LVJB_PORT_SDL=1)
+    # LVGL's lv_sdl_sw.c uses aligned_alloc (C11); expose it on bionic.
+    add_compile_definitions(_GNU_SOURCE _ISOC11_SOURCE)
     if(LVJB_FETCH_SDL2)
         add_compile_definitions(LVJB_SDL_HEADER_FLAT=1)
         set(LV_USE_PKG_CONFIG_SDL2 OFF CACHE BOOL "" FORCE)
@@ -169,6 +171,10 @@ FetchContent_Declare(
 #    SOURCE_DIR     ${CMAKE_CURRENT_SOURCE_DIR}/build/lvgl-961  # reuse local checkout if present
 )
 FetchContent_MakeAvailable(lvgl)
+if(LVJB_PORT STREQUAL "sdl" OR LVJB_PORT STREQUAL "sdl_egl")
+    # lv_sdl_sw.c uses aligned_alloc (C11); LVGL defaults to C99 which hides it.
+    set_target_properties(lvgl PROPERTIES C_STANDARD 11)
+endif()
 if(LVJB_FETCH_FREETYPE)
     # lv_freetype.c needs <ft2build.h>; static lvgl carries the link dep on
     # to every consumer as $<LINK_ONLY:freetype>.
@@ -237,6 +243,12 @@ if(LVJB_PORT STREQUAL "sdl" OR LVJB_PORT STREQUAL "sdl_egl")
 endif()
 if(LVJB_PORT STREQUAL "sdl_egl" AND NOT LVJB_DRAW_THORVG_GL)
     message(FATAL_ERROR "LVJB_PORT=sdl_egl requires -DLVJB_DRAW_THORVG_GL=ON")
+endif()
+if(LVJB_PORT STREQUAL "tgui")
+    if(NOT LVJB_DRAW_THORVG_GL)
+        message(FATAL_ERROR "LVJB_PORT=tgui requires -DLVJB_DRAW_THORVG_GL=ON")
+    endif()
+    target_link_libraries(lvjb_port PUBLIC termuxgui android)
 endif()
 
 # ---- ThorVG GL draw unit (GPU vector/canvas; LVGL stays pristine) ------------
@@ -450,6 +462,8 @@ if(LVJB_BUILD_TESTS)
         add_executable(sdl_egl_smoke native/test/sdl_egl_smoke.c)
         target_link_libraries(sdl_egl_smoke PRIVATE lvjb_port)
     endif()
+    add_executable(bench_widgets native/test/bench_widgets.c)
+    target_link_libraries(bench_widgets PRIVATE lvjb_port)
     if(LVJB_HEADLESS_NANOVG)
         target_link_libraries(test_bridge PRIVATE /system/lib64/libEGL.so /system/lib64/libGLESv2.so)
     endif()

@@ -67,6 +67,12 @@ static void sdl_deinit(void)
 static const lvjb_port port_sdl = { sdl_init, sdl_run, sdl_deinit };
 const lvjb_port *lvjb_port_get(void) { return &port_sdl; }
 
+/* Headless-only test hooks: no-op stubs (bridge references them). */
+void lvjb_port_headless_set_flush_probe(lvjb_flush_probe cb) { (void)cb; }
+int lvjb_port_headless_get_pixel(int x, int y, unsigned int *argb)
+{ (void)x; (void)y; (void)argb; return -1; }
+int lvjb_port_headless_dump_ppm(const char *path) { (void)path; return -1; }
+
 void lvjb_port_set_cursor(int shape)
 {
     static SDL_Cursor *s_cursors[8];

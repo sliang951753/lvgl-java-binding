@@ -30,3 +30,5 @@ java/src/main/java/**/generated/
 build/cm-gl/
 native/test/gl_smoke
 build/cm-sdl-egl/
+build/cm-tgui/
+build/cm-sdl-sw/
