@@ -85,10 +85,46 @@ tvg_canvas_sync(c);
 - Build: ThorVG GL needs GLES headers/libs (already linked for NanoVG port).
 - License: ThorVG MIT (compatible).
 
+## ThorVG GL backend limitations (verified against ThorVG 1.2 C API + releases)
+
+Feature parity: v1.0 officially declares WebGL/GL and WebGPU **production-ready with full
+feature parity** with the CPU backend ("all ThorVG Canvas capabilities, same visual quality").
+GL supports linear/radial/**conic** gradients (N stops), stroke **dash**/cap/join/miter/trim,
+17 blend methods, 11 mask methods, clip, Gaussian/motion blur, drop shadow, tint/tritone,
+text. **Every NanoVG gap is covered.** The SVG "unsupported" list (animation/interactivity/
+multimedia) is engine-wide, not GL-specific.
+
+GL-specific caveats (NOT feature gaps, but integration/perf differences vs SW):
+1. **Color space restricted**: `tvg_glcanvas_set_target` "only allows `TVG_COLORSPACE_ABGR8888S`
+   as `GL_RGBA8`" (straight alpha, BGRA byte order). SW supports ABGR8888/ARGB8888/ABGR8888S/
+   ARGB8888S. LVGL uses ARGB8888 (premultiplied) → the draw unit must swizzle + premultiply
+   on readback/composite. Manageable, but a real conversion step.
+2. **No smart render**: `tvg_glcanvas_create` "does not support `TVG_ENGINE_OPTION_SMART_RENDER`
+   (ignored)". SW partial redraw benefits static UI; GL full-redraws the canvas. Note LVGL has
+   its own display-level invalidation/partial redraw, so ThorVG-level smart render is partly
+   redundant — but within a single vector artboard GL redraws everything.
+3. **Blending needs an intermediate target** (issue #1917): SW reads the destination buffer
+   directly; GL composites via an extra render target/blit (v1.1.4 accelerated common blend
+   modes; `EXT_shader_framebuffer_fetch` can avoid the extra pass where available).
+4. **Maturity**: GL is production-ready (v1.0+) but SW is the reference implementation; GL
+   quality fixes are ongoing (single-stop gradients, dashed joins, blur sampling). Validate
+   on Adreno 750 early.
+5. **WebGPU is the flagship** (full parity + ~1.8× GL throughput) but requires compute/Vulkan-
+   class API — **not available via GLES** on Adreno, so GL is the GLES-compatible choice.
+
+### Can GL perfectly replace SW?
+- **Functionally: yes** — full feature parity (v1.0+), all vector features the binding uses.
+- **Not a 100% drop-in**: color-space conversion (ABGR8888S↔ARGB8888), no ThorVG-level partial
+  redraw, blending intermediate target. These are integration/perf caveats, not missing features.
+- Net: GL can replace SW for the binding's vector rendering with a conversion shim + acceptance
+  of full-artboard redraw; SW remains the fallback for no-EGL and as the quality reference.
+
 ## Conclusion
+
 **ThorVG GL is the only candidate that delivers perfect SW feature parity by construction**
 (same engine, GL rasterizer), with mature GPU performance that beats Skia and a GLES 3.0
 requirement the Adreno 750 meets. The work is a ThorVG upgrade + a new `lv_draw_thorvg_gl`
 draw unit mirroring the SW vector path, not a from-scratch renderer. Skia/custom/NanoVG-extend
 are inferior on parity, effort, or performance ceiling; Vello/WebGPU need an API the target
-GPU does not expose via GLES.
+GPU does not expose via GLES. The GL caveats (color space, no smart render, blending target)
+are integration concerns to handle in the draw unit, not feature blockers.
