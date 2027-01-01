@@ -15,6 +15,11 @@ if(NOT LVJB_PORT IN_LIST _lvjb_valid_ports)
 endif()
 # EGL/GLES driver selection: sdl_egl runs on SDL's windowing (Mesa on X11),
 # headless GL / Termux:GUI use the system Adreno driver.
+# On-screen ports get the LVGL bottom-right perf overlay; the headless baseline
+# keeps it off because it perturbs the pixel-golden readback tests.
+if(LVJB_PORT STREQUAL "sdl" OR LVJB_PORT STREQUAL "sdl_egl" OR LVJB_PORT STREQUAL "tgui")
+    add_compile_definitions(LVJB_PERF_OVERLAY=1)
+endif()
 if(LVJB_PORT STREQUAL "sdl_egl")
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(LVJB_EGL REQUIRED IMPORTED_TARGET egl glesv2)
@@ -484,6 +489,17 @@ if(LVJB_BUILD_TESTS)
     endif()
     if(LVJB_HEADLESS_NANOVG)
         target_link_libraries(test_bridge PRIVATE /system/lib64/libEGL.so /system/lib64/libGLESv2.so)
+    endif()
+    # Clip conformance: identical source/assertions on the SW and GL headless
+    # ports, so a GPU draw unit that ignores lv_draw_task_t::clip_area fails the
+    # same test the SW renderer passes. Also dumps a PPM for cross-path diffing.
+    if(LVJB_PORT STREQUAL "headless")
+        add_executable(test_clip native/test/test_clip.c)
+        target_link_libraries(test_clip PRIVATE lvjb_port)
+        if(LVJB_DRAW_THORVG_GL OR LVJB_HEADLESS_NANOVG)
+            target_link_libraries(test_clip PRIVATE ${LVJB_EGL_LIBS})
+        endif()
+        add_test(NAME clip_conformance COMMAND test_clip clip_${LVJB_PORT})
     endif()
     # D1c: flush-area probe exists only in the headless port
     if(LVJB_PORT STREQUAL "headless")

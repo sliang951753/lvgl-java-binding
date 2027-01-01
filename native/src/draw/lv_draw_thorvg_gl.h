@@ -24,6 +24,11 @@ void lv_draw_thorvg_gl_init(void);
  * display layer's FBO texture and blit it to the presentable surface (GPU->GPU). */
 void lv_draw_thorvg_gl_set_display_buf(const void * data);
 unsigned int lv_draw_thorvg_gl_display_texture(int * w, int * h);
+/* True (once) if the display FBO was redrawn since the last call. LVGL's flush_cb
+ * can run BEFORE the draw unit's final display flush of a refresh, so the last
+ * content would never reach the surface and an idle app stays blank. The port
+ * polls this from its event timer to present that trailing flush. */
+int lv_draw_thorvg_gl_display_dirty(void);
 
 #endif /*LV_USE_DRAW_THORVG_GL*/
 

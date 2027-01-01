@@ -20,6 +20,8 @@
 #include <string.h>
 #include <stdlib.h>
 #include <math.h>
+#include <time.h>
+#include <stdio.h>
 #include "draw/lv_draw_rect.h"
 #include "draw/lv_draw_arc.h"
 #include "draw/lv_draw_line.h"
@@ -50,6 +52,14 @@ static lv_draw_thorvg_gl_unit_t * g_unit;
  * Its FBO texture is blitted to the presentable surface by the port. */
 static const void * g_display_buf = NULL;
 static GLuint g_display_tex = 0;
+static int g_display_dirty = 0;
+
+int lv_draw_thorvg_gl_display_dirty(void)
+{
+    int d = g_display_dirty;
+    g_display_dirty = 0;
+    return d;
+}
 static int32_t g_display_w = 0, g_display_h = 0;
 
 void lv_draw_thorvg_gl_set_display_buf(const void * data){ g_display_buf = data; }
@@ -63,6 +73,24 @@ unsigned int lv_draw_thorvg_gl_display_texture(int * w, int * h)
 
 /* ---- small helpers -------------------------------------------------------- */
 typedef struct { float x, y, w, h; } tvg_rect_t;
+
+/* Per-task clip. LVGL snapshots the layer clip into lv_draw_task_t::clip_area at
+ * task creation and explicitly warns NOT to read layer->_clip_area while drawing
+ * (it changes as later tasks are added, e.g. a child clipped to its parent). One
+ * batch therefore carries tasks with DIFFERENT clips, so a single canvas viewport
+ * cannot express them: attach a rectangular ThorVG clipper to each paint. */
+static struct { float x, y, w, h; int active; } g_task_clip;
+
+static void gl_add(Tvg_Canvas cv, Tvg_Paint paint)
+{
+    if(g_task_clip.active && paint) {
+        Tvg_Paint cl = tvg_shape_new();
+        tvg_shape_append_rect(cl, g_task_clip.x, g_task_clip.y,
+                              g_task_clip.w, g_task_clip.h, 0, 0, true);
+        tvg_paint_set_clip(paint, cl);
+    }
+    tvg_canvas_add(cv, paint);
+}
 
 static void area_to_rect(tvg_rect_t * r, const lv_area_t * a)
 {
@@ -253,7 +281,7 @@ static void subtask_cb(void * ctx, const lv_vector_path_t * path, const lv_vecto
         tvg_paint_set_blend_method(obj, blend_to_tvg(dsc->blend_mode));
     }
     tvg_paint_set_opacity(obj, st->opa);
-    tvg_canvas_add(st->canvas, obj);
+    gl_add(st->canvas, obj);
 }
 
 /* ---- FBO management ------------------------------------------------------- */
@@ -275,13 +303,122 @@ static void ensure_fbo(lv_draw_thorvg_gl_unit_t * u, int32_t w, int32_t h)
 /* ---- per-layer persistent FBO + GPU-to-GPU compositing -------------------- */
 typedef struct { GLuint fbo, tex; int32_t w, h; } gl_fbo_t;
 
+/* Canvas cache keyed by target FBO. A ThorVG GlRenderer compiles+links ~10 shader
+ * programs in its constructor and deletes them in its destructor, so creating a
+ * canvas per frame costs 20-30ms of pure shader relinking (measured: draw 20-32ms
+ * for only 5 paints, sync 0.5ms). Reuse the canvas while its target is unchanged
+ * and just drop the previous frame's paints. */
+typedef struct { GLuint fbo; int32_t w, h; Tvg_Canvas cv; } canvas_slot_t;
+#define GL_CANVAS_SLOTS 4
+static canvas_slot_t g_canvas_slots[GL_CANVAS_SLOTS];
+static int g_canvas_rr;
+
+static void canvas_invalidate(GLuint fbo)
+{
+    if(!fbo) return;
+    for(int i = 0; i < GL_CANVAS_SLOTS; i++) {
+        if(g_canvas_slots[i].fbo == fbo && g_canvas_slots[i].cv) {
+            tvg_canvas_destroy(g_canvas_slots[i].cv);
+            g_canvas_slots[i].cv = NULL; g_canvas_slots[i].fbo = 0;
+        }
+    }
+}
+
+/* vx,vy,vw,vh = LVGL's _clip_area in layer-local coords. LVGL emits tasks whose
+ * geometry can span the whole screen while only _clip_area is dirty; the SW
+ * renderer clips them, so we MUST too — otherwise a background FILL repaints the
+ * entire display FBO and erases everything outside the dirty region (toolbar
+ * wiped when the canvas is dragged over it, blank Inspector, missing top bar).
+ * set_viewport must precede remove/add (canvas status must be Synced). */
+static Tvg_Canvas canvas_acquire(GLuint fbo, int32_t w, int32_t h,
+                                 int32_t vx, int32_t vy, int32_t vw, int32_t vh)
+{
+    for(int i = 0; i < GL_CANVAS_SLOTS; i++) {
+        canvas_slot_t * s = &g_canvas_slots[i];
+        if(s->cv && s->fbo == fbo && s->w == w && s->h == h) {
+            if(vw > 0 && vh > 0) tvg_canvas_set_viewport(s->cv, vx, vy, vw, vh);
+            tvg_canvas_remove(s->cv, NULL);   /* drop last frame's paints */
+            return s->cv;
+        }
+    }
+    int idx = -1;
+    for(int i = 0; i < GL_CANVAS_SLOTS; i++) if(!g_canvas_slots[i].cv) { idx = i; break; }
+    if(idx < 0) {
+        idx = g_canvas_rr++ % GL_CANVAS_SLOTS;
+        tvg_canvas_destroy(g_canvas_slots[idx].cv);
+        g_canvas_slots[idx].cv = NULL; g_canvas_slots[idx].fbo = 0;
+    }
+    Tvg_Canvas cv = tvg_glcanvas_create(TVG_ENGINE_OPTION_DEFAULT);
+    if(!cv) return NULL;
+    /* NULL display/surface: use the already-current EGL context. */
+    tvg_glcanvas_set_target(cv, NULL, NULL, eglGetCurrentContext(), (int32_t)fbo, w, h,
+                            TVG_COLORSPACE_ABGR8888S);
+    if(vw > 0 && vh > 0) tvg_canvas_set_viewport(cv, vx, vy, vw, vh);
+    g_canvas_slots[idx].fbo = fbo; g_canvas_slots[idx].w = w;
+    g_canvas_slots[idx].h = h; g_canvas_slots[idx].cv = cv;
+    return cv;
+}
+
+/* Live FBO count: LVGL frees layers without notifying the draw unit, so every
+ * transient layer (dropdown menu, shadow, transform) must have its GPU FBO
+ * released at the point its content is consumed, else GPU memory is exhausted
+ * and new FBOs come out incomplete -> blank screen / disappearing icons. */
+static int g_live_fbos;
+static int g_total_fbos;
+/* per-frame phase timing (LVJB_GL_TIME=1) */
+static double g_t_start, g_t_render, g_t_draw, g_t_read, g_t_sync, g_t_create;
+static int g_n_tasks;
+static double gl_now_ms(void){ struct timespec ts; clock_gettime(CLOCK_MONOTONIC,&ts); return ts.tv_sec*1000.0+ts.tv_nsec/1e6; }
+static void fbo_release(gl_fbo_t * f)
+{
+    if(!f) return;
+    if(f->fbo) {
+        canvas_invalidate(f->fbo);
+        glDeleteFramebuffers(1, &f->fbo); glDeleteTextures(1, &f->tex); g_live_fbos--;
+    }
+    free(f);
+}
+
+/* ONE FBO shared by every layer that renders into the display buffer. LVGL splits
+ * large dirty areas into tile_layers: distinct lv_layer_t objects that all carry
+ * buf_area = full screen and draw_buf = the display buffer. Keying the FBO on the
+ * layer would give each tile its own full-screen FBO holding only that tile's
+ * strip, and flush_layer would publish the LAST one as the display texture ->
+ * everything outside that strip goes blank (white startup, vanishing icons,
+ * empty Inspector). Key it on the display buffer instead. */
+static gl_fbo_t g_disp_fbo;
+static gl_fbo_t * display_fbo(int32_t w, int32_t h)
+{
+    gl_fbo_t * f = &g_disp_fbo;
+    if(f->fbo && f->w == w && f->h == h) return f;
+    if(f->fbo) {
+        canvas_invalidate(f->fbo);
+        glDeleteFramebuffers(1, &f->fbo); glDeleteTextures(1, &f->tex);
+        f->fbo = f->tex = 0; g_live_fbos--;
+    }
+    glGenTextures(1, &f->tex);
+    glBindTexture(GL_TEXTURE_2D, f->tex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glGenFramebuffers(1, &f->fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, f->fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, f->tex, 0);
+    glClearColor(0, 0, 0, 0); glClear(GL_COLOR_BUFFER_BIT);
+    g_live_fbos++; g_total_fbos++;
+    f->w = w; f->h = h;
+    return f;
+}
+
 static gl_fbo_t * layer_fbo(lv_layer_t * layer, int32_t w, int32_t h)
 {
     gl_fbo_t * f = (gl_fbo_t *)layer->user_data;
     if(f && f->w == w && f->h == h) return f;
     if(!f) { f = calloc(1, sizeof(gl_fbo_t)); layer->user_data = f; }
     if(f->fbo && (f->w != w || f->h != h)) {
+        canvas_invalidate(f->fbo);
         glDeleteFramebuffers(1, &f->fbo); glDeleteTextures(1, &f->tex); f->fbo = f->tex = 0;
+        g_live_fbos--;
     }
     if(!f->fbo) {
         glGenTextures(1, &f->tex);
@@ -293,6 +430,7 @@ static gl_fbo_t * layer_fbo(lv_layer_t * layer, int32_t w, int32_t h)
         glBindFramebuffer(GL_FRAMEBUFFER, f->fbo);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, f->tex, 0);
         glClearColor(0, 0, 0, 0); glClear(GL_COLOR_BUFFER_BIT);
+        g_live_fbos++; g_total_fbos++;
     }
     f->w = w; f->h = h;
     return f;
@@ -345,18 +483,18 @@ static void composite_fbo(gl_fbo_t * child, const lv_area_t * coords, int32_t pa
  * once, then accumulate all task paints until flush_layer(). */
 static void start_layer(lv_draw_thorvg_gl_unit_t * u, lv_layer_t * layer)
 {
+    double _t0 = gl_now_ms();
     lv_draw_buf_t * db = layer->draw_buf;
     int32_t w = lv_area_get_width(&layer->buf_area);
     int32_t h = lv_area_get_height(&layer->buf_area);
     u->layer_w = w; u->layer_h = h; u->current_layer = layer;
-    gl_fbo_t * lf = layer_fbo(layer, w, h);
-    glBindFramebuffer(GL_FRAMEBUFFER, lf->fbo);
-    glViewport(0, 0, w, h);
-
     /* Zero-copy display layer: its FBO already holds the previous frame on GPU
      * (ThorVG GL does not clear the target), so skip the costly CPU swizzle +
      * re-upload of the whole draw_buf as background. */
     int is_display = (db && g_display_buf && db->data == g_display_buf);
+    gl_fbo_t * lf = is_display ? display_fbo(w, h) : layer_fbo(layer, w, h);
+    glBindFramebuffer(GL_FRAMEBUFFER, lf->fbo);
+    glViewport(0, 0, w, h);
     size_t need = (size_t)w * h * 4;
     if(need > u->readback_cap) { free(u->readback); u->readback = malloc(need); u->readback_cap = u->readback ? need : 0; }
     if(!is_display && u->readback && db && db->data) {
@@ -370,12 +508,12 @@ static void start_layer(lv_draw_thorvg_gl_unit_t * u, lv_layer_t * layer)
             }
         }
     }
-    u->canvas = tvg_glcanvas_create(TVG_ENGINE_OPTION_DEFAULT);
+    double _tc = gl_now_ms();
+    /* Full-target viewport: clipping is per task (see gl_add), because one batch
+     * mixes tasks with different clip_areas. */
+    u->canvas = canvas_acquire(lf->fbo, w, h, 0, 0, w, h);
+    g_t_create += gl_now_ms() - _tc;
     if(!u->canvas) return;
-    EGLContext ctx = eglGetCurrentContext();
-    /* NULL display/surface: use the already-current EGL context (passing the
-     * handles makes ThorVG re-makeCurrent and fail with INSUFFICIENT_CONDITION). */
-    tvg_glcanvas_set_target(u->canvas, NULL, NULL, ctx, (int32_t)lf->fbo, w, h, TVG_COLORSPACE_ABGR8888S);
     if(!is_display && u->readback) {
         Tvg_Paint bg = tvg_picture_new();
         if(tvg_picture_load_raw(bg, (const uint32_t *)u->readback, w, h, TVG_COLORSPACE_ABGR8888S, true) == TVG_RESULT_SUCCESS) {
@@ -383,6 +521,7 @@ static void start_layer(lv_draw_thorvg_gl_unit_t * u, lv_layer_t * layer)
             tvg_canvas_add(u->canvas, bg);
         } else tvg_paint_unref(bg, true);
     }
+    g_t_start += gl_now_ms() - _t0;
 }
 
 /* Draw all accumulated paints once, read back once into the layer draw_buf. */
@@ -391,19 +530,33 @@ static void flush_layer(lv_draw_thorvg_gl_unit_t * u)
     if(!u->canvas || !u->current_layer) { u->canvas = NULL; u->current_layer = NULL; return; }
     lv_layer_t * layer = u->current_layer;
     int32_t w = u->layer_w, h = u->layer_h;
-    if(tvg_canvas_draw(u->canvas, false) == TVG_RESULT_SUCCESS) tvg_canvas_sync(u->canvas);
-    tvg_canvas_destroy(u->canvas);
+    double _td = gl_now_ms();
+    int _ok = (tvg_canvas_draw(u->canvas, false) == TVG_RESULT_SUCCESS);
+    g_t_draw += gl_now_ms() - _td;
+    double _ts = gl_now_ms();
+    if(_ok) tvg_canvas_sync(u->canvas);
+    g_t_sync += gl_now_ms() - _ts;
+    /* Keep the canvas alive (cached by target FBO) so its shader programs are
+     * not recompiled next frame; paints are cleared on the next acquire. */
     u->canvas = NULL;
     lv_draw_buf_t * db = layer->draw_buf;
-    gl_fbo_t * lf = (gl_fbo_t *)layer->user_data;
+    int is_display = (db && g_display_buf && db->data == g_display_buf);
+    /* Display-buffer layers (incl. LVGL tile_layers) all share ONE display FBO. */
+    gl_fbo_t * lf = is_display ? &g_disp_fbo : (gl_fbo_t *)layer->user_data;
     /* Zero-copy: the display layer stays on GPU; expose its FBO texture for the
      * port to blit, skip the CPU readback entirely. */
-    if(db && g_display_buf && db->data == g_display_buf && lf) {
+    if(is_display && lf->fbo) {
         g_display_tex = lf->tex; g_display_w = w; g_display_h = h;
+        g_display_dirty = 1;
         u->current_layer = NULL;
+        if(getenv("LVJB_GL_FBO_DBG")) fprintf(stderr,"GLFBOS live=%d total=%d\n", g_live_fbos, g_total_fbos);
+        if(getenv("LVJB_GL_TIME")) fprintf(stderr,"GLTIME tasks=%d create=%.1f start=%.1f render=%.1f draw=%.1f sync=%.1f read=%.1f\n",
+            g_n_tasks, g_t_create, g_t_start, g_t_render, g_t_draw, g_t_sync, g_t_read);
+        g_t_start=g_t_render=g_t_draw=g_t_read=g_t_sync=g_t_create=0; g_n_tasks=0;
         return;
     }
     if(db && db->data && u->readback) {
+        double _tr = gl_now_ms();
         glBindFramebuffer(GL_FRAMEBUFFER, lf ? lf->fbo : 0);
         glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, u->readback);
         uint8_t * dst = db->data;
@@ -418,6 +571,11 @@ static void flush_layer(lv_draw_thorvg_gl_unit_t * u)
         }
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         lv_draw_buf_flush_cache(db, NULL);
+        /* Content now lives in the CPU draw_buf: release this transient layer's
+         * GPU FBO (LVGL will free the layer without telling us). */
+        fbo_release(lf);
+        layer->user_data = NULL;
+        g_t_read += gl_now_ms() - _tr;
     }
     u->current_layer = NULL;
 }
@@ -458,7 +616,7 @@ static void build_fill(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_task
         tvg_shape_set_gradient(s, make_fill_grad(&dsc->grad, &a));
         tvg_paint_set_opacity(s, dsc->opa);
     }
-    tvg_canvas_add(cv, s);
+    gl_add(cv, s);
 }
 
 static void build_border(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_task_t * t, lv_layer_t * layer)
@@ -474,7 +632,7 @@ static void build_border(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_ta
                           dsc->radius, dsc->radius, true);
     tvg_shape_set_stroke_color(s, dsc->color.red, dsc->color.green, dsc->color.blue, dsc->opa);
     tvg_shape_set_stroke_width(s, dsc->width);
-    tvg_canvas_add(cv, s);
+    gl_add(cv, s);
 }
 
 static void build_arc(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_task_t * t, lv_layer_t * layer)
@@ -497,7 +655,7 @@ static void build_arc(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_task_
     tvg_shape_set_stroke_color(s, dsc->color.red, dsc->color.green, dsc->color.blue, dsc->opa);
     tvg_shape_set_stroke_width(s, dsc->width);
     tvg_shape_set_stroke_cap(s, TVG_STROKE_CAP_ROUND);
-    tvg_canvas_add(cv, s);
+    gl_add(cv, s);
 }
 
 static void build_line(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_task_t * t, lv_layer_t * layer)
@@ -515,7 +673,7 @@ static void build_line(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_task
     tvg_shape_set_stroke_width(s, dsc->width);
     tvg_shape_set_stroke_cap(s, dsc->round_start ? TVG_STROKE_CAP_ROUND : TVG_STROKE_CAP_BUTT);
     if(dsc->dash_width > 0) { float dash[2] = {dsc->dash_width, dsc->dash_gap}; tvg_shape_set_stroke_dash(s, dash, 2, 0); }
-    tvg_canvas_add(cv, s);
+    gl_add(cv, s);
 }
 
 /* ---- label / letter: render LVGL glyphs as tinted pictures ---------------- */
@@ -533,7 +691,7 @@ static void glyph_cb(lv_draw_task_t * t, lv_draw_glyph_dsc_t * gd,
         tvg_shape_append_rect(bg, fill_area->x1 + g_label_ctx.ox, fill_area->y1 + g_label_ctx.oy,
                               lv_area_get_width(fill_area), lv_area_get_height(fill_area), 0, 0, true);
         tvg_shape_set_fill_color(bg, fill_dsc->color.red, fill_dsc->color.green, fill_dsc->color.blue, fill_dsc->opa);
-        tvg_canvas_add(g_label_ctx.cv, bg);
+        gl_add(g_label_ctx.cv, bg);
     }
     if(!gd || !gd->letter_coords) return;
     if(gd->format != LV_FONT_GLYPH_FORMAT_A8 && gd->format != LV_FONT_GLYPH_FORMAT_A1 &&
@@ -579,7 +737,7 @@ static void glyph_cb(lv_draw_task_t * t, lv_draw_glyph_dsc_t * gd,
     if(tvg_picture_load_pixels(pic, (const uint32_t *)rgba, bw, bw, bh, TVG_COLORSPACE_ABGR8888S, false) == TVG_RESULT_SUCCESS) {
         tvg_picture_set_size(pic, (float)bw, (float)bh);
         tvg_paint_translate(pic, gd->letter_coords->x1 + g_label_ctx.ox, gd->letter_coords->y1 + g_label_ctx.oy);
-        tvg_canvas_add(g_label_ctx.cv, pic);
+        gl_add(g_label_ctx.cv, pic);
     } else {
         tvg_paint_unref(pic, true);
         free(rgba);
@@ -639,7 +797,7 @@ static void build_image(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_tas
                 tvg_picture_set_size(pic, (float)w, (float)h);
                 tvg_paint_set_opacity(pic, dsc->opa);
                 tvg_paint_translate(pic, t->area.x1 - layer->buf_area.x1, t->area.y1 - layer->buf_area.y1);
-                tvg_canvas_add(cv, pic);
+                gl_add(cv, pic);
             } else { tvg_paint_unref(pic, true); free(rgba); }
         }
     }
@@ -658,11 +816,14 @@ static void build_layer(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_tas
     uint8_t * rgba = malloc((size_t)cw * ch * 4);
     if(!rgba) return;
     gl_fbo_t * cf = (gl_fbo_t *)child->user_data;
+    /* Prefer the live GPU FBO: it holds the child's content even when the child
+     * has not been flushed yet. Only fall back to the CPU draw_buf once
+     * flush_layer has read it back (and released the FBO). Reading the CPU buf
+     * first blanks layers that are composited before their flush. */
     if(cf && cf->fbo) {
         glBindFramebuffer(GL_FRAMEBUFFER, cf->fbo);
         glReadPixels(0, 0, cw, ch, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        /* GL bottom-to-top -> top-to-bottom */
         uint8_t * tmp = malloc((size_t)cw * 4);
         for(int32_t y = 0; y < ch / 2; y++) {
             uint8_t * a = rgba + (size_t)y * cw * 4;
@@ -670,6 +831,7 @@ static void build_layer(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_tas
             memcpy(tmp, a, (size_t)cw * 4); memcpy(a, b, (size_t)cw * 4); memcpy(b, tmp, (size_t)cw * 4);
         }
         free(tmp);
+        fbo_release(cf); child->user_data = NULL;
     } else if(child->draw_buf && child->draw_buf->data) {
         uint32_t stride = child->draw_buf->header.stride;
         for(int32_t y = 0; y < ch; y++) {
@@ -677,13 +839,14 @@ static void build_layer(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_tas
             uint8_t * d = rgba + (size_t)y * cw * 4;
             for(int32_t x = 0; x < cw; x++) { d[x*4]=s[x*4+2]; d[x*4+1]=s[x*4+1]; d[x*4+2]=s[x*4]; d[x*4+3]=s[x*4+3]; }
         }
+        if(cf) { fbo_release(cf); child->user_data = NULL; }
     } else { free(rgba); return; }
     Tvg_Paint pic = tvg_picture_new();
     if(tvg_picture_load_pixels(pic, (const uint32_t *)rgba, cw, cw, ch, TVG_COLORSPACE_ABGR8888S, false) == TVG_RESULT_SUCCESS) {
         tvg_picture_set_size(pic, (float)cw, (float)ch);
         tvg_paint_set_opacity(pic, dsc->opa);
         tvg_paint_translate(pic, t->area.x1 - layer->buf_area.x1, t->area.y1 - layer->buf_area.y1);
-        tvg_canvas_add(cv, pic);
+        gl_add(cv, pic);
     } else { tvg_paint_unref(pic, true); free(rgba); }
 }
 
@@ -693,6 +856,23 @@ static void render_task(lv_draw_thorvg_gl_unit_t * u, lv_draw_task_t * t)
     lv_layer_t * layer = t->target_layer;
     if(!layer || !layer->draw_buf || !u->canvas) return;
     Tvg_Canvas cv = u->canvas;
+
+    /* Use the task's OWN clip snapshot, not layer->_clip_area (LVGL changes the
+     * latter as further tasks are added). Skip the clipper when the task may
+     * paint the whole layer anyway. */
+    {
+        int32_t lw = lv_area_get_width(&layer->buf_area);
+        int32_t lh = lv_area_get_height(&layer->buf_area);
+        lv_area_t c = t->clip_area;
+        lv_area_intersect(&c, &c, &layer->buf_area);
+        g_task_clip.x = (float)(c.x1 - layer->buf_area.x1);
+        g_task_clip.y = (float)(c.y1 - layer->buf_area.y1);
+        g_task_clip.w = (float)lv_area_get_width(&c);
+        g_task_clip.h = (float)lv_area_get_height(&c);
+        g_task_clip.active = (g_task_clip.w > 0 && g_task_clip.h > 0 &&
+                              (g_task_clip.w < lw || g_task_clip.h < lh ||
+                               g_task_clip.x > 0 || g_task_clip.y > 0));
+    }
 
     if(t->type == LV_DRAW_TASK_TYPE_VECTOR) {
         lv_draw_vector_dsc_t * dsc = t->draw_dsc;
@@ -740,7 +920,9 @@ static int32_t dispatch_cb(lv_draw_unit_t * unit, lv_layer_t * layer)
     lv_draw_thorvg_gl_unit_t * u = (lv_draw_thorvg_gl_unit_t *)unit;
     lv_draw_task_t * t = lv_draw_get_available_task(layer, NULL, THORVG_GL_UNIT_ID);
     if(!t || t->preferred_draw_unit_id != THORVG_GL_UNIT_ID) {
-        /* no more tasks for this layer: flush the accumulated canvas once */
+        /* No more tasks for this layer: flush the accumulated canvas once. This
+         * is also what flushes the LAST layer at end of frame — gating it on
+         * u->current_layer == layer leaves the final canvas undrawn (blank UI). */
         flush_layer(u);
         return LV_DRAW_UNIT_IDLE;
     }
@@ -749,7 +931,9 @@ static int32_t dispatch_cb(lv_draw_unit_t * unit, lv_layer_t * layer)
         start_layer(u, layer);
     }
     t->state = LV_DRAW_TASK_STATE_IN_PROGRESS;
+    double _tr2 = gl_now_ms();
     render_task(u, t);
+    g_t_render += gl_now_ms() - _tr2; g_n_tasks++;
     t->state = LV_DRAW_TASK_STATE_FINISHED;
     lv_draw_dispatch_request();
     return 1;
@@ -758,6 +942,14 @@ static int32_t dispatch_cb(lv_draw_unit_t * unit, lv_layer_t * layer)
 static int32_t delete_cb(lv_draw_unit_t * unit)
 {
     lv_draw_thorvg_gl_unit_t * u = (lv_draw_thorvg_gl_unit_t *)unit;
+    for(int i = 0; i < GL_CANVAS_SLOTS; i++) {
+        if(g_canvas_slots[i].cv) { tvg_canvas_destroy(g_canvas_slots[i].cv); g_canvas_slots[i].cv = NULL; }
+        g_canvas_slots[i].fbo = 0;
+    }
+    if(g_disp_fbo.fbo) {
+        glDeleteFramebuffers(1, &g_disp_fbo.fbo); glDeleteTextures(1, &g_disp_fbo.tex);
+        g_disp_fbo.fbo = g_disp_fbo.tex = 0;
+    }
     if(u->fbo) { glDeleteFramebuffers(1, &u->fbo); glDeleteTextures(1, &u->tex); }
     free(u->readback);
     return 0;

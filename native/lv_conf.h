@@ -54,6 +54,19 @@
 
 /* Widgets exposed by WidgetType (M2 set) */
 #define LV_USE_LABEL    1
+/* Perf overlay only for on-screen ports (CMake defines LVJB_PERF_OVERLAY for
+ * sdl/sdl_egl/tgui). Enabling it in the headless baseline perturbs the pixel
+ * goldens (STROKE_GRAD readback), so keep it off there. */
+#define LV_USE_OBSERVER 1
+#define LV_USE_SYSMON   1
+#ifdef LVJB_PERF_OVERLAY
+#define LV_USE_PERF_MONITOR 1
+#define LV_USE_PERF_MONITOR_LOG_MODE 0
+#define LV_USE_PERF_MONITOR_POS LV_ALIGN_BOTTOM_RIGHT
+#else
+#define LV_USE_PERF_MONITOR 0
+#endif
+#define LV_USE_MEM_MONITOR  0
 #define LV_USE_BUTTON   1
 #define LV_USE_SLIDER   1
 #define LV_USE_ARC      1

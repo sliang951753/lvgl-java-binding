@@ -56,20 +56,54 @@ static void present_init(void)
     g_u_tex=glGetUniformLocation(g_prog,"tex");
 }
 
+/* Dump what is actually presented (called from both present paths). */
+static void maybe_dump(void)
+{
+    if(!getenv("LVJB_TGUI_DUMP")) return;
+    static int cnt=0; cnt++;
+    const char *at=getenv("LVJB_TGUI_DUMP_AT");
+    const char *sec=getenv("LVJB_TGUI_DUMP_SEC");
+    static double t0=0; static int dumped=0;
+    if(!t0) t0=now_sec();
+    int go = sec ? (now_sec()-t0 >= atof(sec)) : (cnt>=(at?atoi(at):2));
+    if(dumped || !go) return;
+    dumped=1;
+    glBindFramebuffer(GL_FRAMEBUFFER,g_fbo);
+    uint8_t *hb=malloc((size_t)g_w*g_h*4);
+    glReadPixels(0,0,g_w,g_h,GL_RGBA,GL_UNSIGNED_BYTE,hb);
+    FILE *fp=fopen(getenv("LVJB_TGUI_DUMP"),"wb");
+    if(fp){ fprintf(fp,"P6\n%d %d\n255\n",g_w,g_h);
+        for(int y=g_h-1;y>=0;y--) for(int x=0;x<g_w;x++){ uint8_t *q=hb+((size_t)y*g_w+x)*4; fputc(q[0],fp);fputc(q[1],fp);fputc(q[2],fp); }
+        fclose(fp); fprintf(stderr,"HB FBO dumped\n"); }
+    free(hb);
+    glBindFramebuffer(GL_FRAMEBUFFER,0);
+}
+
+/* 1:1 blit of the zero-copy display FBO into the presentable HB FBO. */
+static void blit_display(GLuint tex, int tw, int th)
+{
+    GLuint rf; glGenFramebuffers(1,&rf); glBindFramebuffer(GL_READ_FRAMEBUFFER,rf);
+    glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,tex,0);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER,g_fbo);
+    glBlitFramebuffer(0,0,tw,th, 0,0,g_w,g_h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,0); glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);
+    glDeleteFramebuffers(1,&rf);
+    maybe_dump();
+}
+
 static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
 {
+    (void)lv_draw_thorvg_gl_display_dirty();   /* this present consumes the flag */
     int tw=0, th=0;
     GLuint tex = lv_draw_thorvg_gl_display_texture(&tw,&th);
+    if(getenv("LVJB_TGUI_FLUSH_DBG")){ static int fc=0; fc++;
+        fprintf(stderr,"FLUSH n=%d tex=%u %dx%d surf=%dx%d path=%s\n", fc, tex, tw, th, g_w, g_h,
+                (tex && tw==g_w && th==g_h)?"GPU":"CPU-FALLBACK"); }
     if (tex && tw==g_w && th==g_h) {
         /* Zero-copy: display FBO is already in HB orientation/color (GL render =
          * V-flip+R/B-swap of the CPU staging path; present shader is self-inverse),
          * so a plain 1:1 blit is correct (no shader swap/flip). */
-        GLuint rf; glGenFramebuffers(1,&rf); glBindFramebuffer(GL_READ_FRAMEBUFFER,rf);
-        glFramebufferTexture2D(GL_READ_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,tex,0);
-        glBindFramebuffer(GL_DRAW_FRAMEBUFFER,g_fbo);
-        glBlitFramebuffer(0,0,tw,th, 0,0,g_w,g_h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
-        glBindFramebuffer(GL_READ_FRAMEBUFFER,0); glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);
-        glDeleteFramebuffers(1,&rf);
+        blit_display(tex, tw, th);
     } else {
         GLuint tmp; glGenTextures(1,&tmp); glBindTexture(GL_TEXTURE_2D,tmp);
         glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,g_w,g_h,0,GL_RGBA,GL_UNSIGNED_BYTE,px);
@@ -90,21 +124,7 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
         glBindFramebuffer(GL_FRAMEBUFFER,0);
         glDeleteTextures(1,&tmp);
     }
-    if(getenv("LVJB_TGUI_DUMP")){
-        static int cnt=0;
-        cnt++;
-        if(cnt==2){
-            glBindFramebuffer(GL_FRAMEBUFFER,g_fbo);
-            uint8_t *hb=malloc((size_t)g_w*g_h*4);
-            glReadPixels(0,0,g_w,g_h,GL_RGBA,GL_UNSIGNED_BYTE,hb);
-            FILE *fp=fopen(getenv("LVJB_TGUI_DUMP"),"wb");
-            if(fp){ fprintf(fp,"P6\n%d %d\n255\n",g_w,g_h);
-                for(int y=g_h-1;y>=0;y--) for(int x=0;x<g_w;x++){ uint8_t *q=hb+((size_t)y*g_w+x)*4; fputc(q[0],fp);fputc(q[1],fp);fputc(q[2],fp); }
-                fclose(fp); fprintf(stderr,"HB FBO dumped\n"); }
-            free(hb);
-            glBindFramebuffer(GL_FRAMEBUFFER,0);
-        }
-    }
+    maybe_dump();
     tgui_surface_view_set_buffer(g_c,g_a,g_sv,&g_hb);
     lv_display_flush_ready(disp);
 }
@@ -127,6 +147,17 @@ static void tgui_event_timer_cb(lv_timer_t *t)
             g_touch.pressed=(e.touch.action==TGUI_TOUCH_DOWN||e.touch.action==TGUI_TOUCH_MOVE);
         }
         tgui_event_destroy(&e);
+    }
+    /* Present a trailing display flush that happened after LVGL's last flush_cb;
+     * otherwise an app that goes idle right after mounting keeps showing the
+     * pre-content (blank) frame forever. */
+    if (lv_draw_thorvg_gl_display_dirty()) {
+        int tw=0, th=0;
+        GLuint tex = lv_draw_thorvg_gl_display_texture(&tw,&th);
+        if (tex && tw==g_w && th==g_h) {
+            blit_display(tex, tw, th);
+            tgui_surface_view_set_buffer(g_c,g_a,g_sv,&g_hb);
+        }
     }
 }
 
@@ -208,7 +239,14 @@ have_surface:
     g_disp=lv_display_create(g_w,g_h);
     if (!g_disp) return -1;
     g_buf=malloc((size_t)g_w*g_h*4);
-    lv_display_set_buffers(g_disp,g_buf,NULL,(size_t)g_w*g_h*4,LV_DISPLAY_RENDER_MODE_DIRECT);
+    /* FULL, not DIRECT: the GPU draw unit renders into a persistent GPU FBO and
+     * never writes the CPU buffer. DIRECT only redraws dirty areas and relies on
+     * the buffer retaining the rest, which couples us to LVGL's clip/tile/flush
+     * ordering (background FILL wiping untouched regions, trailing flush never
+     * presented, tile layers sharing the buffer). FULL re-renders the whole
+     * screen on any invalidation and flushes once — the natural GPU model.
+     * Idle frames still cost nothing: LVGL skips refresh when nothing is dirty. */
+    lv_display_set_buffers(g_disp,g_buf,NULL,(size_t)g_w*g_h*4,LV_DISPLAY_RENDER_MODE_FULL);
     lv_display_set_color_format(g_disp,LV_COLOR_FORMAT_ARGB8888);
     lv_display_set_flush_cb(g_disp,flush_cb);
     lv_draw_thorvg_gl_init();
