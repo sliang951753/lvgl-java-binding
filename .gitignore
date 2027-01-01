@@ -27,3 +27,5 @@ java/src/main/java/**/generated/
 # OS
 .DS_Store__pycache__/
 *.pyc
+build/cm-gl/
+native/test/gl_smoke

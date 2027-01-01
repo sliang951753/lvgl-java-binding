@@ -22,6 +22,7 @@
  * header. PUBLIC-API workaround: create a throwaway instance at vtable
  * init and read its class via lv_obj_get_class — no extern symbol, no
  * private header, upgrade-safe. Resolved lazily in lvjb_widget_vtable(). */
+#if LV_USE_LOTTIE
 static const lv_obj_class_t *lottie_class_resolved(void)
 {
     static const lv_obj_class_t *cls;
@@ -34,6 +35,7 @@ static const lv_obj_class_t *lottie_class_resolved(void)
     }
     return cls;
 }
+#endif /*LV_USE_LOTTIE*/
 #include <stdlib.h>
 #include <string.h>
 
@@ -928,6 +930,7 @@ static bool gif_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
 }
 static const lvjb_widget_vt vt_gif = { &lv_gif_class, gif_create, gif_set };
 
+#if LV_USE_LOTTIE
 static lv_obj_t *lottie_create(lv_obj_t *parent) { return lv_lottie_create(parent); }
 static bool lottie_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
 {
@@ -947,6 +950,7 @@ static bool lottie_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
     }
 }
 static lvjb_widget_vt vt_lottie = { NULL, lottie_create, lottie_set };
+#endif /*LV_USE_LOTTIE*/
 
 /* --- registry table (indexed by wire type) --------------------------------- */
 
@@ -986,7 +990,9 @@ static const lvjb_widget_vt *g_vtables[] = {
     [LVJB_WIDGET_QRCODE]       = &vt_qrcode,
     [LVJB_WIDGET_BARCODE]      = &vt_barcode,
     [LVJB_WIDGET_GIF]          = &vt_gif,
+#if LV_USE_LOTTIE
     [LVJB_WIDGET_LOTTIE]       = &vt_lottie,
+#endif
     [LVJB_WIDGET_CANVAS]       = &vt_canvas,
 };
 
@@ -994,8 +1000,10 @@ const lvjb_widget_vt *lvjb_widget_vtable(uint16_t widget_type)
 {
     if (widget_type >= sizeof(g_vtables) / sizeof(g_vtables[0])) return NULL;
     const lvjb_widget_vt *vt = g_vtables[widget_type];
+#if LV_USE_LOTTIE
     /* lottie class resolved lazily via public API (see lottie_class_resolved) */
     if (vt == &vt_lottie && !vt_lottie.class_p)
         vt_lottie.class_p = lottie_class_resolved();
+#endif
     return vt;
 }

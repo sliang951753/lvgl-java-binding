@@ -1,0 +1,734 @@
+/**
+ * @file lv_draw_thorvg_gl.c
+ * ThorVG GL draw unit. Renders LVGL VECTOR tasks through ThorVG's OpenGL/ES
+ * engine into an FBO, then reads the pixels back into the layer's CPU draw
+ * buffer (single glReadPixels). This lets LVGL run vector graphics on the GPU
+ * with LV_USE_THORVG=0 (no bundled SW ThorVG), and serves lv_canvas layers the
+ * same way (the canvas draw_buf is filled by the readback).
+ */
+#include "lv_draw_thorvg_gl.h"
+
+#if LV_USE_DRAW_THORVG_GL
+
+#include "draw/lv_draw_private.h"
+#include "draw/lv_draw_vector_private.h"
+#include "core/lv_refr_private.h"
+#include "misc/lv_area_private.h"
+#include <thorvg_capi.h>
+#include <EGL/egl.h>
+#include <GLES3/gl3.h>
+#include <string.h>
+#include <stdlib.h>
+#include <math.h>
+#include "draw/lv_draw_rect.h"
+#include "draw/lv_draw_arc.h"
+#include "draw/lv_draw_line.h"
+#include "draw/lv_draw_image.h"
+#include "draw/lv_draw_label.h"
+
+#define THORVG_GL_UNIT_ID 3  /* uint8_t draw unit id (SW=1); must fit preferred_draw_unit_id */
+
+typedef struct {
+    lv_draw_unit_t base_unit;
+    GLuint fbo;
+    GLuint tex;
+    int32_t fbo_w;
+    int32_t fbo_h;
+    uint8_t * readback;     /* RGBA8 staging for glReadPixels */
+    size_t readback_cap;
+    /* per-layer batching: one persistent canvas accumulates all tasks of a layer,
+     * drawn + read back once at layer end (no per-task readback). */
+    Tvg_Canvas canvas;
+    lv_layer_t * current_layer;
+    int32_t layer_w;
+    int32_t layer_h;
+} lv_draw_thorvg_gl_unit_t;
+
+static lv_draw_thorvg_gl_unit_t * g_unit;
+
+/* Zero-copy display: the display layer stays GPU-resident (no glReadPixels).
+ * Its FBO texture is blitted to the presentable surface by the port. */
+static const void * g_display_buf = NULL;
+static GLuint g_display_tex = 0;
+static int32_t g_display_w = 0, g_display_h = 0;
+
+void lv_draw_thorvg_gl_set_display_buf(const void * data){ g_display_buf = data; }
+
+unsigned int lv_draw_thorvg_gl_display_texture(int * w, int * h)
+{
+    if(w) *w = g_display_w;
+    if(h) *h = g_display_h;
+    return g_display_tex;
+}
+
+/* ---- small helpers -------------------------------------------------------- */
+typedef struct { float x, y, w, h; } tvg_rect_t;
+
+static void area_to_rect(tvg_rect_t * r, const lv_area_t * a)
+{
+    r->x = a->x1; r->y = a->y1;
+    r->w = lv_area_get_width(a); r->h = lv_area_get_height(a);
+}
+
+static void matrix_to_tvg(Tvg_Matrix * tm, const lv_matrix_t * m)
+{
+    tm->e11 = m->m[0][0]; tm->e12 = m->m[0][1]; tm->e13 = m->m[0][2];
+    tm->e21 = m->m[1][0]; tm->e22 = m->m[1][1]; tm->e23 = m->m[1][2];
+    tm->e31 = m->m[2][0]; tm->e32 = m->m[2][1]; tm->e33 = m->m[2][2];
+}
+
+static Tvg_Stroke_Cap cap_to_tvg(lv_vector_stroke_cap_t c)
+{
+    switch(c) {
+        case LV_VECTOR_STROKE_CAP_ROUND: return TVG_STROKE_CAP_ROUND;
+        case LV_VECTOR_STROKE_CAP_SQUARE: return TVG_STROKE_CAP_SQUARE;
+        default: return TVG_STROKE_CAP_BUTT;
+    }
+}
+
+static Tvg_Stroke_Join join_to_tvg(lv_vector_stroke_join_t j)
+{
+    switch(j) {
+        case LV_VECTOR_STROKE_JOIN_ROUND: return TVG_STROKE_JOIN_ROUND;
+        case LV_VECTOR_STROKE_JOIN_BEVEL: return TVG_STROKE_JOIN_BEVEL;
+        default: return TVG_STROKE_JOIN_MITER;
+    }
+}
+
+static Tvg_Stroke_Fill spread_to_tvg(lv_vector_gradient_spread_t s)
+{
+    switch(s) {
+        case LV_VECTOR_GRADIENT_SPREAD_REPEAT: return TVG_STROKE_FILL_REPEAT;
+        case LV_VECTOR_GRADIENT_SPREAD_REFLECT: return TVG_STROKE_FILL_REFLECT;
+        default: return TVG_STROKE_FILL_PAD;
+    }
+}
+
+static Tvg_Blend_Method blend_to_tvg(lv_vector_blend_t b)
+{
+    switch(b) {
+        case LV_VECTOR_BLEND_SCREEN: return TVG_BLEND_METHOD_SCREEN;
+        case LV_VECTOR_BLEND_MULTIPLY: return TVG_BLEND_METHOD_MULTIPLY;
+        case LV_VECTOR_BLEND_ADDITIVE: return TVG_BLEND_METHOD_ADD;
+        default: return TVG_BLEND_METHOD_NORMAL;
+    }
+}
+
+/* ---- path ----------------------------------------------------------------- */
+static void path_to_tvg(Tvg_Paint obj, const lv_vector_path_t * p)
+{
+    uint32_t pidx = 0;
+    lv_vector_path_op_t * op = lv_array_front(&p->ops);
+    uint32_t size = lv_array_size(&p->ops);
+    for(uint32_t i = 0; i < size; i++) {
+        switch(op[i]) {
+            case LV_VECTOR_PATH_OP_MOVE_TO: {
+                lv_fpoint_t * pt = lv_array_at(&p->points, pidx);
+                tvg_shape_move_to(obj, pt->x, pt->y); pidx += 1; break;
+            }
+            case LV_VECTOR_PATH_OP_LINE_TO: {
+                lv_fpoint_t * pt = lv_array_at(&p->points, pidx);
+                tvg_shape_line_to(obj, pt->x, pt->y); pidx += 1; break;
+            }
+            case LV_VECTOR_PATH_OP_QUAD_TO: {
+                lv_fpoint_t * p1 = lv_array_at(&p->points, pidx);
+                lv_fpoint_t * p2 = lv_array_at(&p->points, pidx + 1);
+                lv_fpoint_t * last = lv_array_at(&p->points, pidx - 1);
+                float c0x = (last->x + 2 * p1->x) / 3.0f, c0y = (last->y + 2 * p1->y) / 3.0f;
+                float c1x = (p2->x + 2 * p1->x) / 3.0f, c1y = (p2->y + 2 * p1->y) / 3.0f;
+                tvg_shape_cubic_to(obj, c0x, c0y, c1x, c1y, p2->x, p2->y); pidx += 2; break;
+            }
+            case LV_VECTOR_PATH_OP_CUBIC_TO: {
+                lv_fpoint_t * p1 = lv_array_at(&p->points, pidx);
+                lv_fpoint_t * p2 = lv_array_at(&p->points, pidx + 1);
+                lv_fpoint_t * p3 = lv_array_at(&p->points, pidx + 2);
+                tvg_shape_cubic_to(obj, p1->x, p1->y, p2->x, p2->y, p3->x, p3->y); pidx += 3; break;
+            }
+            case LV_VECTOR_PATH_OP_CLOSE: tvg_shape_close(obj); break;
+            default: break;
+        }
+    }
+}
+
+/* ---- gradient ------------------------------------------------------------- */
+static void setup_gradient(Tvg_Gradient grad, const lv_vector_gradient_t * g, const lv_matrix_t * m)
+{
+    Tvg_Color_Stop * stops = malloc(sizeof(Tvg_Color_Stop) * g->stops_count);
+    if(!stops) return;
+    for(uint16_t i = 0; i < g->stops_count; i++) {
+        const lv_grad_stop_t * s = &g->stops[i];
+        stops[i].offset = s->frac / 255.0f;
+        stops[i].r = s->color.red; stops[i].g = s->color.green;
+        stops[i].b = s->color.blue; stops[i].a = s->opa;
+    }
+    tvg_gradient_set_color_stops(grad, stops, g->stops_count);
+    tvg_gradient_set_spread(grad, spread_to_tvg(g->spread));
+    Tvg_Matrix mtx; matrix_to_tvg(&mtx, m);
+    tvg_gradient_set_transform(grad, &mtx);
+    free(stops);
+}
+
+static Tvg_Gradient make_gradient(const lv_vector_gradient_t * g, const lv_matrix_t * m)
+{
+    Tvg_Gradient grad;
+    if(g->style == LV_VECTOR_GRADIENT_STYLE_RADIAL) {
+        grad = tvg_radial_gradient_new();
+        tvg_radial_gradient_set(grad, g->cx, g->cy, g->cr, g->cx, g->cy, 0);
+    }
+    else {
+        grad = tvg_linear_gradient_new();
+        tvg_linear_gradient_set(grad, g->x1, g->y1, g->x2, g->y2);
+    }
+    setup_gradient(grad, g, m);
+    return grad;
+}
+
+/* ---- fill / stroke -------------------------------------------------------- */
+static void set_fill(Tvg_Paint obj, const lv_vector_fill_dsc_t * dsc, const lv_matrix_t * m, lv_opa_t opa)
+{
+    if(dsc->style == LV_VECTOR_DRAW_STYLE_SOLID) {
+        tvg_shape_set_fill_color(obj, dsc->color.red, dsc->color.green, dsc->color.blue,
+                                 LV_OPA_MIX2(dsc->color.alpha, dsc->opa));
+    }
+    else if(dsc->style == LV_VECTOR_DRAW_STYLE_GRADIENT) {
+        Tvg_Gradient grad = make_gradient(&dsc->gradient, m);
+        tvg_shape_set_gradient(obj, grad);
+    }
+    /* PATTERN fill: not handled in this POC (image pattern needs composite clip). */
+    tvg_shape_set_fill_rule(obj, dsc->fill_rule == LV_VECTOR_FILL_EVENODD
+                            ? TVG_FILL_RULE_EVEN_ODD : TVG_FILL_RULE_NON_ZERO);
+    (void)opa;
+}
+
+static void set_stroke(Tvg_Paint obj, const lv_vector_stroke_dsc_t * dsc)
+{
+    if(dsc->width <= 0) return;
+    if(dsc->style == LV_VECTOR_DRAW_STYLE_SOLID) {
+        tvg_shape_set_stroke_color(obj, dsc->color.red, dsc->color.green, dsc->color.blue,
+                                   LV_OPA_MIX2(dsc->color.alpha, dsc->opa));
+    }
+    else if(dsc->style == LV_VECTOR_DRAW_STYLE_GRADIENT) {
+        Tvg_Gradient grad = make_gradient(&dsc->gradient, &dsc->matrix);
+        tvg_shape_set_stroke_gradient(obj, grad);
+    }
+    tvg_shape_set_stroke_width(obj, dsc->width);
+    tvg_shape_set_stroke_miterlimit(obj, dsc->miter_limit);
+    tvg_shape_set_stroke_cap(obj, cap_to_tvg(dsc->cap));
+    tvg_shape_set_stroke_join(obj, join_to_tvg(dsc->join));
+    if(!lv_array_is_empty(&dsc->dash_pattern)) {
+        float * dash = lv_array_front(&dsc->dash_pattern);
+        tvg_shape_set_stroke_dash(obj, dash, dsc->dash_pattern.size, 0);
+    }
+}
+
+/* ---- per-subtask callback ------------------------------------------------- */
+typedef struct {
+    Tvg_Canvas canvas;
+    int32_t translate_x, translate_y;
+    lv_opa_t opa;
+} draw_state_t;
+
+static void subtask_cb(void * ctx, const lv_vector_path_t * path, const lv_vector_path_ctx_t * dsc)
+{
+    draw_state_t * st = ctx;
+    Tvg_Paint obj = tvg_shape_new();
+    tvg_rect_t rc; area_to_rect(&rc, &dsc->scissor_area);
+
+    if(!path) {  /* clear rect */
+        tvg_shape_append_rect(obj, rc.x + st->translate_x, rc.y + st->translate_y, rc.w, rc.h, 0, 0, true);
+        tvg_shape_set_fill_color(obj, dsc->fill_dsc.color.red, dsc->fill_dsc.color.green,
+                                 dsc->fill_dsc.color.blue, dsc->fill_dsc.opa);
+    }
+    else {
+        tvg_canvas_set_viewport(st->canvas, (int32_t)rc.x + st->translate_x,
+                                (int32_t)rc.y + st->translate_y, (int32_t)rc.w, (int32_t)rc.h);
+        lv_matrix_t matrix; lv_matrix_identity(&matrix);
+        lv_matrix_translate(&matrix, st->translate_x, st->translate_y);
+        lv_matrix_multiply(&matrix, &dsc->matrix);
+        Tvg_Matrix mtx; matrix_to_tvg(&mtx, &matrix);
+        tvg_paint_set_transform(obj, &mtx);
+        path_to_tvg(obj, path);
+        set_fill(obj, &dsc->fill_dsc, &matrix, st->opa);
+        set_stroke(obj, &dsc->stroke_dsc);
+        tvg_paint_set_blend_method(obj, blend_to_tvg(dsc->blend_mode));
+    }
+    tvg_paint_set_opacity(obj, st->opa);
+    tvg_canvas_add(st->canvas, obj);
+}
+
+/* ---- FBO management ------------------------------------------------------- */
+static void ensure_fbo(lv_draw_thorvg_gl_unit_t * u, int32_t w, int32_t h)
+{
+    if(u->fbo && u->fbo_w == w && u->fbo_h == h) return;
+    if(u->fbo) { glDeleteFramebuffers(1, &u->fbo); glDeleteTextures(1, &u->tex); }
+    glGenTextures(1, &u->tex);
+    glBindTexture(GL_TEXTURE_2D, u->tex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glGenFramebuffers(1, &u->fbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, u->fbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, u->tex, 0);
+    u->fbo_w = w; u->fbo_h = h;
+}
+
+/* ---- per-layer persistent FBO + GPU-to-GPU compositing -------------------- */
+typedef struct { GLuint fbo, tex; int32_t w, h; } gl_fbo_t;
+
+static gl_fbo_t * layer_fbo(lv_layer_t * layer, int32_t w, int32_t h)
+{
+    gl_fbo_t * f = (gl_fbo_t *)layer->user_data;
+    if(f && f->w == w && f->h == h) return f;
+    if(!f) { f = calloc(1, sizeof(gl_fbo_t)); layer->user_data = f; }
+    if(f->fbo && (f->w != w || f->h != h)) {
+        glDeleteFramebuffers(1, &f->fbo); glDeleteTextures(1, &f->tex); f->fbo = f->tex = 0;
+    }
+    if(!f->fbo) {
+        glGenTextures(1, &f->tex);
+        glBindTexture(GL_TEXTURE_2D, f->tex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glGenFramebuffers(1, &f->fbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, f->fbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, f->tex, 0);
+        glClearColor(0, 0, 0, 0); glClear(GL_COLOR_BUFFER_BIT);
+    }
+    f->w = w; f->h = h;
+    return f;
+}
+
+static GLuint g_comp_prog = 0;
+static GLint g_comp_tex, g_comp_opa;
+static void comp_prog_init(void)
+{
+    if(g_comp_prog) return;
+    const char * vs =
+        "attribute vec2 p; attribute vec2 uv; varying vec2 vuv;"
+        "void main(){ gl_Position=vec4(p,0.,1.); vuv=uv; }";
+    const char * fs =
+        "precision mediump float; varying vec2 vuv; uniform sampler2D tex; uniform float opa;"
+        "void main(){ vec4 c=texture2D(tex,vuv); gl_FragColor=vec4(c.rgb*c.a*opa, c.a*opa); }";
+    GLuint v = glCreateShader(GL_VERTEX_SHADER); glShaderSource(v, 1, &vs, NULL); glCompileShader(v);
+    GLuint f = glCreateShader(GL_FRAGMENT_SHADER); glShaderSource(f, 1, &fs, NULL); glCompileShader(f);
+    g_comp_prog = glCreateProgram();
+    glAttachShader(g_comp_prog, v); glAttachShader(g_comp_prog, f);
+    glBindAttribLocation(g_comp_prog, 0, "p"); glBindAttribLocation(g_comp_prog, 1, "uv");
+    glLinkProgram(g_comp_prog); glDeleteShader(v); glDeleteShader(f);
+    g_comp_tex = glGetUniformLocation(g_comp_prog, "tex");
+    g_comp_opa = glGetUniformLocation(g_comp_prog, "opa");
+}
+
+/* Draw child FBO texture as a quad into the currently bound parent FBO.
+ * coords are in parent buffer space (origin top-left); GL origin is bottom-left. */
+static void composite_fbo(gl_fbo_t * child, const lv_area_t * coords, int32_t parent_h, lv_opa_t opa)
+{
+    comp_prog_init();
+    float x1 = coords->x1, y1 = coords->y1, x2 = coords->x2 + 1, y2 = coords->y2 + 1;
+    /* flip Y for GL */
+    float gy1 = parent_h - y2, gy2 = parent_h - y1;
+    float verts[] = { x1,gy1,0,0,  x2,gy1,1,0,  x1,gy2,0,1,  x2,gy2,1,1 };
+    glUseProgram(g_comp_prog);
+    glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, child->tex);
+    glUniform1i(g_comp_tex, 0); glUniform1f(g_comp_opa, opa / 255.0f);
+    glEnable(GL_BLEND); glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA); /* premultiplied */
+    glEnableVertexAttribArray(0); glEnableVertexAttribArray(1);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 16, verts);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 16, verts + 2);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glDisableVertexAttribArray(0); glDisableVertexAttribArray(1);
+    glDisable(GL_BLEND);
+}
+
+/* ---- generic task canvas setup / teardown --------------------------------- */
+/* Start a persistent canvas for a layer: load the current draw_buf as background
+ * once, then accumulate all task paints until flush_layer(). */
+static void start_layer(lv_draw_thorvg_gl_unit_t * u, lv_layer_t * layer)
+{
+    lv_draw_buf_t * db = layer->draw_buf;
+    int32_t w = lv_area_get_width(&layer->buf_area);
+    int32_t h = lv_area_get_height(&layer->buf_area);
+    u->layer_w = w; u->layer_h = h; u->current_layer = layer;
+    gl_fbo_t * lf = layer_fbo(layer, w, h);
+    glBindFramebuffer(GL_FRAMEBUFFER, lf->fbo);
+    glViewport(0, 0, w, h);
+
+    size_t need = (size_t)w * h * 4;
+    if(need > u->readback_cap) { free(u->readback); u->readback = malloc(need); u->readback_cap = u->readback ? need : 0; }
+    if(u->readback && db && db->data) {
+        uint32_t stride = db->header.stride;
+        for(int32_t y = 0; y < h; y++) {
+            const uint8_t * src = db->data + (size_t)y * stride;
+            uint8_t * dst = u->readback + (size_t)y * w * 4;
+            for(int32_t x = 0; x < w; x++) {
+                dst[x*4+0] = src[x*4+2]; dst[x*4+1] = src[x*4+1];
+                dst[x*4+2] = src[x*4+0]; dst[x*4+3] = src[x*4+3];
+            }
+        }
+    }
+    u->canvas = tvg_glcanvas_create(TVG_ENGINE_OPTION_DEFAULT);
+    if(!u->canvas) return;
+    EGLDisplay dpy = eglGetCurrentDisplay();
+    EGLSurface surf = eglGetCurrentSurface(EGL_DRAW);
+    EGLContext ctx = eglGetCurrentContext();
+    tvg_glcanvas_set_target(u->canvas, dpy, surf, ctx, (int32_t)lf->fbo, w, h, TVG_COLORSPACE_ABGR8888S);
+    if(u->readback) {
+        Tvg_Paint bg = tvg_picture_new();
+        if(tvg_picture_load_raw(bg, (const uint32_t *)u->readback, w, h, TVG_COLORSPACE_ABGR8888S, true) == TVG_RESULT_SUCCESS) {
+            tvg_picture_set_size(bg, (float)w, (float)h);
+            tvg_canvas_add(u->canvas, bg);
+        } else tvg_paint_unref(bg, true);
+    }
+}
+
+/* Draw all accumulated paints once, read back once into the layer draw_buf. */
+static void flush_layer(lv_draw_thorvg_gl_unit_t * u)
+{
+    if(!u->canvas || !u->current_layer) { u->canvas = NULL; u->current_layer = NULL; return; }
+    lv_layer_t * layer = u->current_layer;
+    int32_t w = u->layer_w, h = u->layer_h;
+    if(tvg_canvas_draw(u->canvas, false) == TVG_RESULT_SUCCESS) tvg_canvas_sync(u->canvas);
+    tvg_canvas_destroy(u->canvas);
+    u->canvas = NULL;
+    lv_draw_buf_t * db = layer->draw_buf;
+    gl_fbo_t * lf = (gl_fbo_t *)layer->user_data;
+    /* Zero-copy: the display layer stays on GPU; expose its FBO texture for the
+     * port to blit, skip the CPU readback entirely. */
+    if(db && g_display_buf && db->data == g_display_buf && lf) {
+        g_display_tex = lf->tex; g_display_w = w; g_display_h = h;
+        u->current_layer = NULL;
+        return;
+    }
+    if(db && db->data && u->readback) {
+        glBindFramebuffer(GL_FRAMEBUFFER, lf ? lf->fbo : 0);
+        glReadPixels(0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, u->readback);
+        uint8_t * dst = db->data;
+        uint32_t stride = db->header.stride;
+        for(int32_t y = 0; y < h; y++) {
+            const uint8_t * src = u->readback + (size_t)(h - 1 - y) * w * 4;
+            uint8_t * row = dst + (size_t)y * stride;
+            for(int32_t x = 0; x < w; x++) {
+                row[x*4+0] = src[x*4+2]; row[x*4+1] = src[x*4+1];
+                row[x*4+2] = src[x*4+0]; row[x*4+3] = src[x*4+3];
+            }
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        lv_draw_buf_flush_cache(db, NULL);
+    }
+    u->current_layer = NULL;
+}
+
+/* ---- fill gradient (lv_grad_dsc_t) ---------------------------------------- */
+static Tvg_Gradient make_fill_grad(const lv_grad_dsc_t * g, const lv_area_t * area)
+{
+    Tvg_Gradient grad = tvg_linear_gradient_new();
+    float x1, y1, x2, y2;
+    if(g->dir == LV_GRAD_DIR_VER) { x1 = area->x1; y1 = area->y1; x2 = area->x1; y2 = area->y2; }
+    else if(g->dir == LV_GRAD_DIR_HOR) { x1 = area->x1; y1 = area->y1; x2 = area->x2; y2 = area->y1; }
+    else { x1 = g->params.linear.start.x; y1 = g->params.linear.start.y; x2 = g->params.linear.end.x; y2 = g->params.linear.end.y; }
+    tvg_linear_gradient_set(grad, x1, y1, x2, y2);
+    Tvg_Color_Stop * stops = malloc(sizeof(Tvg_Color_Stop) * g->stops_count);
+    for(uint8_t i = 0; i < g->stops_count; i++) {
+        stops[i].offset = g->stops[i].frac / 255.0f;
+        stops[i].r = g->stops[i].color.red; stops[i].g = g->stops[i].color.green;
+        stops[i].b = g->stops[i].color.blue; stops[i].a = g->stops[i].opa;
+    }
+    tvg_gradient_set_color_stops(grad, stops, g->stops_count);
+    free(stops);
+    return grad;
+}
+
+/* ---- widget task builders ------------------------------------------------- */
+static void build_fill(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_task_t * t, lv_layer_t * layer)
+{
+    lv_draw_fill_dsc_t * dsc = t->draw_dsc;
+    if(dsc->opa <= LV_OPA_MIN) return;
+    lv_area_t a = t->area;
+    int32_t ox = -layer->buf_area.x1, oy = -layer->buf_area.y1;
+    Tvg_Paint s = tvg_shape_new();
+    tvg_shape_append_rect(s, a.x1 + ox, a.y1 + oy, lv_area_get_width(&a), lv_area_get_height(&a),
+                          dsc->radius, dsc->radius, true);
+    if(dsc->grad.dir == LV_GRAD_DIR_NONE) {
+        tvg_shape_set_fill_color(s, dsc->color.red, dsc->color.green, dsc->color.blue, dsc->opa);
+    } else {
+        tvg_shape_set_gradient(s, make_fill_grad(&dsc->grad, &a));
+        tvg_paint_set_opacity(s, dsc->opa);
+    }
+    tvg_canvas_add(cv, s);
+}
+
+static void build_border(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_task_t * t, lv_layer_t * layer)
+{
+    lv_draw_border_dsc_t * dsc = t->draw_dsc;
+    if(dsc->opa <= LV_OPA_MIN || dsc->width <= 0) return;
+    lv_area_t a = t->area;
+    int32_t ox = -layer->buf_area.x1, oy = -layer->buf_area.y1;
+    Tvg_Paint s = tvg_shape_new();
+    float hw = dsc->width / 2.0f;
+    tvg_shape_append_rect(s, a.x1 + ox + hw, a.y1 + oy + hw,
+                          lv_area_get_width(&a) - dsc->width, lv_area_get_height(&a) - dsc->width,
+                          dsc->radius, dsc->radius, true);
+    tvg_shape_set_stroke_color(s, dsc->color.red, dsc->color.green, dsc->color.blue, dsc->opa);
+    tvg_shape_set_stroke_width(s, dsc->width);
+    tvg_canvas_add(cv, s);
+}
+
+static void build_arc(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_task_t * t, lv_layer_t * layer)
+{
+    lv_draw_arc_dsc_t * dsc = t->draw_dsc;
+    if(dsc->opa <= LV_OPA_MIN) return;
+    int32_t ox = -layer->buf_area.x1, oy = -layer->buf_area.y1;
+    Tvg_Paint s = tvg_shape_new();
+    float cx = dsc->center.x + ox, cy = dsc->center.y + oy;
+    float r = dsc->radius;
+    float start = dsc->start_angle, sweep = dsc->end_angle - dsc->start_angle;
+    if(sweep < 0) sweep += 360;
+    /* approximate arc with a path of line segments */
+    int segs = (int)(sweep / 5) + 1;
+    for(int i = 0; i <= segs; i++) {
+        float ang = (start + sweep * i / segs) * 3.14159265f / 180.0f;
+        float x = cx + r * cosf(ang), y = cy + r * sinf(ang);
+        if(i == 0) tvg_shape_move_to(s, x, y); else tvg_shape_line_to(s, x, y);
+    }
+    tvg_shape_set_stroke_color(s, dsc->color.red, dsc->color.green, dsc->color.blue, dsc->opa);
+    tvg_shape_set_stroke_width(s, dsc->width);
+    tvg_shape_set_stroke_cap(s, TVG_STROKE_CAP_ROUND);
+    tvg_canvas_add(cv, s);
+}
+
+static void build_line(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_task_t * t, lv_layer_t * layer)
+{
+    lv_draw_line_dsc_t * dsc = t->draw_dsc;
+    if(dsc->opa <= LV_OPA_MIN) return;
+    int32_t ox = -layer->buf_area.x1, oy = -layer->buf_area.y1;
+    Tvg_Paint s = tvg_shape_new();
+    tvg_shape_move_to(s, dsc->p1.x + ox, dsc->p1.y + oy);
+    if(dsc->points && dsc->point_cnt > 0) {
+        for(int32_t i = 0; i < dsc->point_cnt; i++) tvg_shape_line_to(s, dsc->points[i].x + ox, dsc->points[i].y + oy);
+    }
+    tvg_shape_line_to(s, dsc->p2.x + ox, dsc->p2.y + oy);
+    tvg_shape_set_stroke_color(s, dsc->color.red, dsc->color.green, dsc->color.blue, dsc->opa);
+    tvg_shape_set_stroke_width(s, dsc->width);
+    tvg_shape_set_stroke_cap(s, dsc->round_start ? TVG_STROKE_CAP_ROUND : TVG_STROKE_CAP_BUTT);
+    if(dsc->dash_width > 0) { float dash[2] = {dsc->dash_width, dsc->dash_gap}; tvg_shape_set_stroke_dash(s, dash, 2, 0); }
+    tvg_canvas_add(cv, s);
+}
+
+/* ---- label / letter: render LVGL glyphs as tinted pictures ---------------- */
+#include "draw/lv_draw_label_private.h"
+#include "image/lv_image_decoder_private.h"
+static struct { Tvg_Canvas cv; int32_t ox, oy; } g_label_ctx;
+
+static void glyph_cb(lv_draw_task_t * t, lv_draw_glyph_dsc_t * gd,
+                     lv_draw_fill_dsc_t * fill_dsc, const lv_area_t * fill_area)
+{
+    LV_UNUSED(t);
+    /* selection / underline background fill */
+    if(fill_dsc && fill_area) {
+        Tvg_Paint bg = tvg_shape_new();
+        tvg_shape_append_rect(bg, fill_area->x1 + g_label_ctx.ox, fill_area->y1 + g_label_ctx.oy,
+                              lv_area_get_width(fill_area), lv_area_get_height(fill_area), 0, 0, true);
+        tvg_shape_set_fill_color(bg, fill_dsc->color.red, fill_dsc->color.green, fill_dsc->color.blue, fill_dsc->opa);
+        tvg_canvas_add(g_label_ctx.cv, bg);
+    }
+    if(!gd || !gd->letter_coords) return;
+    if(gd->format != LV_FONT_GLYPH_FORMAT_A8 && gd->format != LV_FONT_GLYPH_FORMAT_A1 &&
+       gd->format != LV_FONT_GLYPH_FORMAT_A2 && gd->format != LV_FONT_GLYPH_FORMAT_A4) return;
+    const void * bmp = lv_font_get_glyph_bitmap(gd->g, gd->_draw_buf);
+    if(!bmp) return;
+    int32_t bw = gd->g->box_w, bh = gd->g->box_h;
+    uint32_t stride = gd->g->stride ? gd->g->stride : bw;
+    if(bw <= 0 || bh <= 0) return;
+    uint8_t * rgba = malloc((size_t)bw * bh * 4);
+    if(!rgba) return;
+    const uint8_t * alpha = bmp;
+    for(int32_t y = 0; y < bh; y++) {
+        for(int32_t x = 0; x < bw; x++) {
+            uint8_t a = alpha[y * stride + x];
+            uint8_t * p = rgba + ((size_t)y * bw + x) * 4;
+            p[0] = gd->color.red; p[1] = gd->color.green; p[2] = gd->color.blue;
+            p[3] = (uint8_t)((a * gd->opa) >> 8);
+        }
+    }
+    Tvg_Paint pic = tvg_picture_new();
+    if(tvg_picture_load_pixels(pic, (const uint32_t *)rgba, bw, bw, bh, TVG_COLORSPACE_ABGR8888S, true) == TVG_RESULT_SUCCESS) {
+        tvg_picture_set_size(pic, (float)bw, (float)bh);
+        tvg_paint_translate(pic, gd->letter_coords->x1 + g_label_ctx.ox, gd->letter_coords->y1 + g_label_ctx.oy);
+        tvg_canvas_add(g_label_ctx.cv, pic);
+    } else {
+        tvg_paint_unref(pic, true);
+    }
+    free(rgba);
+}
+
+static void build_label(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_task_t * t, lv_layer_t * layer)
+{
+    lv_draw_label_dsc_t * dsc = t->draw_dsc;
+    g_label_ctx.cv = cv;
+    g_label_ctx.ox = -layer->buf_area.x1;
+    g_label_ctx.oy = -layer->buf_area.y1;
+    lv_draw_label_iterate_characters(t, dsc, &t->area, glyph_cb);
+}
+
+/* ---- image: decoded pixels -> picture ------------------------------------- */
+static void build_image(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_task_t * t, lv_layer_t * layer)
+{
+    lv_draw_image_dsc_t * dsc = t->draw_dsc;
+    if(dsc->opa <= LV_OPA_MIN) return;
+    lv_image_decoder_dsc_t dec;
+    if(lv_image_decoder_open(&dec, dsc->src, NULL) != LV_RESULT_OK) return;
+    if(dec.decoded && dec.decoded->data && dec.header.cf == LV_COLOR_FORMAT_ARGB8888) {
+        int32_t w = dec.header.w, h = dec.header.h;
+        uint32_t stride = dec.decoded->header.stride;
+        uint8_t * rgba = malloc((size_t)w * h * 4);
+        if(rgba) {
+            for(int32_t y = 0; y < h; y++) {
+                const uint8_t * s = dec.decoded->data + (size_t)y * stride;
+                uint8_t * d = rgba + (size_t)y * w * 4;
+                for(int32_t x = 0; x < w; x++) {
+                    d[x*4+0] = s[x*4+2]; d[x*4+1] = s[x*4+1]; d[x*4+2] = s[x*4+0]; d[x*4+3] = s[x*4+3];
+                }
+            }
+            Tvg_Paint pic = tvg_picture_new();
+            if(tvg_picture_load_pixels(pic, (const uint32_t *)rgba, w, w, h, TVG_COLORSPACE_ABGR8888S, true) == TVG_RESULT_SUCCESS) {
+                tvg_picture_set_size(pic, (float)w, (float)h);
+                tvg_paint_set_opacity(pic, dsc->opa);
+                tvg_paint_translate(pic, t->area.x1 - layer->buf_area.x1, t->area.y1 - layer->buf_area.y1);
+                tvg_canvas_add(cv, pic);
+            } else tvg_paint_unref(pic, true);
+            free(rgba);
+        }
+    }
+    lv_image_decoder_close(&dec);
+}
+
+/* ---- LAYER: composite a child layer (GPU FBO) into the current canvas ------ */
+static void build_layer(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_task_t * t, lv_layer_t * layer)
+{
+    lv_draw_image_dsc_t * dsc = t->draw_dsc;
+    lv_layer_t * child = (lv_layer_t *)dsc->src;
+    if(!child) return;
+    int32_t cw = lv_area_get_width(&child->buf_area);
+    int32_t ch = lv_area_get_height(&child->buf_area);
+    if(cw <= 0 || ch <= 0) return;
+    uint8_t * rgba = malloc((size_t)cw * ch * 4);
+    if(!rgba) return;
+    gl_fbo_t * cf = (gl_fbo_t *)child->user_data;
+    if(cf && cf->fbo) {
+        glBindFramebuffer(GL_FRAMEBUFFER, cf->fbo);
+        glReadPixels(0, 0, cw, ch, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        /* GL bottom-to-top -> top-to-bottom */
+        uint8_t * tmp = malloc((size_t)cw * 4);
+        for(int32_t y = 0; y < ch / 2; y++) {
+            uint8_t * a = rgba + (size_t)y * cw * 4;
+            uint8_t * b = rgba + (size_t)(ch - 1 - y) * cw * 4;
+            memcpy(tmp, a, (size_t)cw * 4); memcpy(a, b, (size_t)cw * 4); memcpy(b, tmp, (size_t)cw * 4);
+        }
+        free(tmp);
+    } else if(child->draw_buf && child->draw_buf->data) {
+        uint32_t stride = child->draw_buf->header.stride;
+        for(int32_t y = 0; y < ch; y++) {
+            const uint8_t * s = child->draw_buf->data + (size_t)y * stride;
+            uint8_t * d = rgba + (size_t)y * cw * 4;
+            for(int32_t x = 0; x < cw; x++) { d[x*4]=s[x*4+2]; d[x*4+1]=s[x*4+1]; d[x*4+2]=s[x*4]; d[x*4+3]=s[x*4+3]; }
+        }
+    } else { free(rgba); return; }
+    Tvg_Paint pic = tvg_picture_new();
+    if(tvg_picture_load_pixels(pic, (const uint32_t *)rgba, cw, cw, ch, TVG_COLORSPACE_ABGR8888S, true) == TVG_RESULT_SUCCESS) {
+        tvg_picture_set_size(pic, (float)cw, (float)ch);
+        tvg_paint_set_opacity(pic, dsc->opa);
+        tvg_paint_translate(pic, t->area.x1 - layer->buf_area.x1, t->area.y1 - layer->buf_area.y1);
+        tvg_canvas_add(cv, pic);
+    } else tvg_paint_unref(pic, true);
+    free(rgba);
+}
+
+/* ---- add a task's paints to the persistent layer canvas (no draw/readback) - */
+static void render_task(lv_draw_thorvg_gl_unit_t * u, lv_draw_task_t * t)
+{
+    lv_layer_t * layer = t->target_layer;
+    if(!layer || !layer->draw_buf || !u->canvas) return;
+    Tvg_Canvas cv = u->canvas;
+
+    if(t->type == LV_DRAW_TASK_TYPE_VECTOR) {
+        lv_draw_vector_dsc_t * dsc = t->draw_dsc;
+        if(dsc->task_list) {
+            draw_state_t st = { cv, -layer->buf_area.x1, -layer->buf_area.y1, t->opa };
+            lv_vector_for_each_destroy_tasks(dsc->task_list, subtask_cb, &st);
+            dsc->task_list = NULL;
+        }
+    }
+    else if(t->type == LV_DRAW_TASK_TYPE_FILL) build_fill(u, cv, t, layer);
+    else if(t->type == LV_DRAW_TASK_TYPE_BORDER) build_border(u, cv, t, layer);
+    else if(t->type == LV_DRAW_TASK_TYPE_ARC) build_arc(u, cv, t, layer);
+    else if(t->type == LV_DRAW_TASK_TYPE_LINE) build_line(u, cv, t, layer);
+    else if(t->type == LV_DRAW_TASK_TYPE_LABEL) build_label(u, cv, t, layer);
+    else if(t->type == LV_DRAW_TASK_TYPE_IMAGE) build_image(u, cv, t, layer);
+    else if(t->type == LV_DRAW_TASK_TYPE_LAYER) build_layer(u, cv, t, layer);
+    /* LETTER: single-glyph path handled via LABEL infrastructure in a later phase */
+}
+
+/* ---- draw unit callbacks -------------------------------------------------- */
+static int32_t evaluate_cb(lv_draw_unit_t * unit, lv_draw_task_t * task)
+{
+    LV_UNUSED(unit);
+    switch(task->type) {
+        case LV_DRAW_TASK_TYPE_VECTOR:
+        case LV_DRAW_TASK_TYPE_FILL:
+        case LV_DRAW_TASK_TYPE_BORDER:
+        case LV_DRAW_TASK_TYPE_ARC:
+        case LV_DRAW_TASK_TYPE_LINE:
+        case LV_DRAW_TASK_TYPE_IMAGE:
+        case LV_DRAW_TASK_TYPE_LABEL:
+        case LV_DRAW_TASK_TYPE_LETTER:
+        case LV_DRAW_TASK_TYPE_LAYER:
+            task->preference_score = 100;
+            task->preferred_draw_unit_id = THORVG_GL_UNIT_ID;
+            break;
+        default:
+            return 0;
+    }
+    return 1;
+}
+
+static int32_t dispatch_cb(lv_draw_unit_t * unit, lv_layer_t * layer)
+{
+    lv_draw_thorvg_gl_unit_t * u = (lv_draw_thorvg_gl_unit_t *)unit;
+    lv_draw_task_t * t = lv_draw_get_available_task(layer, NULL, THORVG_GL_UNIT_ID);
+    if(!t || t->preferred_draw_unit_id != THORVG_GL_UNIT_ID) {
+        /* no more tasks for this layer: flush the accumulated canvas once */
+        flush_layer(u);
+        return LV_DRAW_UNIT_IDLE;
+    }
+    if(u->current_layer != layer) {
+        flush_layer(u);          /* flush previous layer before switching */
+        start_layer(u, layer);
+    }
+    t->state = LV_DRAW_TASK_STATE_IN_PROGRESS;
+    render_task(u, t);
+    t->state = LV_DRAW_TASK_STATE_FINISHED;
+    lv_draw_dispatch_request();
+    return 1;
+}
+
+static int32_t delete_cb(lv_draw_unit_t * unit)
+{
+    lv_draw_thorvg_gl_unit_t * u = (lv_draw_thorvg_gl_unit_t *)unit;
+    if(u->fbo) { glDeleteFramebuffers(1, &u->fbo); glDeleteTextures(1, &u->tex); }
+    free(u->readback);
+    return 0;
+}
+
+void lv_draw_thorvg_gl_init(void)
+{
+    tvg_engine_init(0);
+    g_unit = lv_draw_create_unit(sizeof(lv_draw_thorvg_gl_unit_t));
+    g_unit->base_unit.dispatch_cb = dispatch_cb;
+    g_unit->base_unit.evaluate_cb = evaluate_cb;
+    g_unit->base_unit.delete_cb = delete_cb;
+    g_unit->base_unit.name = "thorvg_gl";
+    LV_LOG_INFO("thorvg_gl draw unit registered");
+}
+
+#endif /*LV_USE_DRAW_THORVG_GL*/

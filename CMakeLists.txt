@@ -127,6 +127,11 @@ option(LVJB_HEADLESS_NANOVG "Headless port renders via NanoVG EGL pbuffer (bench
 if(LVJB_HEADLESS_NANOVG)
     set(LV_BUILD_CONF_PATH ${CMAKE_CURRENT_SOURCE_DIR}/native/lv_conf_nanovg.h CACHE STRING "" FORCE)
     add_compile_definitions(LVJB_HEADLESS_NANOVG=1)
+elseif(LVJB_DRAW_THORVG_GL)
+    set(LV_BUILD_CONF_PATH ${CMAKE_CURRENT_SOURCE_DIR}/native/lv_conf_thorvg_gl.h CACHE STRING "" FORCE)
+    # Disable LVGL bundled SW ThorVG before LVGL configure (avoid tvg_* clash).
+    set(CONFIG_LV_USE_THORVG OFF CACHE BOOL "" FORCE)
+    set(CONFIG_LV_USE_THORVG_INTERNAL OFF CACHE BOOL "" FORCE)
 else()
     set(LV_BUILD_CONF_PATH ${CMAKE_CURRENT_SOURCE_DIR}/native/lv_conf.h CACHE STRING "" FORCE)
 endif()
@@ -146,7 +151,7 @@ FetchContent_Declare(
     # CPU Y-flip instead of one glReadPixels per row). Idempotent (-N skips
     # already-applied hunks on the reused local checkout). See
     # docs/benchmark-nanovg-vs-sw.md.
-    PATCH_COMMAND  bash -c "patch -p1 -N -r /dev/null < ${CMAKE_CURRENT_SOURCE_DIR}/patches/lvgl-9.6.1-nanovg-readback.patch || true"
+    PATCH_COMMAND  bash -c "patch -p1 -N -r /dev/null < ${CMAKE_CURRENT_SOURCE_DIR}/patches/lvgl-9.6.1-nanovg-readback.patch || true; patch -p1 -N -r /dev/null < ${CMAKE_CURRENT_SOURCE_DIR}/patches/lvgl-9.6.1-thorvg-gl.patch || true"
 #    SOURCE_DIR     ${CMAKE_CURRENT_SOURCE_DIR}/build/lvgl-961  # reuse local checkout if present
 )
 FetchContent_MakeAvailable(lvgl)
@@ -209,8 +214,71 @@ target_link_libraries(lvjb_port PUBLIC lvjb_core)
 if(LVJB_HEADLESS_NANOVG)
     target_include_directories(lvjb_port PRIVATE ${lvgl_SOURCE_DIR}/src)
 endif()
+if(LVJB_DRAW_THORVG_GL)
+    target_include_directories(lvjb_port PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/native/src/draw)
+    target_link_libraries(lvjb_port PUBLIC lvjb_draw_thorvg_gl
+        /system/lib64/libEGL.so /system/lib64/libGLESv2.so)
+endif()
 if(LVJB_PORT STREQUAL "sdl")
     target_link_libraries(lvjb_port PUBLIC ${LVJB_SDL2_LIB})
+endif()
+
+# ---- ThorVG GL draw unit (GPU vector/canvas; LVGL stays pristine) ------------
+# The draw unit lives in native/src/draw (lvjb-managed), NOT inside the fetched
+# LVGL tree. It needs LVGL private draw headers, so it is a SEPARATE target with
+# its own ${lvgl_SOURCE_DIR}/src include (lvjb_core stays public-API-only).
+option(LVJB_DRAW_THORVG_GL "ThorVG GL draw unit (GPU vector/canvas, zero-copy display)" OFF)
+if(LVJB_DRAW_THORVG_GL)
+    include(ExternalProject)
+    # ThorVG v1.1.4 with CPU+GL engines, GLES extra, C API (meson; static).
+    FetchContent_Declare(thorvg_gl
+        GIT_REPOSITORY https://github.com/thorvg/thorvg.git
+        GIT_TAG        v1.1.4
+        GIT_SHALLOW    TRUE
+        SOURCE_SUBDIR  _unused_   # meson build, not add_subdirectory
+    )
+    FetchContent_GetProperties(thorvg_gl)
+    if(NOT thorvg_gl_POPULATED)
+        FetchContent_Populate(thorvg_gl)
+    endif()
+    set(THORVG_GL_INSTALL "${CMAKE_CURRENT_BINARY_DIR}/thorvg-gl-install")
+    file(MAKE_DIRECTORY "${THORVG_GL_INSTALL}/include/thorvg-1")
+    # Disable LVGL's bundled SW ThorVG to avoid tvg_* symbol clash with external GL ThorVG.
+    set(CONFIG_LV_USE_THORVG OFF CACHE BOOL "" FORCE)
+    set(CONFIG_LV_USE_THORVG_INTERNAL OFF CACHE BOOL "" FORCE)
+    set(LV_USE_THORVG_INTERNAL OFF CACHE BOOL "" FORCE)
+    ExternalProject_Add(thorvg_gl_build
+        SOURCE_DIR        "${thorvg_gl_SOURCE_DIR}"
+        DOWNLOAD_COMMAND  ""
+        UPDATE_COMMAND    ""
+        PATCH_COMMAND     ""
+        CONFIGURE_COMMAND ${CMAKE_COMMAND} -E env
+            "LD_PRELOAD=$ENV{PREFIX}/lib/libjsoncpp.so $ENV{PREFIX}/lib/libc++_shared.so"
+            meson setup <BINARY_DIR> <SOURCE_DIR>
+            -Dengines=cpu,gl -Dextra=opengl_es -Dbindings=capi
+            -Dstatic=true -Dloaders=ttf -Dtools= -Dtests=false
+            --prefix=${THORVG_GL_INSTALL}
+        BUILD_COMMAND     ${CMAKE_COMMAND} -E env
+            "LD_PRELOAD=$ENV{PREFIX}/lib/libjsoncpp.so $ENV{PREFIX}/lib/libc++_shared.so"
+            ninja -C <BINARY_DIR>
+        INSTALL_COMMAND   ${CMAKE_COMMAND} -E env
+            "LD_PRELOAD=$ENV{PREFIX}/lib/libjsoncpp.so $ENV{PREFIX}/lib/libc++_shared.so"
+            ninja -C <BINARY_DIR> install
+        BUILD_BYPRODUCTS  "${THORVG_GL_INSTALL}/lib/libthorvg-1.so"
+        BUILD_IN_SOURCE   FALSE
+    )
+    add_library(thorvg_gl SHARED IMPORTED GLOBAL)
+    set_target_properties(thorvg_gl PROPERTIES
+        IMPORTED_LOCATION "${THORVG_GL_INSTALL}/lib/libthorvg-1.so"
+        INTERFACE_INCLUDE_DIRECTORIES "${THORVG_GL_INSTALL}/include/thorvg-1")
+    add_dependencies(thorvg_gl thorvg_gl_build)
+
+    add_library(lvjb_draw_thorvg_gl STATIC native/src/draw/lv_draw_thorvg_gl.c)
+    target_include_directories(lvjb_draw_thorvg_gl PRIVATE
+        ${lvgl_SOURCE_DIR}/src ${lvgl_SOURCE_DIR} ${LV_BUILD_CONF_DIR})
+    target_link_libraries(lvjb_draw_thorvg_gl PUBLIC lvgl thorvg_gl)
+    target_compile_definitions(lvjb_draw_thorvg_gl PUBLIC LV_USE_DRAW_THORVG_GL=1)
+    add_dependencies(lvjb_draw_thorvg_gl thorvg_gl_build)
 endif()
 
 # ---- Shared lib + JNI ---------------------------------------------------------
@@ -222,6 +290,10 @@ target_link_libraries(lvjb_native PRIVATE lvjb_core lvjb_port)
 if(LVJB_HEADLESS_NANOVG)
     # GPU benchmark port calls glFinish directly; link the system GLES/EGL driver.
     target_link_libraries(lvjb_native PRIVATE /system/lib64/libEGL.so /system/lib64/libGLESv2.so)
+endif()
+if(LVJB_DRAW_THORVG_GL)
+    target_link_libraries(lvjb_native PRIVATE lvjb_draw_thorvg_gl
+        /system/lib64/libEGL.so /system/lib64/libGLESv2.so)
 endif()
 # Windows: put the DLL at the build-dir root for every configuration (multi-
 # config generators would add Release/ Debug/), mirroring build/cm/liblvjb_
@@ -355,6 +427,10 @@ if(LVJB_BUILD_TESTS)
 
     add_executable(test_bridge native/test/test_bridge.c)
     target_link_libraries(test_bridge PRIVATE lvjb_port)
+    if(LVJB_DRAW_THORVG_GL)
+        add_executable(gl_smoke native/test/gl_smoke.c)
+        target_link_libraries(gl_smoke PRIVATE lvjb_port)
+    endif()
     if(LVJB_HEADLESS_NANOVG)
         target_link_libraries(test_bridge PRIVATE /system/lib64/libEGL.so /system/lib64/libGLESv2.so)
     endif()

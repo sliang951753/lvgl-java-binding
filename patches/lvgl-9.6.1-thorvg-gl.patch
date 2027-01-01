@@ -1,0 +1,30 @@
+diff --git a/src/draw/lv_draw_vector.c b/src/draw/lv_draw_vector.c
+index 7c44226..c3aa146 100644
+--- a/src/draw/lv_draw_vector.c
++++ b/src/draw/lv_draw_vector.c
+@@ -13,8 +13,8 @@
+ 
+ #if LV_USE_VECTOR_GRAPHIC
+ 
+-#if !((LV_USE_DRAW_SW && LV_USE_THORVG) || LV_USE_DRAW_VG_LITE || (LV_USE_NEMA_GFX && LV_USE_NEMA_VG) || LV_USE_DRAW_NANOVG)
+-    #error "LV_USE_VECTOR_GRAPHIC requires (LV_USE_DRAW_SW and LV_USE_THORVG) or LV_USE_DRAW_VG_LITE or (LV_USE_NEMA_GFX and LV_USE_NEMA_VG) or LV_USE_DRAW_NANOVG"
++#if !((LV_USE_DRAW_SW && LV_USE_THORVG) || LV_USE_DRAW_VG_LITE || (LV_USE_NEMA_GFX && LV_USE_NEMA_VG) || LV_USE_DRAW_NANOVG || LV_USE_DRAW_THORVG_GL)
++    #error "LV_USE_VECTOR_GRAPHIC requires (LV_USE_DRAW_SW and LV_USE_THORVG) or LV_USE_DRAW_VG_LITE or (LV_USE_NEMA_GFX and LV_USE_NEMA_VG) or LV_USE_DRAW_NANOVG or LV_USE_DRAW_THORVG_GL"
+ #endif
+ 
+ #include <math.h>
+diff --git a/src/draw/sw/lv_draw_sw.c b/src/draw/sw/lv_draw_sw.c
+index d70062d..afa5a78 100644
+--- a/src/draw/sw/lv_draw_sw.c
++++ b/src/draw/sw/lv_draw_sw.c
+@@ -247,6 +247,10 @@ static int32_t evaluate(lv_draw_unit_t * draw_unit, lv_draw_task_t * task)
+ #if LV_USE_3DTEXTURE
+         case LV_DRAW_TASK_TYPE_3D:
+             return 0;
++#endif
++#if LV_USE_DRAW_THORVG_GL
++        case LV_DRAW_TASK_TYPE_VECTOR:
++            return 0;  /* handled by the ThorVG GL draw unit */
+ #endif
+         default:
+             break;

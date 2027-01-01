@@ -23,6 +23,26 @@
 #include "drivers/opengles/lv_opengles_pbuffer.h"
 #include <GLES2/gl2.h>
 #endif
+#if defined(LV_USE_DRAW_THORVG_GL) && LV_USE_DRAW_THORVG_GL
+#include "lv_draw_thorvg_gl.h"
+#include <EGL/egl.h>
+#include <GLES3/gl3.h>
+static EGLDisplay g_egl_dpy; static EGLContext g_egl_ctx; static EGLSurface g_egl_surf;
+static void hl_egl_init(void)
+{
+    g_egl_dpy = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    EGLint maj, min; eglInitialize(g_egl_dpy, &maj, &min);
+    eglBindAPI(EGL_OPENGL_ES_API);
+    const EGLint ca[] = {EGL_RED_SIZE,8,EGL_GREEN_SIZE,8,EGL_BLUE_SIZE,8,EGL_ALPHA_SIZE,8,
+        EGL_SURFACE_TYPE,EGL_PBUFFER_BIT,EGL_RENDERABLE_TYPE,EGL_OPENGL_ES2_BIT,EGL_NONE};
+    EGLConfig cfg; EGLint n=0; eglChooseConfig(g_egl_dpy, ca, &cfg, 1, &n);
+    const EGLint xa[] = {EGL_CONTEXT_MAJOR_VERSION,3,EGL_NONE};
+    g_egl_ctx = eglCreateContext(g_egl_dpy, cfg, NULL, xa);
+    const EGLint pa[] = {EGL_WIDTH,1,EGL_HEIGHT,1,EGL_NONE};
+    g_egl_surf = eglCreatePbufferSurface(g_egl_dpy, cfg, pa);
+    eglMakeCurrent(g_egl_dpy, g_egl_surf, g_egl_surf, g_egl_ctx);
+}
+#endif
 
 #define HL_HOR_RES 320
 #define HL_VER_RES 240
@@ -120,6 +140,17 @@ static int hl_init(const lvjb_port_cfg *cfg)
     if (!g_disp) { free(g_buf); g_buf = NULL; return -1; }
     g_db = lv_draw_buf_create(g_w, g_h, LV_COLOR_FORMAT_ARGB8888, LV_STRIDE_AUTO);
     lv_display_set_color_format(g_disp, LV_COLOR_FORMAT_ARGB8888);
+#elif defined(LV_USE_DRAW_THORVG_GL) && LV_USE_DRAW_THORVG_GL
+    hl_egl_init();
+    g_disp = lv_display_create(g_w, g_h);
+    if (!g_disp) { free(g_buf); g_buf = NULL; return -1; }
+    lv_display_set_color_format(g_disp, LV_COLOR_FORMAT_ARGB8888);
+    lv_display_set_buffers(g_disp, g_buf, NULL,
+                           (size_t)g_w * g_h * sizeof(lv_color32_t),
+                           LV_DISPLAY_RENDER_MODE_DIRECT);
+    lv_draw_thorvg_gl_init();
+    /* Headless tests read g_buf via get_pixel/dump_ppm, so keep the CPU readback
+     * (do NOT register zero-copy display buf here; that is for interactive ports). */
 #else
     g_disp = lv_display_create(g_w, g_h);
     if (!g_disp) { free(g_buf); g_buf = NULL; return -1; }

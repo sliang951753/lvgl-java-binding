@@ -113,6 +113,7 @@ bool lvjb_media2_anim_frames(lv_obj_t *obj, uint32_t node_id,
 bool lvjb_media2_lottie_size(lv_obj_t *obj, uint32_t node_id,
                              const uint8_t *blob, uint32_t len)
 {
+#if LV_USE_LOTTIE
     if (len != 8) return false;
     int32_t w, h;
     memcpy(&w, blob, 4);
@@ -132,6 +133,10 @@ bool lvjb_media2_lottie_size(lv_obj_t *obj, uint32_t node_id,
     free(e->lottie_buf);
     e->lottie_buf = buf;
     return true;
+#else
+    (void)obj; (void)node_id; (void)blob; (void)len;
+    return false;
+#endif
 }
 
 /* --- IMGBTN_SRC -------------------------------------------------------------- */
