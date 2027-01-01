@@ -41,6 +41,7 @@ static void hl_egl_init(void)
     const EGLint pa[] = {EGL_WIDTH,1,EGL_HEIGHT,1,EGL_NONE};
     g_egl_surf = eglCreatePbufferSurface(g_egl_dpy, cfg, pa);
     eglMakeCurrent(g_egl_dpy, g_egl_surf, g_egl_surf, g_egl_ctx);
+    fprintf(stderr, "headless-gl: EGL renderer=%s\n", glGetString(GL_RENDERER));
 }
 #endif
 
