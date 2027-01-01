@@ -64,7 +64,9 @@ int main(int argc, char **argv)
     double run_sec = argc>1 ? atof(argv[1]) : 8.0;
     lvjb_core_init();
     const lvjb_port *p=lvjb_port_get();
-    lvjb_port_cfg cfg={800,480,"lvjb bench"};
+    int bw = getenv("LVJB_BENCH_W") ? atoi(getenv("LVJB_BENCH_W")) : 800;
+    int bh = getenv("LVJB_BENCH_H") ? atoi(getenv("LVJB_BENCH_H")) : 480;
+    lvjb_port_cfg cfg={bw,bh,"lvjb bench"};
     if(p->init(&cfg)!=0){ fprintf(stderr,"port init failed\n"); return 1; }
     lv_obj_t *scr=lv_screen_active();
     build_scene(scr);
