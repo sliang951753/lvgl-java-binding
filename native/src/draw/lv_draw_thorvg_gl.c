@@ -368,10 +368,10 @@ static void start_layer(lv_draw_thorvg_gl_unit_t * u, lv_layer_t * layer)
     }
     u->canvas = tvg_glcanvas_create(TVG_ENGINE_OPTION_DEFAULT);
     if(!u->canvas) return;
-    EGLDisplay dpy = eglGetCurrentDisplay();
-    EGLSurface surf = eglGetCurrentSurface(EGL_DRAW);
     EGLContext ctx = eglGetCurrentContext();
-    tvg_glcanvas_set_target(u->canvas, dpy, surf, ctx, (int32_t)lf->fbo, w, h, TVG_COLORSPACE_ABGR8888S);
+    /* NULL display/surface: use the already-current EGL context (passing the
+     * handles makes ThorVG re-makeCurrent and fail with INSUFFICIENT_CONDITION). */
+    tvg_glcanvas_set_target(u->canvas, NULL, NULL, ctx, (int32_t)lf->fbo, w, h, TVG_COLORSPACE_ABGR8888S);
     if(u->readback) {
         Tvg_Paint bg = tvg_picture_new();
         if(tvg_picture_load_raw(bg, (const uint32_t *)u->readback, w, h, TVG_COLORSPACE_ABGR8888S, true) == TVG_RESULT_SUCCESS) {

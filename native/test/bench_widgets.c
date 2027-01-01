@@ -70,6 +70,9 @@ int main(int argc, char **argv)
     if(p->init(&cfg)!=0){ fprintf(stderr,"port init failed\n"); return 1; }
     lv_obj_t *scr=lv_screen_active();
     build_scene(scr);
+#if defined(LV_USE_PERF_MONITOR) && LV_USE_PERF_MONITOR
+    lv_sysmon_show_performance(NULL);
+#endif
     /* warm-up */
     double warm=now_sec()+1.5;
     while(now_sec()<warm){ lv_obj_invalidate(scr); lv_timer_handler(); usleep(1000); }
@@ -81,7 +84,10 @@ int main(int argc, char **argv)
         frames++;
         double now=now_sec();
         if(now-last_rep>=2.0){
-            fprintf(stderr,"FPS=%.1f\n",(frames-last_cnt)/(now-last_rep));
+            fprintf(stderr,"submitFPS=%.1f\n",(frames-last_cnt)/(now-last_rep));
+#if defined(LV_USE_PERF_MONITOR) && LV_USE_PERF_MONITOR
+            lv_sysmon_performance_dump(NULL);
+#endif
             last_rep=now; last_cnt=frames;
         }
         usleep(1000);

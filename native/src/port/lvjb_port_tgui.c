@@ -157,7 +157,9 @@ static int tgui_init(const lvjb_port_cfg *cfg)
     tgui_activity_set_orientation(g_c,g_a,TGUI_ORIENTATION_LANDSCAPE);
     /* create surface view, then pump events until the surface size is negotiated */
     tgui_event e; bool avail; bool created=false;
+    double wait_start = now_sec();
     while (!g_quit) {
+        if (now_sec() - wait_start > 15.0) { fprintf(stderr,"tgui: surface wait timeout\n"); return -1; }
         while (tgui_poll_event(g_c,&e,&avail)==0 && avail) {
             if (e.type==TGUI_EVENT_CREATE && !created) {
                 tgui_create_surface_view(g_c,g_a,&g_sv,NULL,TGUI_VIS_VISIBLE,true);

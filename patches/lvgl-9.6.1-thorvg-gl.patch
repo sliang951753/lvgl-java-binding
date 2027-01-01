@@ -17,13 +17,28 @@ diff --git a/src/draw/sw/lv_draw_sw.c b/src/draw/sw/lv_draw_sw.c
 index d70062d..afa5a78 100644
 --- a/src/draw/sw/lv_draw_sw.c
 +++ b/src/draw/sw/lv_draw_sw.c
-@@ -247,6 +247,10 @@ static int32_t evaluate(lv_draw_unit_t * draw_unit, lv_draw_task_t * task)
+@@ -242,11 +242,24 @@
+                 if(cf >= LV_COLOR_FORMAT_PROPRIETARY_START) {
+                     return 0;
+                 }
+             }
+-            break;
++#if LV_USE_DRAW_THORVG_GL
++            return 0;  /* handled by the ThorVG GL draw unit */
++#else
++            break;
++#endif
  #if LV_USE_3DTEXTURE
          case LV_DRAW_TASK_TYPE_3D:
              return 0;
 +#endif
 +#if LV_USE_DRAW_THORVG_GL
 +        case LV_DRAW_TASK_TYPE_VECTOR:
++        case LV_DRAW_TASK_TYPE_FILL:
++        case LV_DRAW_TASK_TYPE_BORDER:
++        case LV_DRAW_TASK_TYPE_ARC:
++        case LV_DRAW_TASK_TYPE_LINE:
++        case LV_DRAW_TASK_TYPE_LABEL:
 +            return 0;  /* handled by the ThorVG GL draw unit */
  #endif
          default:

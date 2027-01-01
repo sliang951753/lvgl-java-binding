@@ -215,6 +215,15 @@ static void render_main(void *arg)
     int dump_frame = dump_env ? atoi(dump_env) : 0;
     uint64_t perf_acc_ns = 0; int perf_count = 0; int frame_no = 0;
 
+    /* LVJB_FPS=<N>: use LVGL's own sysmon FPS measurement (real refresh rate on
+     * the actual display port, e.g. Termux:GUI zero-copy), dumped every N frames. */
+    const char *fps_env = getenv("LVJB_FPS");
+    int fps_interval = fps_env ? atoi(fps_env) : 0;
+    int fps_count = 0;
+#if defined(LV_USE_PERF_MONITOR) && LV_USE_PERF_MONITOR
+    if (fps_interval) { lv_lock(); lv_sysmon_show_performance(NULL); lv_unlock(); }
+#endif
+
     while (!lvjb_atomic_load(&g_stop_req)) {
         /* 1) detach the pending span under the mutex: COPY the (data,len,cap)
          * tuples to a stack-local array and clear the slots BEFORE unlocking.
@@ -241,7 +250,7 @@ static void render_main(void *arg)
             lv_unlock();
         }
         /* 2) service LVGL (timers, refresh, input) */
-        if (perf_interval || dump_frame) {
+        if (perf_interval || dump_frame || fps_interval) {
             struct timespec t0, t1;
             clock_gettime(CLOCK_MONOTONIC, &t0);
             lv_timer_handler();
@@ -257,6 +266,15 @@ static void render_main(void *arg)
                     perf_acc_ns = 0; perf_count = 0;
                 }
             }
+#if defined(LV_USE_PERF_MONITOR) && LV_USE_PERF_MONITOR
+            if (fps_interval) {
+                fps_count++;
+                if (fps_count >= fps_interval) {
+                    lv_lock(); lv_sysmon_performance_dump(NULL); lv_unlock();
+                    fps_count = 0;
+                }
+            }
+#endif
             if (dump_frame && frame_no == dump_frame && dump_path) {
                 lv_lock();
                 int dr = lvjb_port_headless_dump_ppm(dump_path);
