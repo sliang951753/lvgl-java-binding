@@ -2434,6 +2434,36 @@ wire IDs; per-type C vtable; facades stay state-only).
       apps visually match `win-win32` SW; `tools/run-java-tests.ps1` 482/482 JUnit 5 + `java.base` only OK;
       `win-win32-release` builds cleanly (added missing `lvjb_port_headless_*` stubs in `lvjb_port_win32.c`).
 
+177. ThorVG GL draw unit performance optimization (4–11× speedup, beating SW on live chart workload):
+    Profiling `native/src/draw/lv_draw_thorvg_gl.c` with `LVJB_GL_TIME=1` and `LVJB_PERF` on Windows
+    ANGLE (Intel Iris Xe D3D11) exposed five root-cause bottlenecks, all fixed in `lv_draw_thorvg_gl.c`:
+    1. **Layer-end flush (`layer->all_tasks_added`)**: `dispatch_cb` previously flushed (`tvg_canvas_draw`
+       + `tvg_canvas_sync`) whenever `lv_draw_get_available_task` returned NULL mid-frame (7–50 full
+       GPU flushes per frame). Gating flush on `u->current_layer == layer && layer->all_tasks_added`
+       (while still flushing on layer switches) batches the entire frame into one GPU pass.
+    2. **Clip elision**: `render_task` attached a ThorVG stencil clipper (`tvg_paint_set_clip`) to every
+       task whenever `clip_area < layer`, even when `t->area` lay completely inside `clip_area` (~90%
+       of tasks). Skipping the clipper when bounded tasks (`FILL`/`BORDER`/`LABEL`/`LETTER`/`TRIANGLE`)
+       do not overflow `clip_area` eliminates ~90% of per-paint stencil passes.
+    3. **Per-label glyph batching**: `build_label` previously created one `malloc` + `tvg_picture_new()`
+       + `GL_TEXTURE_2D` upload/delete per character (300–800 textures/frame). Now composites all
+       glyphs of a label into ONE clipped RGBA buffer (`bb = area ∩ clip_area`, 15–20× fewer GL
+       textures and draw calls, and skips ThorVG stencil clip).
+    4. **Single clipped `Tvg_Scene` per `VECTOR` task + stack-allocated gradient stops**: groups vector
+       subtasks under one shared clipper instead of one per shape, removes redundant per-subtask
+       `tvg_canvas_set_viewport`, and avoids `malloc`/`free` for `<= 16` gradient stops.
+    5. **Retain compiled `Tvg_Canvas` shaders across transient layer FBO releases**: `canvas_invalidate`
+       now detaches `slot->fbo = 0` + `tvg_canvas_remove` instead of `tvg_canvas_destroy`, so
+       `canvas_acquire` reuses the ~10 compiled GL shaders via `tvg_glcanvas_set_target()`.
+    Measured on Windows x64 (`ANGLE Intel Iris Xe D3D11`):
+    - `bench_widgets` (800×480): `41.7 FPS` → **`475.0 FPS`** (**11.4×**, `draw=1.7ms sync=0.2ms`).
+    - `TrendApp` (1600×900 live chart): `29 ms` (`2.39–2.77 ms` avg) → **`7 ms`** (`0.29–0.36 ms` avg,
+      **4× faster than SW `1.19 ms`**, CPU `21% → 4%`).
+    - `WidgetsDemo` (1280×720): `63 ms` → **`12 ms`** (**5.2×**, CPU `25% → 2%`).
+    - `CodeEditorApp` (1280×720): `111 ms` → **`23 ms`** (**4.8×**, CPU `44% → 9%`).
+    - `Win11ExplorerApp` (1280×720): `173 ms` → **`24 ms`** (**7.2×**, CPU `69% → 10%`).
+    Visual parity re-verified on `WidgetsDemo`, `CodeEditorApp`, `TrendApp`, `Win11ExplorerApp`.
+
 
 
 
