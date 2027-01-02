@@ -51,8 +51,14 @@ static int differs(unsigned int a, unsigned int b, int tol)
     return dr > tol || dg > tol || db > tol;
 }
 
+#ifdef _MSC_VER
+#  define ALIGN64 __declspec(align(64))
+#else
+#  define ALIGN64 __attribute__((aligned(64)))
+#endif
+
 /* 40x10 solid bar: rotated 90deg it must become 10x40 */
-static uint8_t bar_buf[40 * 10 * 4] __attribute__((aligned(64)));
+static ALIGN64 uint8_t bar_buf[40 * 10 * 4];
 static lv_image_dsc_t bar_img;
 static void bar_init(void)
 {
@@ -69,7 +75,7 @@ static void bar_init(void)
 }
 
 /* 8x8 checkerboard, ARGB8888, used as the PATTERN source */
-static uint8_t pat_buf[8 * 8 * 4] __attribute__((aligned(64)));
+static ALIGN64 uint8_t pat_buf[8 * 8 * 4];
 static lv_image_dsc_t pat_img;
 
 static void pat_init(void)

@@ -391,6 +391,7 @@ typedef struct { GLuint fbo, tex; int32_t w, h; Tvg_Paint scene; } gl_fbo_t;
 typedef struct {
     GLuint fbo;
     int32_t w, h;
+    EGLContext ctx;
     Tvg_Canvas cv;
     /* Double-buffered frame scene handoff: prev_scene stays attached (hidden)
      * during tvg_canvas_update() so ThorVG's GlTextureMgr keeps refCnt >= 1 on
@@ -434,9 +435,10 @@ static int canvas_acquire_slot(GLuint fbo, int32_t w, int32_t h,
                                int32_t vx, int32_t vy, int32_t vw, int32_t vh,
                                int keep_prev)
 {
+    EGLContext cur_ctx = eglGetCurrentContext();
     for(int i = 0; i < GL_CANVAS_SLOTS; i++) {
         canvas_slot_t * s = &g_canvas_slots[i];
-        if(s->cv && s->fbo == fbo && s->w == w && s->h == h) {
+        if(s->cv && s->ctx == cur_ctx && s->fbo == fbo && s->w == w && s->h == h) {
             if(vw > 0 && vh > 0) tvg_canvas_set_viewport(s->cv, vx, vy, vw, vh);
             if(!keep_prev) {
                 tvg_canvas_remove(s->cv, NULL);
@@ -447,16 +449,23 @@ static int canvas_acquire_slot(GLuint fbo, int32_t w, int32_t h,
         }
     }
     int idx = -1;
-    /* Prefer a detached (fbo==0) already-created canvas to reuse its compiled shaders */
+    /* Prefer a detached (fbo==0) already-created canvas on the SAME EGL context */
     for(int i = 0; i < GL_CANVAS_SLOTS; i++) {
-        if(g_canvas_slots[i].cv && g_canvas_slots[i].fbo == 0) { idx = i; break; }
+        if(g_canvas_slots[i].cv && g_canvas_slots[i].ctx == cur_ctx && g_canvas_slots[i].fbo == 0) { idx = i; break; }
     }
     if(idx < 0) {
         for(int i = 0; i < GL_CANVAS_SLOTS; i++) if(!g_canvas_slots[i].cv) { idx = i; break; }
     }
     if(idx < 0) {
         idx = g_canvas_rr++ % GL_CANVAS_SLOTS;
-        if(g_canvas_slots[idx].cv) tvg_canvas_remove(g_canvas_slots[idx].cv, NULL);
+        if(g_canvas_slots[idx].cv) {
+            if(g_canvas_slots[idx].ctx != cur_ctx) {
+                tvg_canvas_destroy(g_canvas_slots[idx].cv);
+                g_canvas_slots[idx].cv = NULL;
+            } else {
+                tvg_canvas_remove(g_canvas_slots[idx].cv, NULL);
+            }
+        }
         g_canvas_slots[idx].prev_scene = NULL;
         g_canvas_slots[idx].cur_scene = NULL;
         g_canvas_slots[idx].fbo = 0;
@@ -468,9 +477,10 @@ static int canvas_acquire_slot(GLuint fbo, int32_t w, int32_t h,
         g_canvas_slots[idx].cv = cv;
     }
     /* NULL display/surface: use the already-current EGL context. */
-    tvg_glcanvas_set_target(cv, NULL, NULL, eglGetCurrentContext(), (int32_t)fbo, w, h,
+    tvg_glcanvas_set_target(cv, NULL, NULL, cur_ctx, (int32_t)fbo, w, h,
                             TVG_COLORSPACE_ABGR8888S);
     if(vw > 0 && vh > 0) tvg_canvas_set_viewport(cv, vx, vy, vw, vh);
+    g_canvas_slots[idx].ctx = cur_ctx;
     g_canvas_slots[idx].fbo = fbo; g_canvas_slots[idx].w = w;
     g_canvas_slots[idx].h = h;
     g_canvas_slots[idx].prev_scene = NULL;
@@ -742,7 +752,11 @@ static Tvg_Gradient make_fill_grad(const lv_grad_dsc_t * g, const lv_area_t * ar
     float x1, y1, x2, y2;
     if(g->dir == LV_GRAD_DIR_VER) { x1 = area->x1; y1 = area->y1; x2 = area->x1; y2 = area->y2; }
     else if(g->dir == LV_GRAD_DIR_HOR) { x1 = area->x1; y1 = area->y1; x2 = area->x2; y2 = area->y1; }
-    else { x1 = g->params.linear.start.x; y1 = g->params.linear.start.y; x2 = g->params.linear.end.x; y2 = g->params.linear.end.y; }
+    else {
+        /* LV_GRAD_DIR_LINEAR start/end are rect-local (relative to area->x1, y1) */
+        x1 = area->x1 + g->params.linear.start.x; y1 = area->y1 + g->params.linear.start.y;
+        x2 = area->x1 + g->params.linear.end.x;   y2 = area->y1 + g->params.linear.end.y;
+    }
     x1 += ox; y1 += oy; x2 += ox; y2 += oy;
     tvg_linear_gradient_set(grad, x1, y1, x2, y2);
     Tvg_Color_Stop stack_stops[16];
@@ -939,7 +953,18 @@ static void build_line(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_task
     tvg_shape_set_stroke_color(s, dsc->color.red, dsc->color.green, dsc->color.blue, dsc->opa);
     tvg_shape_set_stroke_width(s, dsc->width);
     tvg_shape_set_stroke_cap(s, dsc->round_start ? TVG_STROKE_CAP_ROUND : TVG_STROKE_CAP_BUTT);
-    if(dsc->dash_width > 0) { float dash[2] = {dsc->dash_width, dsc->dash_gap}; tvg_shape_set_stroke_dash(s, dash, 2, 0); }
+    if(dsc->dash_width > 0) {
+        float dash[2] = {(float)dsc->dash_width, (float)dsc->dash_gap};
+        float period = dash[0] + dash[1];
+        float offset = 0.0f;
+        if(!dsc->points && period > 0.0f) {
+            float ax = fabsf(dsc->p2.x - dsc->p1.x) >= fabsf(dsc->p2.y - dsc->p1.y)
+                       ? dsc->p1.x : dsc->p1.y;
+            offset = fmodf(ax, period);
+            if(offset < 0.0f) offset += period;
+        }
+        tvg_shape_set_stroke_dash(s, dash, 2, offset);
+    }
     gl_add(cv, s);
 }
 
@@ -1644,8 +1669,12 @@ static void render_task(lv_draw_thorvg_gl_unit_t * u, lv_draw_task_t * t)
         g_task_clip.y = (float)(c.y1 - layer->buf_area.y1);
         g_task_clip.w = (float)lv_area_get_width(&c);
         g_task_clip.h = (float)lv_area_get_height(&c);
+        /* Scene-backed transient sub-layers have no FBO boundary, so any task
+         * overflowing clip_area MUST be clipped even when clip_area == buf_area. */
+        int is_sublayer_scene = (u->scene != NULL && u->canvas == NULL);
         g_task_clip.active = (overflows && g_task_clip.w > 0 && g_task_clip.h > 0 &&
-                              (g_task_clip.w < lw || g_task_clip.h < lh ||
+                              (is_sublayer_scene ||
+                               g_task_clip.w < lw || g_task_clip.h < lh ||
                                g_task_clip.x > 0 || g_task_clip.y > 0));
     }
 
@@ -1752,13 +1781,16 @@ static int32_t delete_cb(lv_draw_unit_t * unit)
     }
     if(u->fbo) { glDeleteFramebuffers(1, &u->fbo); glDeleteTextures(1, &u->tex); }
     free(u->readback);
+    if(g_unit == u) g_unit = NULL;
     return 0;
 }
 
 void lv_draw_thorvg_gl_init(void)
 {
+    if(g_unit) return;
     tvg_engine_init(0);
     g_unit = lv_draw_create_unit(sizeof(lv_draw_thorvg_gl_unit_t));
+    g_unit->canvas_slot_idx = -1;
     g_unit->base_unit.dispatch_cb = dispatch_cb;
     g_unit->base_unit.evaluate_cb = evaluate_cb;
     g_unit->base_unit.delete_cb = delete_cb;

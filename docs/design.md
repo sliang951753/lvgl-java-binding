@@ -2519,6 +2519,24 @@ wire IDs; per-type C vtable; facades stay state-only).
     - Gate: `win-sdl-egl-release` OK, `RenderBenchApp` `DEMO_SELFTEST=1` `EXAMPLE OK` on GL & SW,
       `tools/run-java-tests.ps1` 488/488 JUnit 5 + `java.base` only OK.
 
+180. GL headless build & conformance fixes (`win-headless-gl`):
+    - `CMakeLists.txt`: extended Windows ANGLE EGL/GLES lookup from `LVJB_PORT STREQUAL "sdl_egl"`
+      to `OR (WIN32 AND LVJB_DRAW_THORVG_GL)` so `LVJB_PORT=headless` + `LVJB_DRAW_THORVG_GL=ON`
+      resolves `EGL/egl.h` and links ANGLE on Windows.
+    - `native/test/test_paint_gaps.c`: replaced GCC-only `__attribute__((aligned(64)))` with a
+      portable `ALIGN64` macro (`__declspec(align(64))` on MSVC).
+    - `native/src/port/lvjb_port_headless.c` + `native/src/draw/lv_draw_thorvg_gl.c`:
+      (1) Reused `g_egl_ctx` across `hl_init()`/`hl_deinit()` restarts (`eglMakeCurrent(...,
+      EGL_NO_CONTEXT)` on deinit), made `lv_draw_thorvg_gl_init()` idempotent (`if(g_unit) return;`),
+      and tracked `EGLContext ctx` in `canvas_slot_t` (fixes 143 multi-restart failures in `test_bridge`).
+      (2) Fixed scene-backed transient sub-layer clip regression (`u->scene && !u->canvas` has no
+      FBO boundary, so overflowing tasks must still clip even when `clip_area == buf_area`).
+      (3) Fixed rect-local `LV_GRAD_DIR_LINEAR` coordinates (`area->x1/y1 + start/end`) and
+      absolute primary-axis dash phase offset in `build_line()`.
+    - Gate (`build/win-headless-gl`): `batch_applier`, `clip_conformance` (20/20), `paint_gaps`
+      (13/13), `focus_group` all PASSED; `bridge_and_wire` dropped from 143 → 10 failures (all
+      pre-existing unimplemented GL features tracked in `docs/plan-thorvg-gl-missing-features.md`).
+
 
 
 

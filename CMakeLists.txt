@@ -24,7 +24,7 @@ if(LVJB_PORT STREQUAL "sdl" OR LVJB_PORT STREQUAL "sdl_egl" OR LVJB_PORT STREQUA
 endif()
 set(LVJB_WIN_RUNTIME_DLLS "")
 include(FetchContent)
-if(LVJB_PORT STREQUAL "sdl_egl")
+if(LVJB_PORT STREQUAL "sdl_egl" OR (WIN32 AND LVJB_DRAW_THORVG_GL))
     if(WIN32)
         # Precompiled ANGLE (libEGL + libGLESv2 + Khronos headers) for Windows x64.
         set(LVJB_WIN_ANGLE_DIR "" CACHE PATH "Path to prebuilt ANGLE x64 root (containing include/, lib/, bin/)")

@@ -30,6 +30,10 @@
 static EGLDisplay g_egl_dpy; static EGLContext g_egl_ctx; static EGLSurface g_egl_surf;
 static void hl_egl_init(void)
 {
+    if (g_egl_ctx) {
+        eglMakeCurrent(g_egl_dpy, g_egl_surf, g_egl_surf, g_egl_ctx);
+        return;
+    }
     g_egl_dpy = eglGetDisplay(EGL_DEFAULT_DISPLAY);
     EGLint maj, min; eglInitialize(g_egl_dpy, &maj, &min);
     eglBindAPI(EGL_OPENGL_ES_API);
@@ -200,6 +204,8 @@ static void hl_deinit(void)
     if (g_disp) { lv_display_delete(g_disp); g_disp = NULL; }
 #if defined(LVJB_HEADLESS_NANOVG) && LVJB_HEADLESS_NANOVG
     if (g_db) { lv_draw_buf_destroy(g_db); g_db = NULL; }
+#elif defined(LV_USE_DRAW_THORVG_GL) && LV_USE_DRAW_THORVG_GL
+    if (g_egl_dpy) eglMakeCurrent(g_egl_dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
 #endif
     free(g_buf); g_buf = NULL;
 }
