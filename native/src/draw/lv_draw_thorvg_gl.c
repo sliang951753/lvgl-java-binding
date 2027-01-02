@@ -228,7 +228,12 @@ static void set_fill(Tvg_Canvas cv, Tvg_Paint obj, const lv_vector_fill_dsc_t * 
                                  LV_OPA_MIX2(dsc->color.alpha, dsc->opa));
     }
     else if(dsc->style == LV_VECTOR_DRAW_STYLE_GRADIENT) {
-        Tvg_Gradient grad = make_gradient(&dsc->gradient, m);
+        /* Use the fill's OWN matrix, like set_stroke and like LVGL's SW vector
+         * renderer (_set_paint_fill_gradient(obj, grad, &dsc->matrix)). The paint
+         * already carries the combined scope matrix; passing that same matrix to
+         * the gradient transforms it a SECOND time, shifting the ramp relative to
+         * the shape (hard seam in the colour picker's svField). */
+        Tvg_Gradient grad = make_gradient(&dsc->gradient, &dsc->matrix);
         tvg_shape_set_gradient(obj, grad);
     }
     else if(dsc->style == LV_VECTOR_DRAW_STYLE_PATTERN) {
@@ -652,13 +657,19 @@ static void flush_layer(lv_draw_thorvg_gl_unit_t * u)
 }
 
 /* ---- fill gradient (lv_grad_dsc_t) ---------------------------------------- */
-static Tvg_Gradient make_fill_grad(const lv_grad_dsc_t * g, const lv_area_t * area)
+/* ox/oy map ABSOLUTE task coordinates into the layer-local space the shape is
+ * built in. Without them the gradient stays in screen coordinates while the
+ * shape is layer-local, so any layer whose origin is not (0,0) gets a shifted
+ * gradient (observed as a hard horizontal seam in the colour picker's svField). */
+static Tvg_Gradient make_fill_grad(const lv_grad_dsc_t * g, const lv_area_t * area,
+                                   int32_t ox, int32_t oy)
 {
     Tvg_Gradient grad = tvg_linear_gradient_new();
     float x1, y1, x2, y2;
     if(g->dir == LV_GRAD_DIR_VER) { x1 = area->x1; y1 = area->y1; x2 = area->x1; y2 = area->y2; }
     else if(g->dir == LV_GRAD_DIR_HOR) { x1 = area->x1; y1 = area->y1; x2 = area->x2; y2 = area->y1; }
     else { x1 = g->params.linear.start.x; y1 = g->params.linear.start.y; x2 = g->params.linear.end.x; y2 = g->params.linear.end.y; }
+    x1 += ox; y1 += oy; x2 += ox; y2 += oy;
     tvg_linear_gradient_set(grad, x1, y1, x2, y2);
     Tvg_Color_Stop * stops = malloc(sizeof(Tvg_Color_Stop) * g->stops_count);
     for(uint8_t i = 0; i < g->stops_count; i++) {
@@ -684,7 +695,7 @@ static void build_fill(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_task
     if(dsc->grad.dir == LV_GRAD_DIR_NONE) {
         tvg_shape_set_fill_color(s, dsc->color.red, dsc->color.green, dsc->color.blue, dsc->opa);
     } else {
-        tvg_shape_set_gradient(s, make_fill_grad(&dsc->grad, &a));
+        tvg_shape_set_gradient(s, make_fill_grad(&dsc->grad, &a, ox, oy));
         tvg_paint_set_opacity(s, dsc->opa);
     }
     gl_add(cv, s);
