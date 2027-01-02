@@ -2566,6 +2566,39 @@ wire IDs; per-type C vtable; facades stay state-only).
       `tools/run-java-tests.ps1` **488/488 JUnit 5** + `java.base`-only OK, `RenderBenchApp` `DEMO_SELFTEST=1`
       **EXAMPLE OK** (8 suites) on GL & SW.
 
+182. ThorVG GL vs LVGL SW draw-unit production audit, parity hardening, & 13-task conformance suite:
+    Audited `native/src/draw/lv_draw_thorvg_gl.c` against LVGL 9.6.1's 13 SW draw task handlers
+    (`lv_draw_sw.c:426-470`) to verify full standalone replacement (`LV_USE_DRAW_SW=0`):
+    - **Unified `EGLContext` lifecycle (`lv_draw_thorvg_gl_release_context()` + `ensure_gl_context()`):**
+      `g_disp_fbo` and the Borrow-backed `Tvg_Paint` caches (`g_label_cache`, `g_image_cache`) previously
+      did not invalidate on same-resolution `NativeBridge.stop()` → `start()` context recreation. Added
+      `lv_draw_thorvg_gl_release_context()` (called in `sdl_egl_deinit` and `tgui_deinit` while the
+      outgoing `EGLContext` is still current) plus `ensure_gl_context()` in `start_layer()` to drop stale
+      GL handles without issuing `glDelete*` against a replaced context.
+    - **Gradient parity (`make_fill_grad`):** Applied `lv_pct_to_px` across `LV_GRAD_DIR_LINEAR`,
+      `LV_GRAD_DIR_RADIAL`, and `LV_GRAD_DIR_CONICAL` (so `LV_GRAD_CENTER` / `LV_PCT(...)` work like SW),
+      and implemented native GPU `LV_GRAD_DIR_CONICAL` via ThorVG 1.1.4's `tvg_conic_gradient_new()` +
+      `tvg_conic_gradient_set()` (including partial-sweep stop scaling).
+    - **`ARC` / `LINE` / `LETTER` / `LABEL` / `IMAGE` / `BLUR` / `VECTOR` edge cases:**
+      (1) `build_arc`: early-return on 0° empty sweep (fixes stray round-cap dot), outer-radius centerline
+      `r = radius - width * 0.5f` matching `lv_draw_sw_arc.c:80-86`, `dsc->rounded` (`ROUND` vs `BUTT` cap),
+      and analytical `tvg_shape_append_circle` for 360° rings;
+      (2) `build_line`: `round_start || round_end` cap + `TVG_STROKE_JOIN_ROUND`;
+      (3) `glyph_cb` & `build_label`: explicit `A8` / `ARGB8888(_PREMULTIPLIED)` format guard (preventing
+      4 Bpp over-read on sub-byte glyph formats) and per-glyph baseline pivot rotation (`gd->pivot.x - ofs_x`,
+      `box_h + ofs_y`, matching `lv_draw_sw_letter.c:190-193`) for rotated `LETTER` (`lv_arclabel`) and
+      rotated `LABEL`;
+      (4) `image_dsc_to_matrix` + `build_image`/`build_layer`: added `skew_x`/`skew_y` (`lv_matrix_skew`),
+      `blend_mode` (`ADDITIVE`, `MULTIPLY`, `DIFFERENCE`), and 4-corner matrix AABB clip detection;
+      (5) `build_blur`: added `tvg_scene_add_effect_gaussian_blur` when inside a transient `Tvg_Scene` sub-layer;
+      (6) `subtask_cb`: added per-subtask `dsc->scissor_area` clipping and moved mid-file `#include`s to top.
+    - **New 13-task SW-vs-GL conformance unit test (`native/test/test_gl_conformance.c`, CTest `gl_conformance`):**
+      Public-API-only headless suite running 56 pixel & lifecycle assertions identically against both
+      `build/win-headless-gl` (`LV_USE_DRAW_SW=0`) and `build/win-native` (`LV_USE_DRAW_SW=1`): **56/56 PASSED**
+      on both backends alongside `clip_conformance` (20/20), `paint_gaps` (13/13), `win-sdl-egl` CTest (3/3),
+      488/488 JUnit 5, and `RenderBenchApp` `DEMO_SELFTEST=1`.
+
+
 
 
 

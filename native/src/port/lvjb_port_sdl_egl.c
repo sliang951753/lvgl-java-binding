@@ -224,6 +224,7 @@ static void sdl_egl_run(void)
 static void sdl_egl_deinit(void)
 {
     if (g_disp) { lv_display_delete(g_disp); g_disp = NULL; }
+    lv_draw_thorvg_gl_release_context();
     free(g_buf); g_buf = NULL;
     if (g_vao) { glDeleteVertexArrays(1, &g_vao); g_vao = 0; }
     if (g_vbo) { glDeleteBuffers(1, &g_vbo); g_vbo = 0; }

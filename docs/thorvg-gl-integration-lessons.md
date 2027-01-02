@@ -210,8 +210,9 @@ directly and skips the CPU round trip; only CPU boundaries read back.
   only for display ports via a CMake flag. LOG_MODE 1 (stderr logs) and 0
   (on-screen overlay) are mutually exclusive.
 - `LV_USE_LOTTIE` requires LVGL's internal ThorVG, which conflicts with
-  `LV_USE_THORVG 0`. With LOTTIE off, `test_bridge`'s media mount assertion cannot
-  pass on the GL tree — a structural gap, not a regression.
+  `LV_USE_THORVG 0`. Solved in M5 (`native/src/draw/lvjb_lottie_thorvg.c`): external
+  ThorVG 1.1.4 builds with `-Dloaders=ttf,lottie` and drives `Tvg_Animation` directly
+  into an `lv_canvas` widget behind `vt_lottie` (public LVGL API only).
 
 ## 16. Measurement and reproduction hygiene
 
@@ -236,13 +237,32 @@ These cost more time than the bugs themselves.
   as a stale or mid-relink binary — kill the GUI app by exact PID and re-run
   repeatedly before attributing the flake.
 
-## 17. Still open
+## 17. Production parity status (`LV_USE_DRAW_SW=0`) & documented minor exclusions
 
-- `MASK_RECTANGLE`, `BLUR` and parts of `LAYER` still fall
-  back to SW.
-- canvas-as-image GPU-to-GPU sampling: this ThorVG C API has no external-texture
-  entry point.
-- GL-specific pixel goldens for `test_bridge` (its current goldens are
-  SW-calibrated).
-- SW-side: a rotated polygon with a gradient fill degrades to solid on SW while GL
-  renders the gradient. Do not "fix" GL to match that.
+`lv_draw_thorvg_gl.c` now implements **all 13 LVGL 9.6.1 draw task types** natively
+on OpenGL ES 3.0 with `LV_USE_DRAW_SW=0` (verified by `native/test/test_gl_conformance.c`
+running 56 identical assertions across SW headless and GL headless):
+- `FILL` (solid, rounded pill, `HOR`/`VER`/`LINEAR`/`RADIAL`/`CONICAL` + `lv_pct_to_px`),
+  `BORDER` (full & partial sides), `BOX_SHADOW` (half-res GPU-cached analytical SDF),
+  `ARC` (0° empty guard, outer-radius centerline, `rounded` cap, 360° ring),
+  `LINE` (dashed phase, polyline pen-up gaps), `TRIANGLE`, `LABEL` (batched & GPU-cached),
+  `LETTER` (incl. per-glyph baseline pivot rotation), `IMAGE` (`ARGB8888`, `PREMUL`,
+  `XRGB8888`, `RGB888`, `RGB565`, `A8`+`recolor_opa`, `tile`, `rotation`/`scale`/`skew`,
+  `ADDITIVE`/`MULTIPLY`/`DIFFERENCE`), `MASK_RECTANGLE` (scene clip + GLES SDF mask shader),
+  `BLUR` (2-pass separable GLES Gaussian blur + sub-layer scene blur),
+  `LAYER` (zero-readback `Tvg_Scene` transient sub-layers + FBO readback for `lv_canvas`),
+  and `VECTOR` (paths, even-odd, linear/radial gradients, GPU-cached `PATTERN`, blends,
+  and per-subtask `scissor_area`).
+
+Intentional minor exclusions (rare legacy SW descriptor fields unused by modern UI / binding):
+- `lv_draw_image_dsc_t::colorkey` & `bitmap_mask_src` (use `ARGB8888`/`A8` alpha or `MASK_RECTANGLE`)
+- `lv_draw_arc_dsc_t::img_src` (image-textured arc stroke)
+- `lv_draw_image_dsc_t::clip_radius` & `sup` (use container `clip_corner` / `MASK_RECTANGLE`)
+- `LV_BLEND_MODE_SUBTRACTIVE` (ThorVG supports `NORMAL`, `ADD`, `MULTIPLY`, `SCREEN`, `DIFFERENCE`)
+- Sub-byte unexpanded bitmap fonts (`A1`/`A2`/`A4` raw non-A8 buffers; FreeType and LVGL
+  standard `Montserrat` fonts deliver `A8` bitmaps)
+- `lv_canvas` → `lv_image` still performs one CPU readback at `lv_canvas_finish_layer`
+  because `lv_canvas` owns a CPU `lv_draw_buf_t` and ThorVG's C API has no external
+  `GLuint` texture import entry point.
+- SW-side note: a rotated polygon with a gradient fill degrades to solid on SW while GL
+  renders the true transformed gradient. Do not "fix" GL to match that.

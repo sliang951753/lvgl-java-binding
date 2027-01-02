@@ -651,6 +651,13 @@ if(LVJB_BUILD_TESTS)
             target_link_libraries(test_paint_gaps PRIVATE ${LVJB_EGL_LIBS})
         endif()
         add_test(NAME paint_gaps COMMAND test_paint_gaps gaps_${LVJB_PORT})
+
+        add_executable(test_gl_conformance native/test/test_gl_conformance.c)
+        target_link_libraries(test_gl_conformance PRIVATE lvjb_port)
+        if(LVJB_DRAW_THORVG_GL OR LVJB_HEADLESS_NANOVG)
+            target_link_libraries(test_gl_conformance PRIVATE ${LVJB_EGL_LIBS})
+        endif()
+        add_test(NAME gl_conformance COMMAND test_gl_conformance)
     endif()
     # D1c: flush-area probe exists only in the headless port
     if(LVJB_PORT STREQUAL "headless")

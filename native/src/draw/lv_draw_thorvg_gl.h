@@ -1,8 +1,10 @@
 /**
  * @file lv_draw_thorvg_gl.h
- * ThorVG GL draw unit: renders LVGL VECTOR tasks via ThorVG's OpenGL/ES engine
- * into an FBO, then reads back into the layer's CPU draw buffer. Lets LVGL drop
- * the SW/ThorVG vector path (LV_USE_THORVG=0) while keeping GPU vector rendering.
+ * ThorVG GL draw unit: full GPU OpenGL ES 3.0 draw unit for LVGL 9.6.1
+ * covering all 13 draw task types (standalone replacement with LV_USE_DRAW_SW=0).
+ * Display layers stay GPU-resident (zero-copy FBO texture presentation),
+ * transient sub-layers compose via Tvg_Scene without FBO readback, and CPU-backed
+ * layers (lv_canvas / headless tests) use batched single-pass glReadPixels.
  */
 #ifndef LV_DRAW_THORVG_GL_H
 #define LV_DRAW_THORVG_GL_H
@@ -16,8 +18,13 @@ extern "C" {
 #if LV_USE_DRAW_THORVG_GL
 
 /** Register the ThorVG GL draw unit. Call after lv_init() with a current EGL
- *  GLES3 context. Claims LV_DRAW_TASK_TYPE_VECTOR tasks. */
+ *  GLES3 context. Claims all 13 LVGL draw task types. */
 void lv_draw_thorvg_gl_init(void);
+
+/** Release all GPU FBOs, textures, shaders, ThorVG GL canvases, and LRU caches
+ *  bound to the current EGL/GLES3 context. Call from the display port's deinit
+ *  WHILE the context is still current (before eglDestroyContext / SDL_GL_DeleteContext). */
+void lv_draw_thorvg_gl_release_context(void);
 
 /* Zero-copy display: register the display's CPU draw_buf data pointer so the draw
  * unit keeps that layer GPU-resident (no readback). After rendering, query the

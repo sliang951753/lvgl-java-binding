@@ -265,6 +265,7 @@ static void tgui_run(void){ /* bridge owns lv_timer_handler; events via 5ms time
 static void tgui_deinit(void)
 {
     if (g_disp){ lv_display_delete(g_disp); g_disp=NULL; }
+    lv_draw_thorvg_gl_release_context();
     free(g_buf); g_buf=NULL;
     tgui_connection_destroy(g_c);
 }
