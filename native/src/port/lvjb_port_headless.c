@@ -128,6 +128,21 @@ static void hl_flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px_m
     if (lv_display_flush_is_last(disp)) glFinish();
 #endif
     lv_display_flush_ready(disp);
+    /* Env-driven frame dump so a Java driver can be pixel-compared across the SW
+     * and GL headless ports without adding a JNI method. */
+    {
+        static const char * path;
+        static int at = -1, n;
+        if(at < 0) {
+            path = getenv("LVJB_HEADLESS_DUMP");
+            const char * a = getenv("LVJB_HEADLESS_DUMP_AT");
+            at = a ? atoi(a) : 1;
+            if(at < 0) at = 1;
+        }
+        if(path && (at == 0 || ++n == at)) {
+            if(lvjb_port_headless_dump_ppm(path) == 0) fprintf(stderr, "HL dumped %s\n", path);
+        }
+    }
 }
 
 static int hl_init(const lvjb_port_cfg *cfg)

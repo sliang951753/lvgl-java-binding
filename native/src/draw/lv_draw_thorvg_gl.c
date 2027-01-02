@@ -11,6 +11,7 @@
 #if LV_USE_DRAW_THORVG_GL
 
 #include "draw/lv_draw_private.h"
+#include "image/lv_image_decoder_private.h"
 #include "draw/lv_draw_vector_private.h"
 #include "core/lv_refr_private.h"
 #include "misc/lv_area_private.h"
@@ -97,6 +98,14 @@ static void area_to_rect(tvg_rect_t * r, const lv_area_t * a)
     r->x = a->x1; r->y = a->y1;
     r->w = lv_area_get_width(a); r->h = lv_area_get_height(a);
 }
+
+/* LVGL's image/layer transform, mirroring lv_draw_nanovg_image.c's
+ * image_dsc_to_matrix(): translate to the destination, then rotate/scale about
+ * the pivot. A GPU draw unit that only translates drops rotation and scale, so
+ * transformed layers (rotated text, rotated/scaled shapes) land axis-aligned in
+ * the wrong place and get clipped away. */
+static void image_dsc_to_matrix(lv_matrix_t * m, int32_t x, int32_t y,
+                                const lv_draw_image_dsc_t * dsc);
 
 static void matrix_to_tvg(Tvg_Matrix * tm, const lv_matrix_t * m)
 {
@@ -212,7 +221,7 @@ static Tvg_Gradient make_gradient(const lv_vector_gradient_t * g, const lv_matri
 }
 
 /* ---- fill / stroke -------------------------------------------------------- */
-static void set_fill(Tvg_Paint obj, const lv_vector_fill_dsc_t * dsc, const lv_matrix_t * m, lv_opa_t opa)
+static void set_fill(Tvg_Canvas cv, Tvg_Paint obj, const lv_vector_fill_dsc_t * dsc, const lv_matrix_t * m, lv_opa_t opa)
 {
     if(dsc->style == LV_VECTOR_DRAW_STYLE_SOLID) {
         tvg_shape_set_fill_color(obj, dsc->color.red, dsc->color.green, dsc->color.blue,
@@ -222,7 +231,52 @@ static void set_fill(Tvg_Paint obj, const lv_vector_fill_dsc_t * dsc, const lv_m
         Tvg_Gradient grad = make_gradient(&dsc->gradient, m);
         tvg_shape_set_gradient(obj, grad);
     }
-    /* PATTERN fill: not handled in this POC (image pattern needs composite clip). */
+    else if(dsc->style == LV_VECTOR_DRAW_STYLE_PATTERN) {
+        /* This ThorVG C API has no tvg_paint_set_composite_method (LVGL's bundled
+         * ThorVG uses it with CLIP_PATH). Equivalent: tile the decoded image over
+         * the shape's bounds into one picture, then clip it by a duplicate of the
+         * path shape. The shape itself stays unfilled so only its stroke shows. */
+        lv_image_decoder_dsc_t dd;
+        lv_image_decoder_args_t args;
+        memset(&args, 0, sizeof args);
+        args.premultiply = 1;
+        if(dsc->img_dsc.src &&
+           lv_image_decoder_open(&dd, dsc->img_dsc.src, &args) == LV_RESULT_OK &&
+           dd.decoded && dd.decoded->header.cf == LV_COLOR_FORMAT_ARGB8888) {
+            const lv_image_header_t * ih = &dd.decoded->header;
+            int32_t iw = (int32_t)ih->w, ihh = (int32_t)ih->h;
+            float bx = 0, by = 0, bw = 0, bh = 0;
+            tvg_paint_get_aabb(obj, &bx, &by, &bw, &bh);
+            int32_t tw = (int32_t)(bw + 1), th = (int32_t)(bh + 1);
+            if(iw > 0 && ihh > 0 && tw > 0 && th > 0 && tw <= 4096 && th <= 4096) {
+                uint32_t * tile = malloc((size_t)tw * th * 4);
+                if(tile) {
+                    const uint8_t * sd = dd.decoded->data;
+                    uint32_t ss = ih->stride;
+                    for(int32_t y = 0; y < th; y++) {
+                        const uint8_t * srow = sd + (size_t)(y % ihh) * ss;
+                        for(int32_t x = 0; x < tw; x++) {
+                            const uint8_t * sp = srow + (size_t)(x % iw) * 4;
+                            tile[(size_t)y * tw + x] = ((uint32_t)sp[3] << 24) |
+                                ((uint32_t)sp[2] << 16) | ((uint32_t)sp[1] << 8) | sp[0];
+                        }
+                    }
+                    Tvg_Paint img = tvg_picture_new();
+                    if(tvg_picture_load_raw(img, tile, tw, th, TVG_COLORSPACE_ARGB8888, true)
+                       == TVG_RESULT_SUCCESS) {
+                        tvg_picture_set_size(img, (float)tw, (float)th);
+                        tvg_paint_translate(img, bx, by);
+                        Tvg_Paint clip = tvg_paint_duplicate(obj);
+                        if(clip) tvg_paint_set_clip(img, clip);
+                        tvg_paint_set_opacity(img, LV_UDIV255(dsc->img_dsc.opa * opa));
+                        tvg_canvas_add(cv, img);
+                    } else tvg_paint_unref(img, true);
+                    free(tile);
+                }
+            }
+            lv_image_decoder_close(&dd);
+        }
+    }
     tvg_shape_set_fill_rule(obj, dsc->fill_rule == LV_VECTOR_FILL_EVENODD
                             ? TVG_FILL_RULE_EVEN_ODD : TVG_FILL_RULE_NON_ZERO);
     (void)opa;
@@ -276,7 +330,7 @@ static void subtask_cb(void * ctx, const lv_vector_path_t * path, const lv_vecto
         Tvg_Matrix mtx; matrix_to_tvg(&mtx, &matrix);
         tvg_paint_set_transform(obj, &mtx);
         path_to_tvg(obj, path);
-        set_fill(obj, &dsc->fill_dsc, &matrix, st->opa);
+        set_fill(st->canvas, obj, &dsc->fill_dsc, &matrix, st->opa);
         set_stroke(obj, &dsc->stroke_dsc);
         tvg_paint_set_blend_method(obj, blend_to_tvg(dsc->blend_mode));
     }
@@ -330,6 +384,17 @@ static void canvas_invalidate(GLuint fbo)
  * entire display FBO and erases everything outside the dirty region (toolbar
  * wiped when the canvas is dragged over it, blank Inspector, missing top bar).
  * set_viewport must precede remove/add (canvas status must be Synced). */
+/* Lookup only: returns the cached canvas WITHOUT dropping its queued paints.
+ * Needed to rasterize a child layer that is composited before its own flush. */
+static Tvg_Canvas canvas_find(GLuint fbo, int32_t w, int32_t h)
+{
+    for(int i = 0; i < GL_CANVAS_SLOTS; i++) {
+        canvas_slot_t * s = &g_canvas_slots[i];
+        if(s->cv && s->fbo == fbo && s->w == w && s->h == h) return s->cv;
+    }
+    return NULL;
+}
+
 static Tvg_Canvas canvas_acquire(GLuint fbo, int32_t w, int32_t h,
                                  int32_t vx, int32_t vy, int32_t vw, int32_t vh)
 {
@@ -497,7 +562,9 @@ static void start_layer(lv_draw_thorvg_gl_unit_t * u, lv_layer_t * layer)
     glViewport(0, 0, w, h);
     size_t need = (size_t)w * h * 4;
     if(need > u->readback_cap) { free(u->readback); u->readback = malloc(need); u->readback_cap = u->readback ? need : 0; }
+    int bg_uploaded = 0;
     if(!is_display && u->readback && db && db->data) {
+        bg_uploaded = 1;
         uint32_t stride = db->header.stride;
         for(int32_t y = 0; y < h; y++) {
             const uint8_t * src = db->data + (size_t)y * stride;
@@ -514,7 +581,11 @@ static void start_layer(lv_draw_thorvg_gl_unit_t * u, lv_layer_t * layer)
     u->canvas = canvas_acquire(lf->fbo, w, h, 0, 0, w, h);
     g_t_create += gl_now_ms() - _tc;
     if(!u->canvas) return;
-    if(!is_display && u->readback) {
+    /* Only when THIS layer's pixels were actually staged. u->readback is a
+     * shared scratch buffer: a layer with no CPU draw_buf (LVGL allocates it
+     * lazily for transient sub-layers) would otherwise be given the previous
+     * layer's content as an opaque background, hiding its own drawing. */
+    if(bg_uploaded) {
         Tvg_Paint bg = tvg_picture_new();
         if(tvg_picture_load_raw(bg, (const uint32_t *)u->readback, w, h, TVG_COLORSPACE_ABGR8888S, true) == TVG_RESULT_SUCCESS) {
             tvg_picture_set_size(bg, (float)w, (float)h);
@@ -774,6 +845,23 @@ static void build_letter(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_ta
 }
 
 /* ---- image: decoded pixels -> picture ------------------------------------- */
+static void image_dsc_to_matrix(lv_matrix_t * m, int32_t x, int32_t y,
+                                const lv_draw_image_dsc_t * dsc)
+{
+    lv_matrix_identity(m);
+    lv_matrix_translate(m, (float)x, (float)y);
+    if(dsc->rotation != 0 || dsc->scale_x != LV_SCALE_NONE || dsc->scale_y != LV_SCALE_NONE) {
+        lv_point_t pivot = dsc->pivot;
+        lv_matrix_translate(m, (float)pivot.x, (float)pivot.y);
+        if(dsc->rotation != 0) lv_matrix_rotate(m, dsc->rotation * 0.1f);
+        if(dsc->scale_x != LV_SCALE_NONE || dsc->scale_y != LV_SCALE_NONE) {
+            lv_matrix_scale(m, (float)dsc->scale_x / LV_SCALE_NONE,
+                               (float)dsc->scale_y / LV_SCALE_NONE);
+        }
+        lv_matrix_translate(m, (float)-pivot.x, (float)-pivot.y);
+    }
+}
+
 static void build_image(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_task_t * t, lv_layer_t * layer)
 {
     lv_draw_image_dsc_t * dsc = t->draw_dsc;
@@ -796,7 +884,11 @@ static void build_image(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_tas
             if(tvg_picture_load_pixels(pic, (const uint32_t *)rgba, w, w, h, TVG_COLORSPACE_ABGR8888S, false) == TVG_RESULT_SUCCESS) {
                 tvg_picture_set_size(pic, (float)w, (float)h);
                 tvg_paint_set_opacity(pic, dsc->opa);
-                tvg_paint_translate(pic, t->area.x1 - layer->buf_area.x1, t->area.y1 - layer->buf_area.y1);
+                lv_matrix_t im;
+        image_dsc_to_matrix(&im, t->area.x1 - layer->buf_area.x1,
+                            t->area.y1 - layer->buf_area.y1, dsc);
+        Tvg_Matrix itm; matrix_to_tvg(&itm, &im);
+        tvg_paint_set_transform(pic, &itm);
                 gl_add(cv, pic);
             } else { tvg_paint_unref(pic, true); free(rgba); }
         }
@@ -822,6 +914,14 @@ static void build_layer(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_tas
      * first blanks layers that are composited before their flush. */
     if(cf && cf->fbo) {
         glBindFramebuffer(GL_FRAMEBUFFER, cf->fbo);
+        glViewport(0, 0, cw, ch);
+        /* The child's paints are only QUEUED in its canvas until it is drawn.
+         * LVGL can composite a layer before flushing it, so rasterize here or
+         * the readback returns whatever the (possibly recycled) FBO held. */
+        Tvg_Canvas ccv = canvas_find(cf->fbo, cw, ch);
+        if(ccv) {
+            if(tvg_canvas_draw(ccv, false) == TVG_RESULT_SUCCESS) tvg_canvas_sync(ccv);
+        }
         glReadPixels(0, 0, cw, ch, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         uint8_t * tmp = malloc((size_t)cw * 4);
@@ -845,7 +945,11 @@ static void build_layer(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_tas
     if(tvg_picture_load_pixels(pic, (const uint32_t *)rgba, cw, cw, ch, TVG_COLORSPACE_ABGR8888S, false) == TVG_RESULT_SUCCESS) {
         tvg_picture_set_size(pic, (float)cw, (float)ch);
         tvg_paint_set_opacity(pic, dsc->opa);
-        tvg_paint_translate(pic, t->area.x1 - layer->buf_area.x1, t->area.y1 - layer->buf_area.y1);
+        lv_matrix_t im;
+        image_dsc_to_matrix(&im, t->area.x1 - layer->buf_area.x1,
+                            t->area.y1 - layer->buf_area.y1, dsc);
+        Tvg_Matrix itm; matrix_to_tvg(&itm, &im);
+        tvg_paint_set_transform(pic, &itm);
         gl_add(cv, pic);
     } else { tvg_paint_unref(pic, true); free(rgba); }
 }
@@ -854,7 +958,11 @@ static void build_layer(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_tas
 static void render_task(lv_draw_thorvg_gl_unit_t * u, lv_draw_task_t * t)
 {
     lv_layer_t * layer = t->target_layer;
-    if(!layer || !layer->draw_buf || !u->canvas) return;
+    /* No draw_buf requirement: LVGL allocates a transient layer's CPU buffer
+     * lazily, and the GPU path renders into the layer FBO, never the CPU buffer.
+     * Requiring it silently dropped every task targeting such a layer (rotated
+     * text is drawn into a sub-layer, so it vanished). */
+    if(!layer || !u->canvas) return;
     Tvg_Canvas cv = u->canvas;
 
     /* Use the task's OWN clip snapshot, not layer->_clip_area (LVGL changes the
