@@ -41,8 +41,11 @@ typedef struct {
     uint8_t * readback;     /* RGBA8 staging for glReadPixels */
     size_t readback_cap;
     /* per-layer batching: one persistent canvas accumulates all tasks of a layer,
-     * drawn + read back once at layer end (no per-task readback). */
+     * drawn + read back once at layer end (no per-task readback).
+     * For transient sub-layers (no CPU draw_buf), tasks accumulate directly into
+     * a Tvg_Scene (u->scene) instead of an offscreen FBO — zero glReadPixels! */
     Tvg_Canvas canvas;
+    Tvg_Paint scene;
     lv_layer_t * current_layer;
     int32_t layer_w;
     int32_t layer_h;
@@ -83,6 +86,13 @@ typedef struct { float x, y, w, h; } tvg_rect_t;
  * cannot express them: attach a rectangular ThorVG clipper to each paint. */
 static struct { float x, y, w, h; int active; } g_task_clip;
 
+static void target_add(Tvg_Canvas cv, Tvg_Paint paint)
+{
+    if(!paint) return;
+    if(g_unit && g_unit->scene) tvg_scene_add(g_unit->scene, paint);
+    else tvg_canvas_add(cv, paint);
+}
+
 static void gl_add(Tvg_Canvas cv, Tvg_Paint paint)
 {
     if(g_task_clip.active && paint) {
@@ -91,7 +101,7 @@ static void gl_add(Tvg_Canvas cv, Tvg_Paint paint)
                               g_task_clip.w, g_task_clip.h, 0, 0, true);
         tvg_paint_set_clip(paint, cl);
     }
-    tvg_canvas_add(cv, paint);
+    target_add(cv, paint);
 }
 
 static void area_to_rect(tvg_rect_t * r, const lv_area_t * a)
@@ -278,7 +288,7 @@ static void set_fill(void * container, int is_scene, Tvg_Paint obj, const lv_vec
                         if(clip) tvg_paint_set_clip(img, clip);
                         tvg_paint_set_opacity(img, LV_UDIV255(dsc->img_dsc.opa * opa));
                         if(is_scene) tvg_scene_add((Tvg_Paint)container, img);
-                        else tvg_canvas_add((Tvg_Canvas)container, img);
+                        else target_add((Tvg_Canvas)container, img);
                     } else tvg_paint_unref(img, true);
                     free(tile);
                 }
@@ -369,8 +379,8 @@ static void ensure_fbo(lv_draw_thorvg_gl_unit_t * u, int32_t w, int32_t h)
     u->fbo_w = w; u->fbo_h = h;
 }
 
-/* ---- per-layer persistent FBO + GPU-to-GPU compositing -------------------- */
-typedef struct { GLuint fbo, tex; int32_t w, h; } gl_fbo_t;
+/* ---- per-layer persistent FBO / scene + GPU compositing ------------------- */
+typedef struct { GLuint fbo, tex; int32_t w, h; Tvg_Paint scene; } gl_fbo_t;
 
 /* Canvas cache keyed by target FBO. A ThorVG GlRenderer compiles+links ~10 shader
  * programs in its constructor and deletes them in its destructor, so creating a
@@ -478,6 +488,7 @@ static double gl_now_ms(void){ struct timespec ts; clock_gettime(CLOCK_MONOTONIC
 static void fbo_release(gl_fbo_t * f)
 {
     if(!f) return;
+    if(f->scene) { tvg_paint_unref(f->scene, true); f->scene = NULL; }
     if(f->fbo) {
         canvas_invalidate(f->fbo);
         glDeleteFramebuffers(1, &f->fbo); glDeleteTextures(1, &f->tex); g_live_fbos--;
@@ -598,6 +609,24 @@ static void start_layer(lv_draw_thorvg_gl_unit_t * u, lv_layer_t * layer)
      * (ThorVG GL does not clear the target), so skip the costly CPU swizzle +
      * re-upload of the whole draw_buf as background. */
     int is_display = (db && g_display_buf && db->data == g_display_buf);
+
+    /* Transient sub-layers (rotated/scaled/alpha widgets with no CPU draw_buf):
+     * accumulate their paints directly into a Tvg_Scene instead of allocating an
+     * offscreen FBO. build_layer() then transforms and attaches the scene straight
+     * into the parent canvas — zero FBOs, zero glReadPixels, 1 batched GPU pass. */
+    if(!is_display && (!db || !db->data)) {
+        gl_fbo_t * lf = (gl_fbo_t *)layer->user_data;
+        if(!lf) { lf = calloc(1, sizeof(gl_fbo_t)); layer->user_data = lf; }
+        if(!lf) return;
+        if(!lf->scene) lf->scene = tvg_scene_new();
+        lf->w = w; lf->h = h;
+        u->scene = lf->scene;
+        u->canvas = NULL;
+        g_t_start += gl_now_ms() - _t0;
+        return;
+    }
+
+    u->scene = NULL;
     gl_fbo_t * lf = is_display ? display_fbo(w, h) : layer_fbo(layer, w, h);
     glBindFramebuffer(GL_FRAMEBUFFER, lf->fbo);
     glViewport(0, 0, w, h);
@@ -639,6 +668,13 @@ static void start_layer(lv_draw_thorvg_gl_unit_t * u, lv_layer_t * layer)
 /* Draw all accumulated paints once, read back once into the layer draw_buf. */
 static void flush_layer(lv_draw_thorvg_gl_unit_t * u)
 {
+    if(u->scene) {
+        /* Scene-backed transient sub-layer: keep lf->scene alive in layer->user_data
+         * for build_layer() to attach with transform/opacity into the parent canvas. */
+        u->scene = NULL;
+        u->current_layer = NULL;
+        return;
+    }
     if(!u->canvas || !u->current_layer) { u->canvas = NULL; u->current_layer = NULL; return; }
     lv_layer_t * layer = u->current_layer;
     int32_t w = u->layer_w, h = u->layer_h;
@@ -1039,7 +1075,7 @@ static void build_label(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_tas
                     tvg_paint_translate(pic, (float)(bb.x1 + g_label_ctx.ox),
                                         (float)(bb.y1 + g_label_ctx.oy));
                     /* Already clipped to bb = area ∩ clip_area: skip ThorVG stencil clip */
-                    tvg_canvas_add(cv, pic);
+                    target_add(cv, pic);
                     return;
                 }
                 tvg_paint_unref(pic, true);
@@ -1129,15 +1165,34 @@ static void build_image(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_tas
 /* ---- LAYER: composite a child layer (GPU FBO) into the current canvas ------ */
 static void build_layer(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_task_t * t, lv_layer_t * layer)
 {
+    LV_UNUSED(u);
     lv_draw_image_dsc_t * dsc = t->draw_dsc;
     lv_layer_t * child = (lv_layer_t *)dsc->src;
     if(!child) return;
     int32_t cw = lv_area_get_width(&child->buf_area);
     int32_t ch = lv_area_get_height(&child->buf_area);
     if(cw <= 0 || ch <= 0) return;
+    gl_fbo_t * cf = (gl_fbo_t *)child->user_data;
+
+    /* Zero-readback fast path: transient sub-layers captured as a Tvg_Scene are
+     * transformed and attached directly into the parent canvas/scene! */
+    if(cf && cf->scene) {
+        Tvg_Paint sc = cf->scene;
+        cf->scene = NULL;
+        free(cf);
+        child->user_data = NULL;
+        tvg_paint_set_opacity(sc, dsc->opa);
+        lv_matrix_t im;
+        image_dsc_to_matrix(&im, t->area.x1 - layer->buf_area.x1,
+                            t->area.y1 - layer->buf_area.y1, dsc);
+        Tvg_Matrix itm; matrix_to_tvg(&itm, &im);
+        tvg_paint_set_transform(sc, &itm);
+        gl_add(cv, sc);
+        return;
+    }
+
     uint8_t * rgba = malloc((size_t)cw * ch * 4);
     if(!rgba) return;
-    gl_fbo_t * cf = (gl_fbo_t *)child->user_data;
     /* Prefer the live GPU FBO: it holds the child's content even when the child
      * has not been flushed yet. Only fall back to the CPU draw_buf once
      * flush_layer has read it back (and released the FBO). Reading the CPU buf
@@ -1192,7 +1247,7 @@ static void render_task(lv_draw_thorvg_gl_unit_t * u, lv_draw_task_t * t)
      * lazily, and the GPU path renders into the layer FBO, never the CPU buffer.
      * Requiring it silently dropped every task targeting such a layer (rotated
      * text is drawn into a sub-layer, so it vanished). */
-    if(!layer || !u->canvas) return;
+    if(!layer || (!u->canvas && !u->scene)) return;
     Tvg_Canvas cv = u->canvas;
 
     /* Use the task's OWN clip snapshot, not layer->_clip_area (LVGL changes the

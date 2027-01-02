@@ -2464,6 +2464,22 @@ wire IDs; per-type C vtable; facades stay state-only).
     - `Win11ExplorerApp` (1280×720): `173 ms` → **`24 ms`** (**7.2×**, CPU `69% → 10%`).
     Visual parity re-verified on `WidgetsDemo`, `CodeEditorApp`, `TrendApp`, `Win11ExplorerApp`.
 
+178. Zero-readback transient sub-layers via `Tvg_Scene` (`lv_draw_thorvg_gl.c`):
+    Transient sub-layers (rotated/scaled/alpha widgets where `!is_display && (!db || !db->data)`)
+    previously allocated an offscreen GL FBO per sub-layer, rasterized it, called `glReadPixels`,
+    Y-flipped on CPU, and re-uploaded via `tvg_picture_load_pixels` in `build_layer()`.
+    Replaced that path with a `Tvg_Scene` (`gl_fbo_t::scene`) stored on `layer->user_data`:
+    - `start_layer()` opens `u->scene` with zero GL calls/FBOs; `target_add()` routes all child
+      paints directly into `u->scene`; `flush_layer()` detaches `u->scene` without flushing GPU.
+    - `build_layer()` transfers ownership of `cf->scene`, applies `image_dsc_to_matrix()` +
+      `dsc->opa` via `tvg_paint_set_transform` / `tvg_paint_set_opacity`, and attaches the scene
+      directly into the parent canvas/scene (supporting nested sub-layers in one batched GPU pass).
+    - CPU-backed `lv_canvas` layers (`db && db->data`) keep the existing FBO readback path
+      (verified with `test_canvas_image`).
+    Verified on Windows x64 (`ANGLE Intel Iris Xe D3D11`): `LVJB_GL_FBO_DBG=1` confirms
+    `GLFBOS live=1 total=1` and `read=0.0` across `GfxBench text` (256 rotated text items:
+    `45.8 ms → 16.3 ms/frame`, **2.8× faster**), `GfxBench mixed` (`53.8 ms → 46.5 ms`).
+
 
 
 
