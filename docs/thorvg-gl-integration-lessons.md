@@ -238,8 +238,8 @@ These cost more time than the bugs themselves.
 
 ## 17. Still open
 
-- `BOX_SHADOW`, `MASK_RECTANGLE`, `BLUR` and parts of `LAYER` still fall
-  back to SW (visible as a lighter card shadow on GL).
+- `MASK_RECTANGLE`, `BLUR` and parts of `LAYER` still fall
+  back to SW.
 - canvas-as-image GPU-to-GPU sampling: this ThorVG C API has no external-texture
   entry point.
 - GL-specific pixel goldens for `test_bridge` (its current goldens are

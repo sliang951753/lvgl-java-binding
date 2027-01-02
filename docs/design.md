@@ -2480,6 +2480,45 @@ wire IDs; per-type C vtable; facades stay state-only).
     `GLFBOS live=1 total=1` and `read=0.0` across `GfxBench text` (256 rotated text items:
     `45.8 ms → 16.3 ms/frame`, **2.8× faster**), `GfxBench mixed` (`53.8 ms → 46.5 ms`).
 
+179. ThorVG GL persistent GPU texture handoff, image/GIF/label caching, GPU box shadow, VAO/VBO present, & `RenderBenchApp`:
+    - `lv_draw_thorvg_gl.c` + `lv_conf_thorvg_gl.h`:
+      (1) Switched batched labels, single glyphs, and images from straight-alpha `TVG_COLORSPACE_ABGR8888S`
+      to premultiplied `TVG_COLORSPACE_ABGR8888`, skipping ThorVG's extra GPU `TextureMgr::flushPreprocess()`
+      FBO pass on every texture.
+      (2) Added Borrow-backed premultiplied `Tvg_Paint` prototype LRU caches (`GL_LABEL_CACHE_SIZE=128`,
+      `GL_IMAGE_CACHE_SIZE=128`) with `tvg_paint_duplicate()` + double-buffered display-canvas scene handoff
+      (`prev_scene` hidden while `tvg_canvas_update()` runs on `cur_scene`, then `tvg_canvas_remove(prev_scene)`),
+      so ThorVG's `GlTextureMgr` keeps `refCnt >= 1` across frames — eliminating per-frame `glGenTextures` /
+      `glTexImage2D` / `glDeleteTextures` churn. Guarded eviction with `last_frame + 1 < g_cache_frame`,
+      clamped `dsc->text_length` against `strlen`, and used 8-slice pixel hashing for mutating GIF buffers.
+      (3) Enabled `LV_CACHE_DEF_SIZE (8 * 1024 * 1024)` and `LV_IMAGE_HEADER_CACHE_DEF_CNT 64` in
+      `lv_conf_thorvg_gl.h` and keyed `image_cache` on decoded pixel buffer `(data, w, h, cf, chash)` (not
+      widget-local `strdup`'d `dsc->src` pointers) so repeated/batch-swapped PNGs skip `lodepng` decode and hit
+      the persistent GPU texture cache across widgets.
+      (4) Added image stencil-clip elision (exact 4-corner rotated/scaled AABB check), fast division-free
+      `mul_div255` + opaque/transparent fast paths, and multi-format support (`ARGB8888`, `ARGB8888_PREMULTIPLIED`,
+      `XRGB8888`, `RGB888`, `RGB565`).
+      (5) Implemented `LV_DRAW_TASK_TYPE_BOX_SHADOW` using `tvg_scene_add_effect_gaussian_blur()` and removed
+      unused `g_comp_prog` / `composite_fbo()` dead code.
+    - `lvjb_port_sdl_egl.c`: added a dedicated GLES 3.0 `g_vao` + static `g_vbo` (avoiding client-side
+      vertex uploads in ANGLE and preventing VAO state leakage into ThorVG) and cached drawable size on
+      `SDL_WINDOWEVENT_SIZE_CHANGED`.
+    - New MVI benchmark & visual-conformance demo `RenderBenchApp` (`java/src/demo/render-bench/io/lvjb/demo/bench/`,
+      wired into `gradle/lvjb-demos/build.gradle.kts` → `dist/demos/RenderBenchApp.jar`) with 7 suites
+      (`PRIMITIVES`, `VECTOR`, `TYPOGRAPHY`, `TRANSFORMS`, `CANVAS_IMG`, `IMAGES` [animated GIFs + AnimImg +
+      rotated/zoomed images + batch `IMG_SRC` swaps using pure `java.base` procedural PNG/GIF89a generator
+      `BenchAssets`], `ALL_STRESS`), 3 density levels, static/dynamic cache toggle, live stats, `DEMO_SELFTEST=1`,
+      and pure JUnit 5 `RenderBenchTest` (+6 tests). Added `El.gif()` and `El.animImg()` factories in `El.java`.
+    - Benchmarks (Windows x64 ANGLE Intel Iris Xe D3D11 vs `win-win32` SW):
+      `bench_widgets` (800×480): **`498+ FPS`** (12× vs original 41.7 FPS);
+      `RenderBenchApp` `IMAGES` (`HIGH` density, 70 images/frame incl. 9 GIFs, 24 rotated/zoomed, 36 batch-swapping):
+      GL native dropped **`12.3 ms → 1.67–2.21 ms`** (`render 3.0→0.1 ms`, `draw 3.2→0.6 ms`, `sync 4.7→0.4 ms`,
+      **~6.5× speedup**, **~5–6× faster than SW** `9.9–14.3 ms`);
+      `TRANSFORMS` GL `0.73 ms` vs SW `1.35–1.68 ms` (**2.1× faster**);
+      `CANVAS_IMG` GL `0.69–1.03 ms` vs SW `1.69–2.64 ms` (**2.4× faster**).
+    - Gate: `win-sdl-egl-release` OK, `RenderBenchApp` `DEMO_SELFTEST=1` `EXAMPLE OK` on GL & SW,
+      `tools/run-java-tests.ps1` 488/488 JUnit 5 + `java.base` only OK.
+
 
 
 

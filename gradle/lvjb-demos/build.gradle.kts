@@ -21,7 +21,8 @@ val demos = listOf(
     DemoSpec("widgets",          "widgets",         "WidgetsDemo",        "io.lvjb.demo.WidgetsDemo"),
     DemoSpec("code-editor",      "codeEditor",      "CodeEditorApp",      "io.lvjb.demo.editor.CodeEditorApp"),
     DemoSpec("hmi-console",      "hmiConsole",      "HmiConsoleApp",      "io.lvjb.demo.HmiConsoleApp"),
-    DemoSpec("trend",            "trend",           "TrendApp",           "io.lvjb.demo.TrendApp")
+    DemoSpec("trend",            "trend",           "TrendApp",           "io.lvjb.demo.TrendApp"),
+    DemoSpec("render-bench",     "renderBench",     "RenderBenchApp",     "io.lvjb.demo.bench.RenderBenchApp")
 )
 
 // Keep default main sourceSet empty; every demo compiles in its own isolated SourceSet

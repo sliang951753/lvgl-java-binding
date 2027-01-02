@@ -122,6 +122,8 @@
 #define LV_FS_POSIX_PATH ""
 #endif
 #define LV_USE_LODEPNG 1
+#define LV_CACHE_DEF_SIZE (8 * 1024 * 1024)
+#define LV_IMAGE_HEADER_CACHE_DEF_CNT 64
 
 /* Vector graphics: always-on (design decision). SW backend via ThorVG
  * internal for the headless/SDL ports; GPU backends override per-port. */

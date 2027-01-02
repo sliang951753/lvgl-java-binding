@@ -135,6 +135,8 @@ public final class El {
     public static El switchBox()    { return new El(io.lvjb.runtime.WidgetType.SWITCH.wire); }
     public static El checkbox()     { return new El(io.lvjb.runtime.WidgetType.CHECKBOX.wire); }
     public static El image()        { return new El(io.lvjb.runtime.WidgetType.IMAGE.wire); }
+    public static El gif()          { return new El(io.lvjb.runtime.WidgetType.GIF.wire); }
+    public static El animImg()      { return new El(io.lvjb.runtime.WidgetType.ANIMIMAGE.wire); }
     public static El line()         { return new El(io.lvjb.runtime.WidgetType.LINE.wire); }
     public static El vector()       { return new El(io.lvjb.runtime.WidgetType.VECTOR.wire); }
     public static El dropdown()     { return new El(io.lvjb.runtime.WidgetType.DROPDOWN.wire); }

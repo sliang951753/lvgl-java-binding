@@ -31,8 +31,8 @@ static lv_display_t *g_disp;
 static SDL_Window *g_win;
 static SDL_GLContext g_glctx;
 static uint8_t *g_buf;
-static int g_w, g_h;
-static GLuint g_prog, g_u_tex;
+static int g_w, g_h, g_dw, g_dh;
+static GLuint g_prog, g_u_tex, g_vao, g_vbo;
 static struct { int x, y; bool pressed; } g_mouse;
 static char g_title[64];
 
@@ -52,26 +52,38 @@ static void present_init(void)
     glBindAttribLocation(g_prog,0,"p"); glBindAttribLocation(g_prog,1,"uv");
     glLinkProgram(g_prog); glDeleteShader(v); glDeleteShader(f);
     g_u_tex = glGetUniformLocation(g_prog,"tex");
+    /* Static VBO holding both upright (offset 0) and Y-flipped (offset 4) quads
+     * so ANGLE D3D11 never re-uploads client-side vertex arrays per frame. */
+    static const float quad_verts[32] = {
+        /* 0..3: upright (zero-copy GPU FBO) */
+        -1,-1,0,0,   1,-1,1,0,  -1,1,0,1,   1,1,1,1,
+        /* 4..7: Y-flipped (CPU upload fallback) */
+        -1,-1,0,1,   1,-1,1,1,  -1,1,0,0,   1,1,1,0
+    };
+    glGenVertexArrays(1, &g_vao);
+    glBindVertexArray(g_vao);
+    glGenBuffers(1, &g_vbo);
+    glBindBuffer(GL_ARRAY_BUFFER, g_vbo);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(quad_verts), quad_verts, GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 16, (const void *)0);
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 16, (const void *)8);
+    glBindVertexArray(0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
 }
 
 static void blit_texture(GLuint tex, int flip_y)
 {
-    int dw = g_w, dh = g_h;
-    if (g_win) SDL_GL_GetDrawableSize(g_win, &dw, &dh);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    glViewport(0, 0, dw, dh);
+    glViewport(0, 0, g_dw, g_dh);
     glDisable(GL_DEPTH_TEST); glDisable(GL_BLEND); glDisable(GL_SCISSOR_TEST);
     glUseProgram(g_prog);
     glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tex);
     glUniform1i(g_u_tex,0);
-    float v0 = flip_y ? 1.0f : 0.0f;
-    float v1 = flip_y ? 0.0f : 1.0f;
-    float verts[] = { -1,-1,0,v0,  1,-1,1,v0,  -1,1,0,v1,  1,1,1,v1 };
-    glEnableVertexAttribArray(0); glEnableVertexAttribArray(1);
-    glVertexAttribPointer(0,2,GL_FLOAT,GL_FALSE,16,verts);
-    glVertexAttribPointer(1,2,GL_FLOAT,GL_FALSE,16,verts+2);
-    glDrawArrays(GL_TRIANGLE_STRIP,0,4);
-    glDisableVertexAttribArray(0); glDisableVertexAttribArray(1);
+    glBindVertexArray(g_vao);
+    glDrawArrays(GL_TRIANGLE_STRIP, flip_y ? 4 : 0, 4);
+    glBindVertexArray(0);
 }
 
 static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
@@ -124,6 +136,10 @@ static void sdl_event_timer_cb(lv_timer_t *t)
         else if (e.type == SDL_MOUSEBUTTONUP && e.button.button==SDL_BUTTON_LEFT) {
             g_mouse.pressed=false; g_mouse.x=e.button.x; g_mouse.y=e.button.y;
         }
+        else if (e.type == SDL_WINDOWEVENT &&
+                 (e.window.event == SDL_WINDOWEVENT_SIZE_CHANGED || e.window.event == SDL_WINDOWEVENT_RESIZED)) {
+            SDL_GL_GetDrawableSize(g_win, &g_dw, &g_dh);
+        }
         else if (e.type == SDL_QUIT) { exit(0); }
     }
     /* Present a trailing display flush that happened after LVGL's last flush_cb;
@@ -169,6 +185,8 @@ static int sdl_egl_init(const lvjb_port_cfg *cfg)
     if (!g_glctx) { fprintf(stderr, "sdl_egl: GL_CreateContext: %s\n", SDL_GetError()); return -1; }
     SDL_GL_MakeCurrent(g_win, g_glctx);
     SDL_GL_SetSwapInterval(0);
+    SDL_GL_GetDrawableSize(g_win, &g_dw, &g_dh);
+    if (g_dw <= 0 || g_dh <= 0) { g_dw = g_w; g_dh = g_h; }
     fprintf(stderr, "sdl_egl: EGL renderer=%s\n", glGetString(GL_RENDERER));
 
     present_init();
@@ -202,6 +220,9 @@ static void sdl_egl_deinit(void)
 {
     if (g_disp) { lv_display_delete(g_disp); g_disp = NULL; }
     free(g_buf); g_buf = NULL;
+    if (g_vao) { glDeleteVertexArrays(1, &g_vao); g_vao = 0; }
+    if (g_vbo) { glDeleteBuffers(1, &g_vbo); g_vbo = 0; }
+    if (g_prog) { glDeleteProgram(g_prog); g_prog = 0; }
     if (g_glctx) { SDL_GL_DeleteContext(g_glctx); g_glctx = NULL; }
     if (g_win) { SDL_DestroyWindow(g_win); g_win = NULL; }
     SDL_Quit();
