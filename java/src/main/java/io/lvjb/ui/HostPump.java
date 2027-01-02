@@ -14,6 +14,9 @@ import java.util.Objects;
 import java.util.PriorityQueue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.LockSupport;
+import java.util.function.BooleanSupplier;
+import java.util.function.DoubleConsumer;
 import java.util.function.Supplier;
 
 /**
@@ -171,6 +174,46 @@ public final class HostPump implements AutoCloseable {
         if (batch == null) return false;
         RuntimePump.submit(batch);
         return true;
+    }
+
+    /**
+     * Run a steady frame-paced UI loop while {@code running.getAsBoolean()} is true.
+     *
+     * <ul>
+     *   <li>{@code targetFps > 0}: monotonic deadline pacing ({@code 1e9 / targetFps} ns)
+     *       via {@link LockSupport#parkNanos} for stable 30/60/120 FPS with low CPU.</li>
+     *   <li>{@code targetFps <= 0}: VSync / event-driven pacing (no extra Java sleep;
+     *       pair with {@code LVJB_VSYNC=1} to lock directly to display VSync).</li>
+     * </ul>
+     *
+     * @param targetFps target frames per second, or {@code <= 0} for VSync/unpaced
+     * @param running   loop continuation predicate
+     * @param onFrameMs optional callback receiving the measured frame period in ms
+     */
+    public void runLoop(int targetFps, BooleanSupplier running, DoubleConsumer onFrameMs) {
+        Objects.requireNonNull(running, "running");
+        final long periodNs = targetFps > 0 ? (1_000_000_000L / targetFps) : 0L;
+        long nextDeadline = System.nanoTime();
+        long prevEnd = nextDeadline;
+        while (running.getAsBoolean()) {
+            tick();
+            long now = System.nanoTime();
+            if (periodNs > 0L) {
+                nextDeadline += periodNs;
+                long rem = nextDeadline - now;
+                if (rem > 0L) {
+                    LockSupport.parkNanos(rem);
+                    now = System.nanoTime();
+                } else if (rem < -2L * periodNs) {
+                    // Resync after a stall so we never burst-catch-up
+                    nextDeadline = now;
+                }
+            }
+            if (onFrameMs != null) {
+                onFrameMs.accept((now - prevEnd) / 1e6);
+            }
+            prevEnd = now;
+        }
     }
 
     /** Clean teardown: disposes the {@link Host} (running all

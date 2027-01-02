@@ -10,6 +10,7 @@
  *   DISPLAY set / Termux:X11 -> x11 (Mesa software unless Adreno via ANativeWindow)
  */
 #include "lvjb/lvjb_port.h"
+#include "lvjb/lvjb_bridge.h"
 #include <lvgl.h>
 #include "lv_draw_thorvg_gl.h"
 #define SDL_MAIN_HANDLED
@@ -113,6 +114,7 @@ static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
         }
     }
     SDL_GL_SwapWindow(g_win);
+    lvjb_bridge_notify_frame_presented();
     lv_display_flush_ready(disp);
 }
 
@@ -151,6 +153,7 @@ static void sdl_event_timer_cb(lv_timer_t *t)
         if (tex && tw==g_w && th==g_h) {
             blit_texture(tex, 0);
             SDL_GL_SwapWindow(g_win);
+            lvjb_bridge_notify_frame_presented();
         }
     }
 }
@@ -184,7 +187,9 @@ static int sdl_egl_init(const lvjb_port_cfg *cfg)
     g_glctx = SDL_GL_CreateContext(g_win);
     if (!g_glctx) { fprintf(stderr, "sdl_egl: GL_CreateContext: %s\n", SDL_GetError()); return -1; }
     SDL_GL_MakeCurrent(g_win, g_glctx);
-    SDL_GL_SetSwapInterval(0);
+    const char *vsync_env = getenv("LVJB_VSYNC");
+    int vsync = (vsync_env && vsync_env[0] == '1') ? 1 : 0;
+    SDL_GL_SetSwapInterval(vsync);
     SDL_GL_GetDrawableSize(g_win, &g_dw, &g_dh);
     if (g_dw <= 0 || g_dh <= 0) { g_dw = g_w; g_dh = g_h; }
     fprintf(stderr, "sdl_egl: EGL renderer=%s\n", glGetString(GL_RENDERER));

@@ -56,6 +56,9 @@ uint32_t lvjb_bridge_pool_reuses(void);
 uint32_t lvjb_bridge_pool_count(void);
 uint32_t lvjb_bridge_pool_max_cap(void);
 
+/** Wake any consumer blocked in lvjb_bridge_poll_events_wait (e.g. right after VSync swap). */
+void     lvjb_bridge_notify_frame_presented(void);
+
 #ifdef __cplusplus
 }
 #endif

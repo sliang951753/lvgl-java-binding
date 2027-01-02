@@ -20,8 +20,9 @@ import java.util.Locale;
  * Usage:
  *   java -Djava.library.path=build/win-sdl-egl -jar dist/demos/RenderBenchApp.jar
  *   DEMO_SELFTEST=1 java ... RenderBenchApp.jar   (cycles all 6 suites + EXAMPLE OK)
- *   -Dbench.suite=all_stress|primitives|vector|typography|transforms|canvas_img
+ *   -Dbench.suite=all_stress|primitives|vector|typography|transforms|canvas_img|images|blur_glass
  *   -Dbench.density=low|med|high
+ *   -Dbench.fps=60            (target FPS; 0 = VSync / unpaced; pair with LVJB_VSYNC=1)
  *   -Dlvjb.demo.frames=120
  */
 public final class RenderBenchApp {
@@ -33,6 +34,7 @@ public final class RenderBenchApp {
         int maxFrames = Integer.getInteger("lvjb.demo.frames", selftest ? 35 : 0);
         int vw = Integer.getInteger("lvjb.demo.width", 1280);
         int vh = Integer.getInteger("lvjb.demo.height", 720);
+        int targetFps = Integer.getInteger("bench.fps", 60);
         BenchState.Suite startSuite = BenchState.Suite.parse(System.getProperty("bench.suite", "all_stress"));
         BenchState.Density density = BenchState.Density.parse(System.getProperty("bench.density", "med"));
 
@@ -58,18 +60,14 @@ public final class RenderBenchApp {
             }
 
             pump.tick();
-            int n = 0;
-            while (maxFrames == 0 || n < maxFrames) {
-                long t0 = System.nanoTime();
-                pump.tick();
-                double ms = (System.nanoTime() - t0) / 1e6;
+            final int[] n = {0};
+            pump.runLoop(targetFps, () -> (maxFrames == 0 || n[0] < maxFrames), ms -> {
                 store.dispatch(new BenchIntent.Tick(ms));
-                n++;
-                Thread.sleep(4);
-            }
+                n[0]++;
+            });
             BenchState fin = store.current();
-            System.out.printf(Locale.US, "RENDERBENCH suite=%s density=%s frames=%d avg=%.2fms (%.1f FPS)%n",
-                    fin.suite.name(), fin.density.name(), fin.samples, fin.avgMs(), fin.fps());
+            System.out.printf(Locale.US, "RENDERBENCH suite=%s density=%s targetFps=%d frames=%d avg=%.2fms (%.1f FPS)%n",
+                    fin.suite.name(), fin.density.name(), targetFps, fin.samples, fin.avgMs(), fin.fps());
         } finally {
             NativeBridge.stop();
         }

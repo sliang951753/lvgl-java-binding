@@ -161,6 +161,7 @@ public final class BenchSuites {
             case TRANSFORMS: content = suiteTransforms(s); break;
             case CANVAS_IMG: content = suiteCanvasChart(s); break;
             case IMAGES:     content = suiteImages(s);     break;
+            case BLUR_GLASS: content = suiteBlurGlass(s);  break;
             default:         content = suiteAllStress(s);  break;
         }
         return El.box()
@@ -253,6 +254,18 @@ public final class BenchSuites {
                     Brush.stop((c1 & 0x00FFFFFF) | 0x10000000, 255));
             g.fillRect(x0 + 1, Math.min(y0, y1), Math.max(2, dx - 2), sz.h - Math.min(y0, y1), grad);
             g.drawLine(x0, y0, x0 + dx, y1, new Stroke(2.0f, 0xFFEAF2FA));
+        }
+        // Rounded-corner MASK_RECTANGLE clip windows sliding across the waveform
+        int maskCount = 2 * factor;
+        float mw = 110f, mh = 44f;
+        for (int m = 0; m < maskCount; m++) {
+            float mx = ((phase * 4 + m * 180) % Math.max(1, (int) (sz.w - mw)));
+            float my = 12f + (m % 2) * 56f;
+            int col = palette(m + 2);
+            g.withClip(mx, my, mw, mh, 14, () -> {
+                g.fillRect(mx - 10, my - 10, mw + 20, mh + 20, Brush.solid((col & 0x00FFFFFF) | 0xCC000000));
+                g.drawLine(mx, my, mx + mw, my + mh, new Stroke(2.5f, 0xFFFFFFFF));
+            });
         }
     }
 
@@ -538,6 +551,29 @@ public final class BenchSuites {
                                 .textColor(ACCENT_WN)
                                 .fontSize(12)
                 ));
+        // Add live Lottie vector animations (external ThorVG 1.1.4 on GL, internal ThorVG on SW)
+        int lottieCount = factor; // 1, 2, 3
+        byte[] lottieSz = Media2.lottieSize(BenchAssets.LOTTIE_SIZE, BenchAssets.LOTTIE_SIZE);
+        for (int i = 0; i < lottieCount; i++) {
+            gifs.add(El.column(2)
+                    .key("lottie-slot-" + i)
+                    .size(76, 86)
+                    .padAll(4)
+                    .radius(8)
+                    .bgColor(0xFF141E2A)
+                    .crossAlign(LvFlexAlign.ALIGN_CENTER)
+                    .children(
+                            El.lottie()
+                                    .key("lottie-w-" + i)
+                                    .prop(PropId.LOTTIE_SIZE, lottieSz)
+                                    .prop(PropId.LOTTIE_SRC, BenchAssets.lottiePath(i)),
+                            El.label()
+                                    .key("lottie-l-" + i)
+                                    .text("Lottie #" + i)
+                                    .textColor(ACCENT_OK)
+                                    .fontSize(12)
+                    ));
+        }
 
         El gifRow = El.column(4)
                 .key("img-gif-card")
@@ -548,7 +584,7 @@ public final class BenchSuites {
                 .borderWidth(1).borderColor(BORDER_HI)
                 .children(
                         El.label().key("img-gif-hdr")
-                                .text("Animated GIFs (" + gifCount + ") + AnimImg")
+                                .text("Animated GIFs (" + gifCount + ") + AnimImg + Lottie (" + lottieCount + ")")
                                 .textColor(TEXT_MAIN).fontSize(12),
                         El.rowWrap().key("img-gif-wrap").fillMaxWidth().gap(8, 8)
                                 .children(gifs.toArray(new El[0]))
@@ -635,6 +671,59 @@ public final class BenchSuites {
                                 .flexGrow(1)
                                 .children(xfCard, swapCard)
                 );
+    }
+
+    /* ---- Suite 7: Frosted-Glass GPU BLUR + Rounded MASK_RECTANGLE --------- */
+    private static El suiteBlurGlass(BenchState s) {
+        final int frame = s.frame;
+        final int factor = s.density.factor;
+        return El.canvas()
+                .key("blur-glass-canvas")
+                .width(1240)
+                .height(610)
+                .draw((g, sz) -> drawBlurGlass(g, sz, frame, factor))
+                .element()
+                .radius(10)
+                .bgColor(0xFF0C121A)
+                .borderWidth(1).borderColor(BORDER_HI);
+    }
+
+    private static void drawBlurGlass(DrawScope g, DrawScope.Size sz, int frame, int factor) {
+        // 1) Vibrant animated geometric backdrop (circles + diagonal stripes)
+        int orbs = 10 + 4 * factor;
+        for (int i = 0; i < orbs; i++) {
+            float cx = sz.w * (0.1f + 0.8f * (float) (0.5 + 0.5 * Math.sin(frame * 0.03 + i * 1.1)));
+            float cy = sz.h * (0.12f + 0.76f * (float) (0.5 + 0.5 * Math.cos(frame * 0.025 + i * 0.85)));
+            float r = 46f + (i % 4) * 18f;
+            int col = palette(i);
+            Brush rad = Brush.radial(cx, cy, cx + r, cy + r,
+                    Brush.stop(col, 0),
+                    Brush.stop((col & 0x00FFFFFF) | 0x30000000, 255));
+            g.fillCircle(cx, cy, r, rad);
+        }
+
+        // 2) Frosted-glass panels: GPU 2-pass separable BLUR + translucent tint + rounded clip badge
+        int panels = 2 * factor; // 2, 4, 6
+        int cols = Math.min(3, panels);
+        int rows = (panels + cols - 1) / cols;
+        float pad = 24f;
+        float pw = (sz.w - pad * (cols + 1)) / cols;
+        float ph = (sz.h - pad * (rows + 1)) / rows;
+        for (int i = 0; i < panels; i++) {
+            int r = i / cols, c = i % cols;
+            float dx = 14f * (float) Math.sin(frame * 0.05 + i * 1.3);
+            float dy = 10f * (float) Math.cos(frame * 0.04 + i * 0.9);
+            float px = pad + c * (pw + pad) + dx;
+            float py = pad + r * (ph + pad) + dy;
+            g.blur(px, py, pw, ph, 14, 16);
+            g.fillRoundRect(px, py, pw, ph, 16, Brush.solid(0x38FFFFFF));
+            g.drawRoundRect(px, py, pw, ph, 16, new Stroke(1.5f, 0x80FFFFFF));
+            final int badgeCol = palette(i);
+            g.withClip(px + 16, py + 16, 120, 36, 18, () -> {
+                g.fillRect(px + 10, py + 10, 140, 50, Brush.solid(badgeCol));
+                g.drawLine(px + 16, py + 34, px + 136, py + 34, new Stroke(2.0f, 0xFFFFFFFF));
+            });
+        }
     }
 
     /* ---- Suite 6: Full All-In-One Stress Mix ------------------------------ */

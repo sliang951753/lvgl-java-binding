@@ -69,7 +69,7 @@ def main() -> None:
             f'--buildtype=release -Dstrip=false '
             f'-Dcpp_args=-D_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR '
             f'-Dengines=cpu,gl -Dextra=opengl_es -Dbindings=capi '
-            f'-Dloaders=ttf -Dtools= -Dtests=false --prefix="{args.prefix}"'
+            f'-Dloaders=ttf,lottie -Dtools= -Dtests=false --prefix="{args.prefix}"'
         )
         run_in_vs_env(vs_install, ninja_dir, cmd)
     elif args.action == "build":

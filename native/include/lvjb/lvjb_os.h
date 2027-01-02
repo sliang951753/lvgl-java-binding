@@ -76,6 +76,8 @@ void     lvjb_os_sleep_ms(uint32_t ms);
 uint32_t lvjb_os_tick_ms(void);
 /** Monotonic nanoseconds (high-resolution profiling timer). */
 uint64_t lvjb_os_now_ns(void);
+/** Process CPU time (user + kernel) in nanoseconds, monotonic. */
+uint64_t lvjb_os_cpu_ns(void);
 
 /* --- 32-bit atomics ---------------------------------------------------------
  * Every operation is sequentially consistent (a superset of the

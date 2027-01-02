@@ -5,6 +5,8 @@ import io.lvjb.runtime.AssetRegistry;
 import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.zip.CRC32;
 import java.util.zip.Deflater;
 
@@ -20,6 +22,8 @@ public final class BenchAssets {
     public static final int GIF_COUNT    = 3;
     public static final int GIF_SIZE     = 64;
     public static final int GIF_FRAMES   = 8;
+    public static final int LOTTIE_COUNT = 2;
+    public static final int LOTTIE_SIZE  = 64;
 
     private BenchAssets() {}
 
@@ -33,7 +37,12 @@ public final class BenchAssets {
         return AssetRegistry.path("bench-gif-" + i + ".gif");
     }
 
-    /** Register all procedural sprites and animated GIFs into {@code assets}. */
+    public static String lottiePath(int index) {
+        int i = Math.floorMod(index, LOTTIE_COUNT);
+        return AssetRegistry.path("bench-lottie-" + i + ".json");
+    }
+
+    /** Register all procedural sprites, animated GIFs, and Lottie JSONs into {@code assets}. */
     public static void registerAll(AssetRegistry assets) {
         for (int i = 0; i < SPRITE_COUNT; i++) {
             assets.register("bench-spr-" + i + ".png", buildSpritePng(i, SPRITE_SIZE, SPRITE_SIZE));
@@ -41,6 +50,38 @@ public final class BenchAssets {
         for (int g = 0; g < GIF_COUNT; g++) {
             assets.register("bench-gif-" + g + ".gif", buildAnimatedGif(g, GIF_SIZE, GIF_SIZE, GIF_FRAMES));
         }
+        for (int l = 0; l < LOTTIE_COUNT; l++) {
+            assets.register("bench-lottie-" + l + ".json", buildLottieJson(l));
+        }
+    }
+
+    /** Procedural 60-frame Bodymovin/Lottie vector animation JSON (compatible with ThorVG 0.15 & 1.1.4). */
+    public static byte[] buildLottieJson(int variant) {
+        String cStroke = (variant == 0) ? "[0.129,0.588,0.953,1]" : "[0.149,0.651,0.604,1]";
+        String cFill   = (variant == 0) ? "[1.0,0.596,0.0,1]"     : "[0.671,0.278,0.737,1]";
+        String json = String.format(Locale.US,
+                "{\"v\":\"5.7.4\",\"fr\":60,\"ip\":0,\"op\":60,\"w\":128,\"h\":128,\"nm\":\"BenchLottie%d\",\"ddd\":0,\"assets\":[],"
+                + "\"layers\":["
+                + "{\"ddd\":0,\"ind\":1,\"ty\":4,\"nm\":\"Ring\",\"sr\":1,"
+                + "\"ks\":{\"o\":{\"a\":0,\"k\":100},\"r\":{\"a\":1,\"k\":[{\"t\":0,\"s\":[0]},{\"t\":60,\"s\":[360]}]},"
+                + "\"p\":{\"a\":0,\"k\":[64,64,0]},\"a\":{\"a\":0,\"k\":[0,0,0]},\"s\":{\"a\":0,\"k\":[100,100,100]}},"
+                + "\"shapes\":[{\"ty\":\"gr\",\"it\":["
+                + "{\"d\":1,\"ty\":\"el\",\"s\":{\"a\":0,\"k\":[92,92]},\"p\":{\"a\":0,\"k\":[0,0]}},"
+                + "{\"ty\":\"st\",\"c\":{\"a\":0,\"k\":%s},\"o\":{\"a\":0,\"k\":100},\"w\":{\"a\":0,\"k\":10},\"lc\":2,\"lj\":2},"
+                + "{\"ty\":\"tr\",\"p\":{\"a\":0,\"k\":[0,0]},\"a\":{\"a\":0,\"k\":[0,0]},\"s\":{\"a\":0,\"k\":[100,100]},\"r\":{\"a\":0,\"k\":0},\"o\":{\"a\":0,\"k\":100}}"
+                + "]},{\"ty\":\"tm\",\"s\":{\"a\":0,\"k\":0},\"e\":{\"a\":1,\"k\":[{\"t\":0,\"s\":[15]},{\"t\":30,\"s\":[90]},{\"t\":60,\"s\":[15]}]},\"o\":{\"a\":0,\"k\":0},\"m\":1}],"
+                + "\"ip\":0,\"op\":60,\"st\":0},"
+                + "{\"ddd\":0,\"ind\":2,\"ty\":4,\"nm\":\"Core\",\"sr\":1,"
+                + "\"ks\":{\"o\":{\"a\":0,\"k\":100},\"r\":{\"a\":1,\"k\":[{\"t\":0,\"s\":[0]},{\"t\":60,\"s\":[-360]}]},"
+                + "\"p\":{\"a\":0,\"k\":[64,64,0]},\"a\":{\"a\":0,\"k\":[0,0,0]},"
+                + "\"s\":{\"a\":1,\"k\":[{\"t\":0,\"s\":[75,75,100]},{\"t\":30,\"s\":[115,115,100]},{\"t\":60,\"s\":[75,75,100]}]}},"
+                + "\"shapes\":[{\"ty\":\"gr\",\"it\":["
+                + "{\"ty\":\"rc\",\"d\":1,\"s\":{\"a\":0,\"k\":[40,40]},\"p\":{\"a\":0,\"k\":[0,0]},\"r\":{\"a\":0,\"k\":8}},"
+                + "{\"ty\":\"fl\",\"c\":{\"a\":0,\"k\":%s},\"o\":{\"a\":0,\"k\":100}},"
+                + "{\"ty\":\"tr\",\"p\":{\"a\":0,\"k\":[0,0]},\"a\":{\"a\":0,\"k\":[0,0]},\"s\":{\"a\":0,\"k\":[100,100]},\"r\":{\"a\":0,\"k\":0},\"o\":{\"a\":0,\"k\":100}}"
+                + "]}],\"ip\":0,\"op\":60,\"st\":0}"
+                + "]}", variant, cStroke, cFill);
+        return json.getBytes(StandardCharsets.UTF_8);
     }
 
     /* ---- Procedural 32-bit RGBA PNG encoder (pure java.base) -------------- */

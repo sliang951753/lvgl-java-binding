@@ -91,6 +91,7 @@ class RenderBenchTest {
         assertEquals(BenchState.Suite.VECTOR, BenchState.Suite.parse("vector"));
         assertEquals(BenchState.Suite.TYPOGRAPHY, BenchState.Suite.parse("Text Cache"));
         assertEquals(BenchState.Suite.IMAGES, BenchState.Suite.parse("images"));
+        assertEquals(BenchState.Suite.BLUR_GLASS, BenchState.Suite.parse("blur_glass"));
         assertEquals(BenchState.Suite.ALL_STRESS, BenchState.Suite.parse("unknown"));
         assertEquals(BenchState.Density.HIGH, BenchState.Density.parse("high"));
         assertEquals(BenchState.Density.MEDIUM, BenchState.Density.parse("bad"));
@@ -122,6 +123,12 @@ class RenderBenchTest {
         assertTrue(batch.remaining() > 1024);
         assertEquals("J:bench-spr-0.png", BenchAssets.spritePath(0));
         assertEquals("J:bench-gif-0.gif", BenchAssets.gifPath(0));
+        assertEquals("J:bench-lottie-0.json", BenchAssets.lottiePath(0));
+
+        byte[] lottie = BenchAssets.buildLottieJson(0);
+        assertTrue(lottie.length > 200);
+        assertEquals((byte) '{', lottie[0]);
+        assertEquals((byte) '}', lottie[lottie.length - 1]);
     }
 
     @Test

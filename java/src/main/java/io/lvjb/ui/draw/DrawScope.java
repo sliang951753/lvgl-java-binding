@@ -80,6 +80,11 @@ public final class DrawScope {
         }
     }
 
+    /** Blurs the existing backdrop inside (x,y,w,h) with blurRadius and cornerRadius. */
+    public void blur(float x, float y, float w, float h, int blurRadius, int cornerRadius) {
+        b.blur(x, y, w, h, blurRadius, cornerRadius, 0);
+    }
+
     /** withBlendMode(lvVectorBlend, { drawing }): applies a vector blend mode
      *  (e.g. {@code LvVectorBlend.BLEND_MULTIPLY}) for the scope and ALWAYS
      *  restores {@code SRC_OVER} (0), even on throw. */

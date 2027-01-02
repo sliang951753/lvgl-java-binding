@@ -173,6 +173,16 @@ uint64_t lvjb_os_now_ns(void)
     return (q / f) * 1000000000ULL + ((q % f) * 1000000000ULL) / f;
 }
 
+uint64_t lvjb_os_cpu_ns(void)
+{
+    FILETIME ct, et, kt, ut;
+    if (!GetProcessTimes(GetCurrentProcess(), &ct, &et, &kt, &ut)) return 0;
+    ULARGE_INTEGER k, u;
+    k.LowPart = kt.dwLowDateTime; k.HighPart = kt.dwHighDateTime;
+    u.LowPart = ut.dwLowDateTime; u.HighPart = ut.dwHighDateTime;
+    return (k.QuadPart + u.QuadPart) * 100ULL;
+}
+
 /* --- atomics -----------------------------------------------------------------
  * Interlocked* are full barriers on every Windows architecture (x86, x64,
  * ARM64), which satisfies the seq_cst contract of lvjb_os.h. */

@@ -2537,6 +2537,35 @@ wire IDs; per-type C vtable; facades stay state-only).
       (13/13), `focus_group` all PASSED; `bridge_and_wire` dropped from 143 → 10 failures (all
       pre-existing unimplemented GL features tracked in `docs/plan-thorvg-gl-missing-features.md`).
 
+181. ThorVG GL feature completion (M0–M5: CPU/FPS perf, `MASK_RECTANGLE`, `BLUR`, `PATTERN` matrix, image recolor/tile/radial/SDF shadows, & external ThorVG Lottie):
+    - **M0 (CPU + FPS in `LVJB_PERF`):** Added `lvjb_os_cpu_ns()` to `lvjb_os.h` (`GetProcessTimes` on Win32,
+      `CLOCK_PROCESS_CPUTIME_ID` on POSIX) and reported `avg`, `cpu`, `fps`, `cpu%` in `lvjb_bridge.c` (`LVJB_PERF=N`).
+    - **M1 (`LV_DRAW_TASK_TYPE_MASK_RECTANGLE`):** Scene-backed transient sub-layers wrap `lf->scene` with a
+      rounded-rect ThorVG clip (handling both `keep_outside=0` and `covers_layer` `keep_outside=1`, zero readback);
+      FBO-backed layers flush mid-layer and run a GLES 3.0 SDF rounded-rect mask shader (`GL_ZERO, GL_SRC_ALPHA`).
+      Fixes `D4:2642`, `D1e:3793`, `D2:3910`.
+    - **M2 (`LV_DRAW_TASK_TYPE_BLUR`):** Persistent ping-pong scratch FBO (`g_blur_fbo`/`g_blur_tex`) running a
+      2-pass separable 9-tap Gaussian blur in GLES 3.0 (half-res when `blur_radius >= 8`) + SDF `corner_radius`
+      composite. Fixes `D1e:3768, 3772, 3773`. Added `DrawScope.blur()` + `RenderBenchApp` `BLUR_GLASS` suite:
+      GL `17.23 ms (58.0 FPS, 42.6% CPU)` vs SW `27.12 ms (36.9 FPS, 155–183% CPU)`.
+    - **M3 (`LV_VECTOR_DRAW_STYLE_PATTERN`):** Replaced per-frame CPU pixel tiling with shared GPU-cached
+      `load_cached_image_paint()` + `dsc->matrix` & `fill_units` matching LVGL SW. Fixes `D3:4182, 4184`.
+    - **M4 (Image recolor/A8/tile, `LV_GRAD_DIR_RADIAL`, & GPU-cached SDF box shadows):** Added `recolor_opa`
+      + `LV_COLOR_FORMAT_A8` to `image_cache`, `dsc->tile` via duplicated `proto` scene, `tvg_radial_gradient_new()`
+      in `make_fill_grad()`, and half-res cached analytical SDF rounded-rect shadows in `build_box_shadow()`
+      (`PRIMITIVES` HIGH 18 shadowed cards + 6 `MASK_RECT`: `18.1 ms → 4.1 ms`, **4.4× faster**).
+    - **M5 (External ThorVG 1.1.4 Lottie):** Enabled `-Dloaders=ttf,lottie` in `tools/build_thorvg_win.py` and
+      `CMakeLists.txt`, added public-API-only `native/src/draw/lvjb_lottie_thorvg.c` + `lvjb_lottie_gl.h` wired
+      into `vt_lottie` in `lvjb_widgets.c`. Fixes `W4:1763`.
+    - **Frame pacing (`HostPump.runLoop` + `LVJB_VSYNC=1`):** Added monotonic `LockSupport.parkNanos`
+      deadline pacing in `HostPump.runLoop(targetFps, running, onFrameMs)` (e.g. `-Dbench.fps=60` →
+      steady `16.66–16.73 ms / 60.0 FPS`) plus `lvjb_bridge_notify_frame_presented()` waking `pollEvents`
+      immediately after `SDL_GL_SwapWindow` (`LVJB_VSYNC=1` enables `SDL_GL_SetSwapInterval(1)`).
+    - Gates: `win-sdl-egl` CTest **3/3 PASSED (100%)**, `bench_widgets` **584.1 FPS (14.0×)**, `win-headless-gl`
+      `batch_applier`/`clip_conformance`/`paint_gaps`/`focus_group` PASSED (`bridge_and_wire` 143 → 1 timing check),
+      `tools/run-java-tests.ps1` **488/488 JUnit 5** + `java.base`-only OK, `RenderBenchApp` `DEMO_SELFTEST=1`
+      **EXAMPLE OK** (8 suites) on GL & SW.
+
 
 
 

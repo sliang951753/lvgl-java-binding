@@ -42,7 +42,9 @@ Java_io_lvjb_runtime_NativeBridge_pollEvents(JNIEnv *env, jclass cls, jobject bu
     /* perf item 5: block up to one frame period when idle so the state
      * thread costs ~0% CPU; returns immediately when events arrive. Still
      * one of the 4 JNI methods, signature unchanged. */
-    return (jint)lvjb_bridge_poll_events_wait(base, (uint32_t)(cap / LVJB_EVENT_SIZE), 16);
+    /* 20 ms idle wait (> 16.67 ms 60 Hz VSync): wakes immediately on input events
+     * or right after SDL_GL_SwapWindow via lvjb_bridge_notify_frame_presented(). */
+    return (jint)lvjb_bridge_poll_events_wait(base, (uint32_t)(cap / LVJB_EVENT_SIZE), 20);
 }
 
 JNIEXPORT void JNICALL

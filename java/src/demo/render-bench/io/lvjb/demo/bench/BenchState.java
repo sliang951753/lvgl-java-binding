@@ -11,7 +11,8 @@ public final class BenchState {
         TYPOGRAPHY("Text Cache", "LABEL batching & GPU LRU cache (static vs dynamic)"),
         TRANSFORMS("Transforms", "Rotated & scaled Tvg_Scene sub-layers + opacity"),
         CANVAS_IMG("Chart & UI", "Chart TRIANGLE area-fill + bars / sliders / gauges"),
-        IMAGES("Images & GIF", "Animated GIFs + rotated/scaled images + batch IMG_SRC swaps"),
+        IMAGES("Images & GIF", "Animated GIFs + Lottie + rotated/scaled images + batch IMG_SRC swaps"),
+        BLUR_GLASS("Blur & Mask", "Frosted-glass GPU 2-pass BLUR + rounded MASK_RECTANGLE"),
         ALL_STRESS("All-In-One", "Combined stress mix across all LVGL draw task types");
 
         public final String label;

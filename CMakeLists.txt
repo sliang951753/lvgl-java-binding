@@ -417,7 +417,7 @@ if(LVJB_DRAW_THORVG_GL)
                 "LD_PRELOAD=$ENV{PREFIX}/lib/libjsoncpp.so $ENV{PREFIX}/lib/libc++_shared.so"
                 meson setup <BINARY_DIR> <SOURCE_DIR>
                 -Dengines=cpu,gl -Dextra=opengl_es -Dbindings=capi
-                -Dstatic=true -Dloaders=ttf -Dtools= -Dtests=false
+                -Dstatic=true -Dloaders=ttf,lottie -Dtools= -Dtests=false
                 --prefix=${THORVG_GL_INSTALL}
             BUILD_COMMAND     ${CMAKE_COMMAND} -E env
                 "LD_PRELOAD=$ENV{PREFIX}/lib/libjsoncpp.so $ENV{PREFIX}/lib/libc++_shared.so"
@@ -435,8 +435,11 @@ if(LVJB_DRAW_THORVG_GL)
     endif()
     add_dependencies(thorvg_gl thorvg_gl_build)
 
-    add_library(lvjb_draw_thorvg_gl STATIC native/src/draw/lv_draw_thorvg_gl.c)
+    add_library(lvjb_draw_thorvg_gl STATIC
+        native/src/draw/lv_draw_thorvg_gl.c
+        native/src/draw/lvjb_lottie_thorvg.c)
     target_include_directories(lvjb_draw_thorvg_gl PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/native/include
         ${lvgl_SOURCE_DIR}/src ${lvgl_SOURCE_DIR} ${LV_BUILD_CONF_DIR})
     target_link_libraries(lvjb_draw_thorvg_gl PUBLIC lvgl thorvg_gl ${LVJB_EGL_LIBS})
     target_compile_definitions(lvjb_draw_thorvg_gl PUBLIC LV_USE_DRAW_THORVG_GL=1)

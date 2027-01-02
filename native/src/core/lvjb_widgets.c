@@ -16,6 +16,9 @@
 #include "lvjb/lvjb_media2.h"
 #include "lvjb/lvjb_canvas.h"
 #include "lvjb/lvjb_richedit.h"
+#if defined(LV_USE_DRAW_THORVG_GL) && LV_USE_DRAW_THORVG_GL && !LV_USE_LOTTIE
+#include "lvjb/lvjb_lottie_gl.h"
+#endif
 #include "lvjb/lvjb_bridge.h"
 #include "lvjb/lvjb_event_ring.h"
 /* lv_lottie_class is defined in lv_lottie.c but not declared in any 9.6.1
@@ -950,6 +953,29 @@ static bool lottie_set(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
     }
 }
 static lvjb_widget_vt vt_lottie = { NULL, lottie_create, lottie_set };
+#elif defined(LV_USE_DRAW_THORVG_GL) && LV_USE_DRAW_THORVG_GL
+static lv_obj_t *lottie_gl_create_w(lv_obj_t *parent) { return lvjb_lottie_gl_create(parent); }
+static bool lottie_gl_set_w(lv_obj_t *o, uint16_t p, const lvjb_value_view *v)
+{
+    switch (p) {
+        case LVJB_PROP_LOTTIE_SRC: {
+            if (v->type != LVJB_VT_STR) return false;
+            char *s = dup_str(v);
+            if (!s) return true;
+            lvjb_lottie_gl_set_src_file(o, s);
+            free(s);
+            return true;
+        }
+        case LVJB_PROP_LOTTIE_SIZE: {
+            if (v->type != LVJB_VT_BLOB || v->blob_len != 8) return false;
+            int32_t w, h;
+            memcpy(&w, v->blob, 4); memcpy(&h, v->blob + 4, 4);
+            return lvjb_lottie_gl_set_size(o, w, h);
+        }
+        default: return false;
+    }
+}
+static const lvjb_widget_vt vt_lottie = { &lv_canvas_class, lottie_gl_create_w, lottie_gl_set_w };
 #endif /*LV_USE_LOTTIE*/
 
 /* --- registry table (indexed by wire type) --------------------------------- */
@@ -990,7 +1016,7 @@ static const lvjb_widget_vt *g_vtables[] = {
     [LVJB_WIDGET_QRCODE]       = &vt_qrcode,
     [LVJB_WIDGET_BARCODE]      = &vt_barcode,
     [LVJB_WIDGET_GIF]          = &vt_gif,
-#if LV_USE_LOTTIE
+#if LV_USE_LOTTIE || (defined(LV_USE_DRAW_THORVG_GL) && LV_USE_DRAW_THORVG_GL)
     [LVJB_WIDGET_LOTTIE]       = &vt_lottie,
 #endif
     [LVJB_WIDGET_CANVAS]       = &vt_canvas,

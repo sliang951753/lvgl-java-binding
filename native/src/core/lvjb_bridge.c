@@ -140,7 +140,8 @@ static void pool_drain(void)
  * wakeup can deadlock (the wait loop re-checks emptiness under the mutex). */
 static lvjb_mutex *g_ev_mutex;
 static lvjb_cond *g_ev_cond;
-static lvjb_atomic_u32 g_ev_waiting;   /* bool */
+static lvjb_atomic_u32 g_ev_waiting;
+static lvjb_atomic_u32 g_frame_seq;   /* bool */
 
 /* --- runtime state --------------------------------------------------------- */
 
@@ -214,6 +215,8 @@ static void render_main(void *arg)
     int perf_interval = perf_env ? atoi(perf_env) : 0;
     int dump_frame = dump_env ? atoi(dump_env) : 0;
     uint64_t perf_acc_ns = 0; int perf_count = 0; int frame_no = 0;
+    uint64_t perf_win_wall0 = perf_interval ? lvjb_os_now_ns() : 0;
+    uint64_t perf_win_cpu0  = perf_interval ? lvjb_os_cpu_ns() : 0;
 
     /* LVJB_FPS=<N>: use LVGL's own sysmon FPS measurement (real refresh rate on
      * the actual display port, e.g. Termux:GUI zero-copy), dumped every N frames. */
@@ -258,9 +261,18 @@ static void render_main(void *arg)
             if (perf_interval) {
                 perf_acc_ns += ns; perf_count++;
                 if (perf_count >= perf_interval) {
-                    fprintf(stderr, "PERF avg=%.3f ms/frame over %d frames\n",
-                            (double)perf_acc_ns / 1e6 / perf_count, perf_count);
+                    uint64_t wall_now = lvjb_os_now_ns();
+                    uint64_t cpu_now  = lvjb_os_cpu_ns();
+                    double win_s   = (wall_now > perf_win_wall0) ? (double)(wall_now - perf_win_wall0) / 1e9 : 0.0;
+                    double cpu_ms  = (cpu_now >= perf_win_cpu0)  ? (double)(cpu_now - perf_win_cpu0) / 1e6 : 0.0;
+                    double fps     = (win_s > 1e-6) ? ((double)perf_count / win_s) : 0.0;
+                    double cpu_pct = (win_s > 1e-6) ? (100.0 * (cpu_ms / 1000.0) / win_s) : 0.0;
+                    fprintf(stderr, "PERF avg=%.3f ms/frame cpu=%.3f ms/frame fps=%.1f cpu%%=%.1f%% over %d frames\n",
+                            (double)perf_acc_ns / 1e6 / perf_count,
+                            cpu_ms / perf_count, fps, cpu_pct, perf_count);
                     perf_acc_ns = 0; perf_count = 0;
+                    perf_win_wall0 = wall_now;
+                    perf_win_cpu0  = cpu_now;
                 }
             }
 #if defined(LV_USE_PERF_MONITOR) && LV_USE_PERF_MONITOR
@@ -282,6 +294,10 @@ static void render_main(void *arg)
         } else {
             lv_timer_handler();
         }
+        /* Wake pollEvents on EVERY backend (SW win32/sdl, headless, GL) once a
+         * submitted batch has been rendered, so HostPump.runLoop(targetFps) can
+         * pace cleanly to 60/120 FPS without waiting out the idle poll timeout. */
+        if (n) lvjb_bridge_notify_frame_presented();
         lvjb_os_sleep_ms(5);
     }
 
@@ -423,13 +439,15 @@ uint32_t lvjb_bridge_poll_events_wait(uint8_t *dst, uint32_t max, uint32_t timeo
         return lvjb_ring_pop(&g_ring, dst, max);
 
     uint32_t start_ms = lvjb_os_tick_ms();
+    uint32_t start_seq = lvjb_atomic_load(&g_frame_seq);
     lvjb_mutex_lock(g_ev_mutex);
     lvjb_atomic_store(&g_ev_waiting, 1);
     /* re-check emptiness UNDER the mutex after arming the flag: a push that
      * landed between the fast path and here is observed here (no lost
      * wakeup), and timedwait bounds the worst case even if a signal races. */
     while (lvjb_ring_empty(&g_ring) && lvjb_atomic_load(&g_running)
-           && !lvjb_atomic_load(&g_stop_req)) {
+           && !lvjb_atomic_load(&g_stop_req)
+           && lvjb_atomic_load(&g_frame_seq) == start_seq) {
         uint32_t elapsed = lvjb_os_tick_ms() - start_ms;
         if (elapsed >= timeout_ms) break;
         if (!lvjb_cond_timedwait(g_ev_cond, g_ev_mutex, timeout_ms - elapsed))
@@ -438,6 +456,16 @@ uint32_t lvjb_bridge_poll_events_wait(uint8_t *dst, uint32_t max, uint32_t timeo
     lvjb_atomic_store(&g_ev_waiting, 0);
     lvjb_mutex_unlock(g_ev_mutex);
     return lvjb_ring_pop(&g_ring, dst, max);
+}
+
+void lvjb_bridge_notify_frame_presented(void)
+{
+    lvjb_atomic_fetch_add(&g_frame_seq, 1);
+    if (lvjb_atomic_load(&g_ev_waiting) && g_ev_mutex && g_ev_cond) {
+        lvjb_mutex_lock(g_ev_mutex);
+        lvjb_cond_broadcast(g_ev_cond);
+        lvjb_mutex_unlock(g_ev_mutex);
+    }
 }
 
 bool lvjb_bridge_emit_event(const lvjb_event_rec *rec, bool coalescible)

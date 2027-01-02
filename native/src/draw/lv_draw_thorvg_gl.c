@@ -234,6 +234,11 @@ static Tvg_Gradient make_gradient(const lv_vector_gradient_t * g, const lv_matri
     return grad;
 }
 
+/* Forward declaration: GPU-cached premultiplied image loader (shared by
+ * LV_DRAW_TASK_TYPE_IMAGE and LV_VECTOR_DRAW_STYLE_PATTERN). */
+static Tvg_Paint load_cached_image_paint(const lv_draw_buf_t * dec_buf, int32_t w, int32_t h,
+                                         lv_color_t recolor, lv_opa_t recolor_opa);
+
 /* ---- fill / stroke -------------------------------------------------------- */
 static void set_fill(void * container, int is_scene, Tvg_Paint obj, const lv_vector_fill_dsc_t * dsc, const lv_matrix_t * m, lv_opa_t opa)
 {
@@ -251,48 +256,37 @@ static void set_fill(void * container, int is_scene, Tvg_Paint obj, const lv_vec
         tvg_shape_set_gradient(obj, grad);
     }
     else if(dsc->style == LV_VECTOR_DRAW_STYLE_PATTERN) {
-        /* This ThorVG C API has no tvg_paint_set_composite_method (LVGL's bundled
-         * ThorVG uses it with CLIP_PATH). Equivalent: tile the decoded image over
-         * the shape's bounds into one picture, then clip it by a duplicate of the
-         * path shape. The shape itself stays unfilled so only its stroke shows. */
         lv_image_decoder_dsc_t dd;
         lv_image_decoder_args_t args;
         memset(&args, 0, sizeof args);
         args.premultiply = 1;
         if(dsc->img_dsc.src &&
            lv_image_decoder_open(&dd, dsc->img_dsc.src, &args) == LV_RESULT_OK &&
-           dd.decoded && dd.decoded->header.cf == LV_COLOR_FORMAT_ARGB8888) {
-            const lv_image_header_t * ih = &dd.decoded->header;
-            int32_t iw = (int32_t)ih->w, ihh = (int32_t)ih->h;
-            float bx = 0, by = 0, bw = 0, bh = 0;
-            tvg_paint_get_aabb(obj, &bx, &by, &bw, &bh);
-            int32_t tw = (int32_t)(bw + 1), th = (int32_t)(bh + 1);
-            if(iw > 0 && ihh > 0 && tw > 0 && th > 0 && tw <= 4096 && th <= 4096) {
-                uint32_t * tile = malloc((size_t)tw * th * 4);
-                if(tile) {
-                    const uint8_t * sd = dd.decoded->data;
-                    uint32_t ss = ih->stride;
-                    for(int32_t y = 0; y < th; y++) {
-                        const uint8_t * srow = sd + (size_t)(y % ihh) * ss;
-                        for(int32_t x = 0; x < tw; x++) {
-                            const uint8_t * sp = srow + (size_t)(x % iw) * 4;
-                            tile[(size_t)y * tw + x] = ((uint32_t)sp[3] << 24) |
-                                ((uint32_t)sp[2] << 16) | ((uint32_t)sp[1] << 8) | sp[0];
-                        }
-                    }
-                    Tvg_Paint img = tvg_picture_new();
-                    if(tvg_picture_load_raw(img, tile, tw, th, TVG_COLORSPACE_ARGB8888, true)
-                       == TVG_RESULT_SUCCESS) {
-                        tvg_picture_set_size(img, (float)tw, (float)th);
-                        tvg_paint_translate(img, bx, by);
-                        Tvg_Paint clip = tvg_paint_duplicate(obj);
-                        if(clip) tvg_paint_set_clip(img, clip);
-                        tvg_paint_set_opacity(img, LV_UDIV255(dsc->img_dsc.opa * opa));
-                        if(is_scene) tvg_scene_add((Tvg_Paint)container, img);
-                        else target_add((Tvg_Canvas)container, img);
-                    } else tvg_paint_unref(img, true);
-                    free(tile);
+           dd.decoded && dd.decoded->data) {
+            int32_t iw = (int32_t)dd.decoded->header.w;
+            int32_t ihh = (int32_t)dd.decoded->header.h;
+            Tvg_Paint img = load_cached_image_paint(dd.decoded, iw, ihh,
+                                                    dsc->img_dsc.recolor, dsc->img_dsc.recolor_opa);
+            if(img) {
+                lv_matrix_t imx = *m;
+                if(dsc->fill_units == LV_VECTOR_FILL_UNITS_OBJECT_BOUNDING_BOX) {
+                    /* Match LVGL SW: translate by path's untransformed local origin */
+                    Tvg_Matrix id = {1,0,0, 0,1,0, 0,0,1};
+                    Tvg_Matrix saved; matrix_to_tvg(&saved, m);
+                    tvg_paint_set_transform(obj, &id);
+                    float bx = 0, by = 0, bw = 0, bh = 0;
+                    tvg_paint_get_aabb(obj, &bx, &by, &bw, &bh);
+                    tvg_paint_set_transform(obj, &saved);
+                    lv_matrix_translate(&imx, bx, by);
                 }
+                lv_matrix_multiply(&imx, &dsc->matrix);
+                Tvg_Matrix imtx; matrix_to_tvg(&imtx, &imx);
+                tvg_paint_set_transform(img, &imtx);
+                Tvg_Paint clip = tvg_paint_duplicate(obj);
+                if(clip) tvg_paint_set_clip(img, clip);
+                tvg_paint_set_opacity(img, LV_UDIV255(dsc->img_dsc.opa * opa));
+                if(is_scene) tvg_scene_add((Tvg_Paint)container, img);
+                else target_add((Tvg_Canvas)container, img);
             }
             lv_image_decoder_close(&dd);
         }
@@ -748,17 +742,32 @@ static void flush_layer(lv_draw_thorvg_gl_unit_t * u)
 static Tvg_Gradient make_fill_grad(const lv_grad_dsc_t * g, const lv_area_t * area,
                                    int32_t ox, int32_t oy)
 {
-    Tvg_Gradient grad = tvg_linear_gradient_new();
-    float x1, y1, x2, y2;
-    if(g->dir == LV_GRAD_DIR_VER) { x1 = area->x1; y1 = area->y1; x2 = area->x1; y2 = area->y2; }
-    else if(g->dir == LV_GRAD_DIR_HOR) { x1 = area->x1; y1 = area->y1; x2 = area->x2; y2 = area->y1; }
-    else {
-        /* LV_GRAD_DIR_LINEAR start/end are rect-local (relative to area->x1, y1) */
-        x1 = area->x1 + g->params.linear.start.x; y1 = area->y1 + g->params.linear.start.y;
-        x2 = area->x1 + g->params.linear.end.x;   y2 = area->y1 + g->params.linear.end.y;
+    Tvg_Gradient grad;
+    if(g->dir == LV_GRAD_DIR_RADIAL) {
+        grad = tvg_radial_gradient_new();
+        float fx = (float)(area->x1 + g->params.radial.focal.x + ox);
+        float fy = (float)(area->y1 + g->params.radial.focal.y + oy);
+        float ex = (float)(area->x1 + g->params.radial.end.x + ox);
+        float ey = (float)(area->y1 + g->params.radial.end.y + oy);
+        float dfx = (float)(g->params.radial.focal_extent.x - g->params.radial.focal.x);
+        float dfy = (float)(g->params.radial.focal_extent.y - g->params.radial.focal.y);
+        float dex = (float)(g->params.radial.end_extent.x - g->params.radial.end.x);
+        float dey = (float)(g->params.radial.end_extent.y - g->params.radial.end.y);
+        tvg_radial_gradient_set(grad, ex, ey, sqrtf(dex * dex + dey * dey),
+                                fx, fy, sqrtf(dfx * dfx + dfy * dfy));
+    } else {
+        grad = tvg_linear_gradient_new();
+        float x1, y1, x2, y2;
+        if(g->dir == LV_GRAD_DIR_VER) { x1 = (float)area->x1; y1 = (float)area->y1; x2 = (float)area->x1; y2 = (float)area->y2; }
+        else if(g->dir == LV_GRAD_DIR_HOR) { x1 = (float)area->x1; y1 = (float)area->y1; x2 = (float)area->x2; y2 = (float)area->y1; }
+        else {
+            /* LV_GRAD_DIR_LINEAR start/end are rect-local (relative to area->x1, y1) */
+            x1 = (float)(area->x1 + g->params.linear.start.x); y1 = (float)(area->y1 + g->params.linear.start.y);
+            x2 = (float)(area->x1 + g->params.linear.end.x);   y2 = (float)(area->y1 + g->params.linear.end.y);
+        }
+        x1 += ox; y1 += oy; x2 += ox; y2 += oy;
+        tvg_linear_gradient_set(grad, x1, y1, x2, y2);
     }
-    x1 += ox; y1 += oy; x2 += ox; y2 += oy;
-    tvg_linear_gradient_set(grad, x1, y1, x2, y2);
     Tvg_Color_Stop stack_stops[16];
     Tvg_Color_Stop * stops = g->stops_count <= 16 ? stack_stops
         : malloc(sizeof(Tvg_Color_Stop) * g->stops_count);
@@ -769,6 +778,9 @@ static Tvg_Gradient make_fill_grad(const lv_grad_dsc_t * g, const lv_area_t * ar
         stops[i].b = g->stops[i].color.blue; stops[i].a = g->stops[i].opa;
     }
     tvg_gradient_set_color_stops(grad, stops, g->stops_count);
+    tvg_gradient_set_spread(grad, g->extend == LV_GRAD_EXTEND_REPEAT ? TVG_STROKE_FILL_REPEAT
+                                : g->extend == LV_GRAD_EXTEND_REFLECT ? TVG_STROKE_FILL_REFLECT
+                                : TVG_STROKE_FILL_PAD);
     if(stops != stack_stops) free(stops);
     return grad;
 }
@@ -874,6 +886,9 @@ static void build_border(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_ta
     }
 }
 
+static Tvg_Paint shadow_cache_get_or_build(float w, float h, float r, float blur_w,
+                                           lv_color_t color, lv_opa_t opa);
+
 static void build_box_shadow(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_task_t * t, lv_layer_t * layer)
 {
     LV_UNUSED(u);
@@ -888,17 +903,20 @@ static void build_box_shadow(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_dra
     float h = (float)lv_area_get_height(&a) + spread * 2.0f;
     if(w <= 0 || h <= 0) return;
     float r = clamp_radius(dsc->radius + dsc->spread, w, h);
+    if(dsc->width > 0) {
+        float pad = (float)dsc->width;
+        Tvg_Paint pic = shadow_cache_get_or_build(w, h, r, pad, dsc->color, dsc->opa);
+        if(pic) {
+            tvg_picture_set_size(pic, w + pad * 2.0f, h + pad * 2.0f);
+            tvg_paint_translate(pic, x - pad, y - pad);
+            gl_add(cv, pic);
+            return;
+        }
+    }
     Tvg_Paint s = tvg_shape_new();
     tvg_shape_append_rect(s, x, y, w, h, r, r, true);
     tvg_shape_set_fill_color(s, dsc->color.red, dsc->color.green, dsc->color.blue, dsc->opa);
-    if(dsc->width > 0) {
-        Tvg_Paint sc = tvg_scene_new();
-        tvg_scene_add(sc, s);
-        tvg_scene_add_effect_gaussian_blur(sc, dsc->width * 0.45, 0, 0, 40);
-        gl_add(cv, sc);
-    } else {
-        gl_add(cv, s);
-    }
+    gl_add(cv, s);
 }
 
 static void build_arc(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_task_t * t, lv_layer_t * layer)
@@ -1407,25 +1425,43 @@ static void image_dsc_to_matrix(lv_matrix_t * m, int32_t x, int32_t y,
 }
 
 static int convert_image_to_premul_abgr(const lv_draw_buf_t * dec_buf, uint8_t cf,
-                                        int32_t w, int32_t h, uint8_t * rgba)
+                                        int32_t w, int32_t h, uint8_t * rgba,
+                                        lv_color_t recolor, lv_opa_t recolor_opa)
 {
     uint32_t stride = dec_buf->header.stride;
+    int do_recolor = (recolor_opa > LV_OPA_MIN);
+    uint32_t rc_a = recolor_opa, rc_inv = 255u - rc_a;
+    uint32_t rc_r = recolor.red, rc_g = recolor.green, rc_b = recolor.blue;
+
+    if(cf == LV_COLOR_FORMAT_A8) {
+        for(int32_t y = 0; y < h; y++) {
+            const uint8_t * s = dec_buf->data + (size_t)y * stride;
+            uint8_t * d = rgba + (size_t)y * w * 4;
+            for(int32_t x = 0; x < w; x++, d += 4) {
+                uint8_t a = s[x];
+                d[0] = mul_div255(rc_r, a);
+                d[1] = mul_div255(rc_g, a);
+                d[2] = mul_div255(rc_b, a);
+                d[3] = a;
+            }
+        }
+        return 1;
+    }
     if(cf == LV_COLOR_FORMAT_ARGB8888) {
         for(int32_t y = 0; y < h; y++) {
             const uint8_t * s = dec_buf->data + (size_t)y * stride;
             uint8_t * d = rgba + (size_t)y * w * 4;
             for(int32_t x = 0; x < w; x++, s += 4, d += 4) {
                 uint8_t a = s[3];
-                if(a == 255) {
-                    d[0] = s[2]; d[1] = s[1]; d[2] = s[0]; d[3] = 255;
-                } else if(a == 0) {
-                    d[0] = 0; d[1] = 0; d[2] = 0; d[3] = 0;
-                } else {
-                    d[0] = mul_div255(s[2], a);
-                    d[1] = mul_div255(s[1], a);
-                    d[2] = mul_div255(s[0], a);
-                    d[3] = a;
+                if(a == 0) { d[0] = 0; d[1] = 0; d[2] = 0; d[3] = 0; continue; }
+                uint8_t r = s[2], g = s[1], b = s[0];
+                if(do_recolor) {
+                    r = (uint8_t)((r * rc_inv + rc_r * rc_a + 128u) >> 8);
+                    g = (uint8_t)((g * rc_inv + rc_g * rc_a + 128u) >> 8);
+                    b = (uint8_t)((b * rc_inv + rc_b * rc_a + 128u) >> 8);
                 }
+                if(a == 255) { d[0] = r; d[1] = g; d[2] = b; d[3] = 255; }
+                else { d[0] = mul_div255(r, a); d[1] = mul_div255(g, a); d[2] = mul_div255(b, a); d[3] = a; }
             }
         }
         return 1;
@@ -1435,7 +1471,13 @@ static int convert_image_to_premul_abgr(const lv_draw_buf_t * dec_buf, uint8_t c
             const uint8_t * s = dec_buf->data + (size_t)y * stride;
             uint8_t * d = rgba + (size_t)y * w * 4;
             for(int32_t x = 0; x < w; x++, s += 4, d += 4) {
-                d[0] = s[2]; d[1] = s[1]; d[2] = s[0]; d[3] = s[3];
+                uint8_t a = s[3], r = s[2], g = s[1], b = s[0];
+                if(do_recolor && a > 0) {
+                    r = (uint8_t)((r * rc_inv + mul_div255(rc_r, a) * rc_a + 128u) >> 8);
+                    g = (uint8_t)((g * rc_inv + mul_div255(rc_g, a) * rc_a + 128u) >> 8);
+                    b = (uint8_t)((b * rc_inv + mul_div255(rc_b, a) * rc_a + 128u) >> 8);
+                }
+                d[0] = r; d[1] = g; d[2] = b; d[3] = a;
             }
         }
         return 1;
@@ -1445,7 +1487,13 @@ static int convert_image_to_premul_abgr(const lv_draw_buf_t * dec_buf, uint8_t c
             const uint8_t * s = dec_buf->data + (size_t)y * stride;
             uint8_t * d = rgba + (size_t)y * w * 4;
             for(int32_t x = 0; x < w; x++, s += 4, d += 4) {
-                d[0] = s[2]; d[1] = s[1]; d[2] = s[0]; d[3] = 255;
+                uint8_t r = s[2], g = s[1], b = s[0];
+                if(do_recolor) {
+                    r = (uint8_t)((r * rc_inv + rc_r * rc_a + 128u) >> 8);
+                    g = (uint8_t)((g * rc_inv + rc_g * rc_a + 128u) >> 8);
+                    b = (uint8_t)((b * rc_inv + rc_b * rc_a + 128u) >> 8);
+                }
+                d[0] = r; d[1] = g; d[2] = b; d[3] = 255;
             }
         }
         return 1;
@@ -1455,7 +1503,13 @@ static int convert_image_to_premul_abgr(const lv_draw_buf_t * dec_buf, uint8_t c
             const uint8_t * s = dec_buf->data + (size_t)y * stride;
             uint8_t * d = rgba + (size_t)y * w * 4;
             for(int32_t x = 0; x < w; x++, s += 3, d += 4) {
-                d[0] = s[2]; d[1] = s[1]; d[2] = s[0]; d[3] = 255;
+                uint8_t r = s[2], g = s[1], b = s[0];
+                if(do_recolor) {
+                    r = (uint8_t)((r * rc_inv + rc_r * rc_a + 128u) >> 8);
+                    g = (uint8_t)((g * rc_inv + rc_g * rc_a + 128u) >> 8);
+                    b = (uint8_t)((b * rc_inv + rc_b * rc_a + 128u) >> 8);
+                }
+                d[0] = r; d[1] = g; d[2] = b; d[3] = 255;
             }
         }
         return 1;
@@ -1466,18 +1520,113 @@ static int convert_image_to_premul_abgr(const lv_draw_buf_t * dec_buf, uint8_t c
             uint8_t * d = rgba + (size_t)y * w * 4;
             for(int32_t x = 0; x < w; x++, d += 4) {
                 uint16_t p = s[x];
-                uint8_t r = (uint8_t)((p >> 11) & 0x1F);
-                uint8_t g = (uint8_t)((p >> 5) & 0x3F);
-                uint8_t b = (uint8_t)(p & 0x1F);
-                d[0] = (uint8_t)((r << 3) | (r >> 2));
-                d[1] = (uint8_t)((g << 2) | (g >> 4));
-                d[2] = (uint8_t)((b << 3) | (b >> 2));
-                d[3] = 255;
+                uint8_t r = (uint8_t)((((p >> 11) & 0x1F) << 3) | (((p >> 11) & 0x1F) >> 2));
+                uint8_t g = (uint8_t)((((p >> 5) & 0x3F) << 2) | (((p >> 5) & 0x3F) >> 4));
+                uint8_t b = (uint8_t)(((p & 0x1F) << 3) | ((p & 0x1F) >> 2));
+                if(do_recolor) {
+                    r = (uint8_t)((r * rc_inv + rc_r * rc_a + 128u) >> 8);
+                    g = (uint8_t)((g * rc_inv + rc_g * rc_a + 128u) >> 8);
+                    b = (uint8_t)((b * rc_inv + rc_b * rc_a + 128u) >> 8);
+                }
+                d[0] = r; d[1] = g; d[2] = b; d[3] = 255;
             }
         }
         return 1;
     }
     return 0;
+}
+
+static Tvg_Paint shadow_cache_get_or_build(float w, float h, float r, float blur_w,
+                                           lv_color_t color, lv_opa_t opa)
+{
+    int32_t full_w = (int32_t)ceilf(w + blur_w * 2.0f);
+    int32_t full_h = (int32_t)ceilf(h + blur_w * 2.0f);
+    if(full_w <= 0 || full_h <= 0 || full_w > 4096 || full_h > 4096) return NULL;
+    int32_t sw = (full_w + 1) / 2;
+    int32_t sh = (full_h + 1) / 2;
+    if(sw < 2) sw = 2; if(sh < 2) sh = 2;
+
+    uint32_t key_vals[6] = {
+        (uint32_t)(int32_t)(w * 2.0f), (uint32_t)(int32_t)(h * 2.0f),
+        (uint32_t)(int32_t)(r * 2.0f), (uint32_t)(int32_t)(blur_w * 2.0f),
+        ((uint32_t)color.red << 16) | ((uint32_t)color.green << 8) | color.blue,
+        (uint32_t)opa
+    };
+    uint64_t chash = fnv1a_bytes(14695981039346656037ULL, key_vals, sizeof key_vals);
+    const void * tag = (const void *)(uintptr_t)0x5BAD0001u;
+    Tvg_Paint pic = image_cache_get(tag, sw, sh, 0xFE, chash);
+    if(pic) return pic;
+
+    uint8_t * rgba = malloc((size_t)sw * sh * 4);
+    if(!rgba) return NULL;
+    float cx = (float)sw * 0.5f, cy = (float)sh * 0.5f;
+    float hsx = (w * 0.5f) * 0.5f, hsy = (h * 0.5f) * 0.5f;
+    float hr = r * 0.5f;
+    float sigma = (blur_w * 0.5f) * 0.45f;
+    if(sigma < 0.5f) sigma = 0.5f;
+    float k = 1.7f / sigma;
+    uint32_t cr = color.red, cg = color.green, cb = color.blue, max_a = opa;
+    for(int32_t y = 0; y < sh; y++) {
+        float py = fabsf(((float)y + 0.5f) - cy) - (hsy - hr);
+        uint8_t * d = rgba + (size_t)y * sw * 4;
+        for(int32_t x = 0; x < sw; x++, d += 4) {
+            float px = fabsf(((float)x + 0.5f) - cx) - (hsx - hr);
+            float qx = px > 0.0f ? px : 0.0f;
+            float qy = py > 0.0f ? py : 0.0f;
+            float m = px > py ? px : py;
+            float dist = sqrtf(qx * qx + qy * qy) + (m < 0.0f ? m : 0.0f) - hr;
+            float z = dist * k;
+            float falloff = (z > 8.0f) ? 0.0f : (z < -8.0f) ? 1.0f : (1.0f / (1.0f + expf(z)));
+            uint8_t a = (uint8_t)(falloff * (float)max_a + 0.5f);
+            d[0] = mul_div255(cr, a);
+            d[1] = mul_div255(cg, a);
+            d[2] = mul_div255(cb, a);
+            d[3] = a;
+        }
+    }
+    pic = image_cache_put(tag, sw, sh, 0xFE, chash, rgba);
+    if(pic) return pic;
+    pic = tvg_picture_new();
+    if(tvg_picture_load_pixels(pic, (const uint32_t *)rgba, sw, sw, sh,
+                               TVG_COLORSPACE_ABGR8888, false) == TVG_RESULT_SUCCESS) {
+        tvg_picture_set_size(pic, (float)sw, (float)sh);
+        return pic;
+    }
+    tvg_paint_unref(pic, true);
+    free(rgba);
+    return NULL;
+}
+
+static Tvg_Paint load_cached_image_paint(const lv_draw_buf_t * dec_buf, int32_t w, int32_t h,
+                                         lv_color_t recolor, lv_opa_t recolor_opa)
+{
+    if(!dec_buf || !dec_buf->data || w <= 0 || h <= 0) return NULL;
+    uint8_t cf = (uint8_t)dec_buf->header.cf;
+    uint32_t stride = dec_buf->header.stride;
+    size_t total_bytes = (size_t)h * stride;
+    uint64_t chash = sample_pixel_hash(dec_buf->data, total_bytes);
+    if(recolor_opa > LV_OPA_MIN || cf == LV_COLOR_FORMAT_A8) {
+        uint32_t rck = ((uint32_t)recolor_opa << 24) | ((uint32_t)recolor.red << 16) |
+                       ((uint32_t)recolor.green << 8) | recolor.blue;
+        chash = fnv1a_bytes(chash, &rck, sizeof rck);
+    }
+    Tvg_Paint pic = image_cache_get(dec_buf->data, w, h, cf, chash);
+    if(pic) return pic;
+    uint8_t * rgba = malloc((size_t)w * h * 4);
+    if(!rgba) return NULL;
+    if(convert_image_to_premul_abgr(dec_buf, cf, w, h, rgba, recolor, recolor_opa)) {
+        pic = image_cache_put(dec_buf->data, w, h, cf, chash, rgba);
+        if(pic) return pic;
+        pic = tvg_picture_new();
+        if(tvg_picture_load_pixels(pic, (const uint32_t *)rgba, w, w, h,
+                                   TVG_COLORSPACE_ABGR8888, false) == TVG_RESULT_SUCCESS) {
+            tvg_picture_set_size(pic, (float)w, (float)h);
+            return pic;
+        }
+        tvg_paint_unref(pic, true);
+    }
+    free(rgba);
+    return NULL;
 }
 
 static void build_image(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_task_t * t, lv_layer_t * layer)
@@ -1488,44 +1637,414 @@ static void build_image(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_tas
     lv_image_decoder_dsc_t dec;
     if(lv_image_decoder_open(&dec, dsc->src, NULL) != LV_RESULT_OK) return;
     if(dec.decoded && dec.decoded->data) {
-        int32_t w = dec.header.w, h = dec.header.h;
-        uint8_t cf = (uint8_t)dec.decoded->header.cf;
-        uint32_t stride = dec.decoded->header.stride;
-        size_t total_bytes = (size_t)h * stride;
-        uint64_t chash = sample_pixel_hash(dec.decoded->data, total_bytes);
-        Tvg_Paint pic = image_cache_get(dec.decoded->data, w, h, cf, chash);
-        if(!pic) {
-            uint8_t * rgba = malloc((size_t)w * h * 4);
-            if(rgba) {
-                if(convert_image_to_premul_abgr(dec.decoded, cf, w, h, rgba)) {
-                    pic = image_cache_put(dec.decoded->data, w, h, cf, chash, rgba);
-                    if(!pic) {
-                        pic = tvg_picture_new();
-                        if(tvg_picture_load_pixels(pic, (const uint32_t *)rgba, w, w, h,
-                                                   TVG_COLORSPACE_ABGR8888, false) == TVG_RESULT_SUCCESS) {
-                            tvg_picture_set_size(pic, (float)w, (float)h);
-                        } else {
-                            tvg_paint_unref(pic, true);
-                            pic = NULL;
-                            free(rgba);
+        int32_t iw = dec.header.w, ih = dec.header.h;
+        if(dsc->tile && iw > 0 && ih > 0) {
+            lv_area_t ia = dsc->image_area;
+            int32_t aw = lv_area_get_width(&ia), ah = lv_area_get_height(&ia);
+            if(aw > 0 && ah > 0) {
+                Tvg_Paint sc = tvg_scene_new();
+                int32_t ox = -layer->buf_area.x1, oy = -layer->buf_area.y1;
+                for(int32_t ty = ia.y1; ty <= ia.y2; ty += ih) {
+                    for(int32_t tx = ia.x1; tx <= ia.x2; tx += iw) {
+                        Tvg_Paint tile_pic = load_cached_image_paint(dec.decoded, iw, ih,
+                                                                     dsc->recolor, dsc->recolor_opa);
+                        if(tile_pic) {
+                            tvg_paint_translate(tile_pic, (float)(tx + ox), (float)(ty + oy));
+                            tvg_scene_add(sc, tile_pic);
                         }
                     }
-                } else {
-                    free(rgba);
                 }
+                Tvg_Paint cl = tvg_shape_new();
+                tvg_shape_append_rect(cl, (float)(ia.x1 + ox), (float)(ia.y1 + oy),
+                                      (float)aw, (float)ah, 0, 0, true);
+                tvg_paint_set_clip(sc, cl);
+                tvg_paint_set_opacity(sc, dsc->opa);
+                gl_add(cv, sc);
             }
-        }
-        if(pic) {
-            tvg_paint_set_opacity(pic, dsc->opa);
-            lv_matrix_t im;
-            image_dsc_to_matrix(&im, t->area.x1 - layer->buf_area.x1,
-                                t->area.y1 - layer->buf_area.y1, dsc);
-            Tvg_Matrix itm; matrix_to_tvg(&itm, &im);
-            tvg_paint_set_transform(pic, &itm);
-            gl_add(cv, pic);
+        } else {
+            Tvg_Paint pic = load_cached_image_paint(dec.decoded, iw, ih,
+                                                    dsc->recolor, dsc->recolor_opa);
+            if(pic) {
+                tvg_paint_set_opacity(pic, dsc->opa);
+                lv_matrix_t im;
+                image_dsc_to_matrix(&im, t->area.x1 - layer->buf_area.x1,
+                                    t->area.y1 - layer->buf_area.y1, dsc);
+                Tvg_Matrix itm; matrix_to_tvg(&itm, &im);
+                tvg_paint_set_transform(pic, &itm);
+                gl_add(cv, pic);
+            }
         }
     }
     lv_image_decoder_close(&dec);
+}
+
+/* ---- GPU SDF rounded-rect mask shader (LV_DRAW_TASK_TYPE_MASK_RECTANGLE) -- */
+static GLuint g_mask_prog, g_mask_vao, g_mask_vbo;
+static EGLContext g_mask_ctx;
+static GLint g_mask_u_rect, g_mask_u_lsize, g_mask_u_radius, g_mask_u_keep;
+
+static GLuint gl_compile_prog(const char * vsrc, const char * fsrc)
+{
+    GLuint vs = glCreateShader(GL_VERTEX_SHADER);
+    glShaderSource(vs, 1, &vsrc, NULL); glCompileShader(vs);
+    GLint ok = 0; glGetShaderiv(vs, GL_COMPILE_STATUS, &ok);
+    if(!ok) { glDeleteShader(vs); return 0; }
+    GLuint fs = glCreateShader(GL_FRAGMENT_SHADER);
+    glShaderSource(fs, 1, &fsrc, NULL); glCompileShader(fs);
+    glGetShaderiv(fs, GL_COMPILE_STATUS, &ok);
+    if(!ok) { glDeleteShader(vs); glDeleteShader(fs); return 0; }
+    GLuint p = glCreateProgram();
+    glAttachShader(p, vs); glAttachShader(p, fs); glLinkProgram(p);
+    glDeleteShader(vs); glDeleteShader(fs);
+    glGetProgramiv(p, GL_LINK_STATUS, &ok);
+    if(!ok) { glDeleteProgram(p); return 0; }
+    return p;
+}
+
+static int mask_shader_init(void)
+{
+    EGLContext cur = eglGetCurrentContext();
+    if(g_mask_prog && g_mask_ctx == cur) return 1;
+    if(g_mask_prog) {
+        if(g_mask_ctx == cur) {
+            glDeleteProgram(g_mask_prog);
+            if(g_mask_vao) glDeleteVertexArrays(1, &g_mask_vao);
+            if(g_mask_vbo) glDeleteBuffers(1, &g_mask_vbo);
+        }
+        g_mask_prog = g_mask_vao = g_mask_vbo = 0;
+    }
+    static const char * VS =
+        "#version 300 es\n"
+        "layout(location=0) in vec2 aPos;\n"
+        "void main(){ gl_Position = vec4(aPos, 0.0, 1.0); }\n";
+    static const char * FS =
+        "#version 300 es\n"
+        "precision highp float;\n"
+        "uniform vec4 uRect;\n"
+        "uniform vec2 uLayerSize;\n"
+        "uniform float uRadius;\n"
+        "uniform int uKeepOutside;\n"
+        "out vec4 FragColor;\n"
+        "void main(){\n"
+        "  vec2 p = vec2(gl_FragCoord.x, uLayerSize.y - gl_FragCoord.y);\n"
+        "  vec2 c = uRect.xy + uRect.zw * 0.5;\n"
+        "  vec2 hs = uRect.zw * 0.5;\n"
+        "  vec2 q = abs(p - c) - (hs - vec2(uRadius));\n"
+        "  float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - uRadius;\n"
+        "  float inside = clamp(0.5 - d, 0.0, 1.0);\n"
+        "  if(uKeepOutside != 0){\n"
+        "    if(p.x < uRect.x || p.x > uRect.x + uRect.z ||\n"
+        "       p.y < uRect.y || p.y > uRect.y + uRect.w) inside = 1.0;\n"
+        "  }\n"
+        "  FragColor = vec4(0.0, 0.0, 0.0, inside);\n"
+        "}\n";
+    g_mask_prog = gl_compile_prog(VS, FS);
+    if(!g_mask_prog) return 0;
+    g_mask_u_rect   = glGetUniformLocation(g_mask_prog, "uRect");
+    g_mask_u_lsize  = glGetUniformLocation(g_mask_prog, "uLayerSize");
+    g_mask_u_radius = glGetUniformLocation(g_mask_prog, "uRadius");
+    g_mask_u_keep   = glGetUniformLocation(g_mask_prog, "uKeepOutside");
+    static const float QUAD[8] = { -1.f,-1.f, 1.f,-1.f, -1.f,1.f, 1.f,1.f };
+    glGenVertexArrays(1, &g_mask_vao);
+    glGenBuffers(1, &g_mask_vbo);
+    glBindVertexArray(g_mask_vao);
+    glBindBuffer(GL_ARRAY_BUFFER, g_mask_vbo);
+    glBufferData(GL_ARRAY_BUFFER, sizeof QUAD, QUAD, GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, (const void *)0);
+    glBindVertexArray(0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    g_mask_ctx = cur;
+    return 1;
+}
+
+/* Flush queued ThorVG paints into the current FBO mid-layer so a direct GLES
+ * post-process pass (MASK_RECTANGLE / BLUR) sees everything drawn before it. */
+static void flush_mid_layer_to_fbo(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv)
+{
+    canvas_slot_t * slot = (u->canvas_slot_idx >= 0) ? &g_canvas_slots[u->canvas_slot_idx] : NULL;
+    if(slot && slot->cur_scene) {
+        tvg_canvas_update(cv);
+        if(slot->prev_scene) {
+            tvg_canvas_remove(cv, slot->prev_scene);
+            slot->prev_scene = NULL;
+        }
+        slot->prev_scene = slot->cur_scene;
+        slot->cur_scene = NULL;
+        if(tvg_canvas_draw(cv, false) == TVG_RESULT_SUCCESS) tvg_canvas_sync(cv);
+        tvg_paint_set_visible(slot->prev_scene, false);
+        slot->cur_scene = tvg_scene_new();
+        tvg_canvas_add(cv, slot->cur_scene);
+        u->scene = slot->cur_scene;
+    } else {
+        if(tvg_canvas_draw(cv, false) == TVG_RESULT_SUCCESS) tvg_canvas_sync(cv);
+        tvg_canvas_remove(cv, NULL);
+    }
+}
+
+static void build_mask_rect(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_task_t * t, lv_layer_t * layer)
+{
+    lv_draw_mask_rect_dsc_t * dsc = t->draw_dsc;
+    float mx = (float)(dsc->area.x1 - layer->buf_area.x1);
+    float my = (float)(dsc->area.y1 - layer->buf_area.y1);
+    float mw = (float)lv_area_get_width(&dsc->area);
+    float mh = (float)lv_area_get_height(&dsc->area);
+    if(mw <= 0 || mh <= 0) return;
+    float mr = clamp_radius(dsc->radius, mw, mh);
+
+    /* Fast path: scene-backed transient sub-layer (zero FBO, zero readback).
+     * Clip everything drawn so far in lf->scene by the rounded rect and wrap
+     * it in a fresh outer scene so later tasks remain unclipped. */
+    if(u->scene && !u->canvas) {
+        gl_fbo_t * lf = (gl_fbo_t *)layer->user_data;
+        int covers_layer = (dsc->area.x1 <= layer->buf_area.x1 && dsc->area.y1 <= layer->buf_area.y1 &&
+                            dsc->area.x2 >= layer->buf_area.x2 && dsc->area.y2 >= layer->buf_area.y2);
+        if(lf && lf->scene && (!dsc->keep_outside || covers_layer)) {
+            Tvg_Paint old_sc = lf->scene;
+            Tvg_Paint cl = tvg_shape_new();
+            tvg_shape_append_rect(cl, mx, my, mw, mh, mr, mr, true);
+            tvg_paint_set_clip(old_sc, cl);
+            Tvg_Paint new_sc = tvg_scene_new();
+            tvg_scene_add(new_sc, old_sc);
+            lf->scene = new_sc;
+            u->scene = new_sc;
+        }
+        return;
+    }
+    if(!cv) return;
+
+    /* FBO-backed layer (display FBO, lv_canvas, or headless readback FBO):
+     * flush queued paints to the FBO, then apply GPU SDF rounded-rect mask. */
+    flush_mid_layer_to_fbo(u, cv);
+    if(!mask_shader_init()) return;
+
+    lv_draw_buf_t * db = layer->draw_buf;
+    int is_display = (db && g_display_buf && db->data == g_display_buf);
+    gl_fbo_t * lf = is_display ? &g_disp_fbo : (gl_fbo_t *)layer->user_data;
+    if(!lf || !lf->fbo) return;
+
+    glBindFramebuffer(GL_FRAMEBUFFER, lf->fbo);
+    glViewport(0, 0, u->layer_w, u->layer_h);
+    glDisable(GL_STENCIL_TEST);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    if(g_task_clip.active) {
+        glEnable(GL_SCISSOR_TEST);
+        GLint sx = (GLint)g_task_clip.x;
+        GLint sy = (GLint)(u->layer_h - (g_task_clip.y + g_task_clip.h));
+        glScissor(sx, sy, (GLsizei)g_task_clip.w, (GLsizei)g_task_clip.h);
+    } else {
+        glDisable(GL_SCISSOR_TEST);
+    }
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ZERO, GL_SRC_ALPHA);
+    glUseProgram(g_mask_prog);
+    glUniform4f(g_mask_u_rect, mx, my, mw, mh);
+    glUniform2f(g_mask_u_lsize, (float)u->layer_w, (float)u->layer_h);
+    glUniform1f(g_mask_u_radius, mr);
+    glUniform1i(g_mask_u_keep, dsc->keep_outside ? 1 : 0);
+    glBindVertexArray(g_mask_vao);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    glBindVertexArray(0);
+    glUseProgram(0);
+    glDisable(GL_SCISSOR_TEST);
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+}
+
+/* ---- GPU 2-pass separable blur shader (LV_DRAW_TASK_TYPE_BLUR) ------------ */
+static GLuint g_blur_prog, g_blur_fbo, g_blur_tex;
+static int32_t g_blur_cap_w, g_blur_cap_h;
+static EGLContext g_blur_ctx;
+static GLint g_blur_u_tex, g_blur_u_uv_rect, g_blur_u_step, g_blur_u_rect, g_blur_u_lsize, g_blur_u_cr, g_blur_u_pass;
+
+static int blur_shader_init(int32_t sw, int32_t sh)
+{
+    EGLContext cur = eglGetCurrentContext();
+    if(g_blur_prog && g_blur_ctx != cur) {
+        g_blur_prog = g_blur_fbo = g_blur_tex = 0;
+        g_blur_cap_w = g_blur_cap_h = 0;
+    }
+    if(!g_blur_prog) {
+        if(!mask_shader_init()) return 0; /* reuses g_mask_vao / g_mask_vbo */
+        static const char * VS =
+            "#version 300 es\n"
+            "layout(location=0) in vec2 aPos;\n"
+            "out vec2 vUv;\n"
+            "void main(){ vUv = aPos * 0.5 + 0.5; gl_Position = vec4(aPos, 0.0, 1.0); }\n";
+        static const char * FS =
+            "#version 300 es\n"
+            "precision highp float;\n"
+            "uniform sampler2D uTex;\n"
+            "uniform vec4 uUvRect;\n"    /* uvMin.x, uvMin.y, uvMax.x, uvMax.y */
+            "uniform vec2 uStep;\n"      /* per-tap UV step (horiz in pass 0, vert in pass 1) */
+            "uniform vec4 uRect;\n"      /* layer-local x, y, w, h (top-left) for corner SDF */
+            "uniform vec2 uLayerSize;\n"
+            "uniform float uCornerR;\n"
+            "uniform int uPass;\n"
+            "in vec2 vUv;\n"
+            "out vec4 FragColor;\n"
+            "void main(){\n"
+            "  vec2 base = mix(uUvRect.xy, uUvRect.zw, vUv);\n"
+            "  const float w0 = 0.227027;\n"
+            "  const float w1 = 0.1945946;\n"
+            "  const float w2 = 0.1216216;\n"
+            "  const float w3 = 0.054054;\n"
+            "  const float w4 = 0.016216;\n"
+            "  vec4 acc = texture(uTex, clamp(base, uUvRect.xy, uUvRect.zw)) * w0;\n"
+            "  acc += (texture(uTex, clamp(base + uStep * 1.0, uUvRect.xy, uUvRect.zw)) +\n"
+            "          texture(uTex, clamp(base - uStep * 1.0, uUvRect.xy, uUvRect.zw))) * w1;\n"
+            "  acc += (texture(uTex, clamp(base + uStep * 2.0, uUvRect.xy, uUvRect.zw)) +\n"
+            "          texture(uTex, clamp(base - uStep * 2.0, uUvRect.xy, uUvRect.zw))) * w2;\n"
+            "  acc += (texture(uTex, clamp(base + uStep * 3.0, uUvRect.xy, uUvRect.zw)) +\n"
+            "          texture(uTex, clamp(base - uStep * 3.0, uUvRect.xy, uUvRect.zw))) * w3;\n"
+            "  acc += (texture(uTex, clamp(base + uStep * 4.0, uUvRect.xy, uUvRect.zw)) +\n"
+            "          texture(uTex, clamp(base - uStep * 4.0, uUvRect.xy, uUvRect.zw))) * w4;\n"
+            "  if(uPass == 1 && uCornerR > 0.0){\n"
+            "    vec2 p = vec2(gl_FragCoord.x, uLayerSize.y - gl_FragCoord.y);\n"
+            "    vec2 c = uRect.xy + uRect.zw * 0.5;\n"
+            "    vec2 hs = uRect.zw * 0.5;\n"
+            "    vec2 q = abs(p - c) - (hs - vec2(uCornerR));\n"
+            "    float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - uCornerR;\n"
+            "    float a = clamp(0.5 - d, 0.0, 1.0);\n"
+            "    FragColor = vec4(acc.rgb, a);\n"
+            "  } else {\n"
+            "    FragColor = vec4(acc.rgb, 1.0);\n"
+            "  }\n"
+            "}\n";
+        g_blur_prog = gl_compile_prog(VS, FS);
+        if(!g_blur_prog) return 0;
+        g_blur_u_tex     = glGetUniformLocation(g_blur_prog, "uTex");
+        g_blur_u_uv_rect = glGetUniformLocation(g_blur_prog, "uUvRect");
+        g_blur_u_step    = glGetUniformLocation(g_blur_prog, "uStep");
+        g_blur_u_rect    = glGetUniformLocation(g_blur_prog, "uRect");
+        g_blur_u_lsize   = glGetUniformLocation(g_blur_prog, "uLayerSize");
+        g_blur_u_cr      = glGetUniformLocation(g_blur_prog, "uCornerR");
+        g_blur_u_pass    = glGetUniformLocation(g_blur_prog, "uPass");
+        g_blur_ctx = cur;
+    }
+    if(!g_blur_fbo || sw > g_blur_cap_w || sh > g_blur_cap_h) {
+        int32_t nw = sw > g_blur_cap_w ? sw : g_blur_cap_w;
+        int32_t nh = sh > g_blur_cap_h ? sh : g_blur_cap_h;
+        if(nw < 64) nw = 64;
+        if(nh < 64) nh = 64;
+        if(!g_blur_tex) glGenTextures(1, &g_blur_tex);
+        glBindTexture(GL_TEXTURE_2D, g_blur_tex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, nw, nh, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        if(!g_blur_fbo) {
+            glGenFramebuffers(1, &g_blur_fbo);
+            glBindFramebuffer(GL_FRAMEBUFFER, g_blur_fbo);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, g_blur_tex, 0);
+        }
+        g_blur_cap_w = nw; g_blur_cap_h = nh;
+    }
+    return 1;
+}
+
+static void build_blur(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_task_t * t, lv_layer_t * layer)
+{
+    lv_draw_blur_dsc_t * dsc = t->draw_dsc;
+    if(!cv || dsc->blur_radius <= 0) return;
+
+    lv_area_t ba = t->area;
+    lv_area_t clip = t->clip_area;
+    lv_area_intersect(&clip, &clip, &layer->buf_area);
+    if(!lv_area_intersect(&ba, &ba, &clip)) return;
+
+    int32_t bx = ba.x1 - layer->buf_area.x1;
+    int32_t by = ba.y1 - layer->buf_area.y1;
+    int32_t bw = lv_area_get_width(&ba);
+    int32_t bh = lv_area_get_height(&ba);
+    if(bw <= 0 || bh <= 0) return;
+
+    /* Flush queued ThorVG paints into the layer FBO before sampling it */
+    flush_mid_layer_to_fbo(u, cv);
+
+    lv_draw_buf_t * db = layer->draw_buf;
+    int is_display = (db && g_display_buf && db->data == g_display_buf);
+    gl_fbo_t * lf = is_display ? &g_disp_fbo : (gl_fbo_t *)layer->user_data;
+    if(!lf || !lf->fbo || !lf->tex) return;
+
+    /* Half-resolution scratch pass for blur_radius >= 8 (4x fewer fragment ops) */
+    int scale = (dsc->blur_radius >= 8) ? 2 : 1;
+    int32_t sw = (bw + scale - 1) / scale;
+    int32_t sh = (bh + scale - 1) / scale;
+    if(sw < 1) sw = 1;
+    if(sh < 1) sh = 1;
+    if(!blur_shader_init(sw, sh)) return;
+
+    float lw = (float)u->layer_w, lh = (float)u->layer_h;
+    /* GL FBO is Y-up: LVGL top-left [by, by+bh] -> GL [lh-(by+bh), lh-by] */
+    float gl_y0 = lh - (float)(by + bh);
+    float gl_y1 = lh - (float)by;
+    float u0 = ((float)bx + 0.5f) / lw;
+    float u1 = ((float)(bx + bw) - 0.5f) / lw;
+    float v0 = (gl_y0 + 0.5f) / lh;
+    float v1 = (gl_y1 - 0.5f) / lh;
+    float tap_px = (float)dsc->blur_radius * 0.35f;
+
+    glDisable(GL_STENCIL_TEST);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_SCISSOR_TEST);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glUseProgram(g_blur_prog);
+    glActiveTexture(GL_TEXTURE0);
+    glUniform1i(g_blur_u_tex, 0);
+    glBindVertexArray(g_mask_vao);
+
+    /* Pass 1: horizontal blur from lf->tex into g_blur_fbo (0,0,sw,sh) */
+    glBindFramebuffer(GL_FRAMEBUFFER, g_blur_fbo);
+    glViewport(0, 0, sw, sh);
+    glDisable(GL_BLEND);
+    glBindTexture(GL_TEXTURE_2D, lf->tex);
+    glUniform4f(g_blur_u_uv_rect, u0, v0, u1, v1);
+    glUniform2f(g_blur_u_step, tap_px / lw, 0.0f);
+    glUniform1i(g_blur_u_pass, 0);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+
+    /* Pass 2: vertical blur + SDF corner radius from g_blur_tex back into lf->fbo */
+    float su0 = 0.5f / (float)g_blur_cap_w;
+    float su1 = ((float)sw - 0.5f) / (float)g_blur_cap_w;
+    float sv0 = 0.5f / (float)g_blur_cap_h;
+    float sv1 = ((float)sh - 0.5f) / (float)g_blur_cap_h;
+    float rx = (float)(t->area.x1 - layer->buf_area.x1);
+    float ry = (float)(t->area.y1 - layer->buf_area.y1);
+    float rw = (float)lv_area_get_width(&t->area);
+    float rh = (float)lv_area_get_height(&t->area);
+    float cr = clamp_radius(dsc->corner_radius, rw, rh);
+
+    glBindFramebuffer(GL_FRAMEBUFFER, lf->fbo);
+    glViewport(bx, (GLint)gl_y0, bw, bh);
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(bx, (GLint)gl_y0, bw, bh);
+    if(cr > 0.0f) {
+        glEnable(GL_BLEND);
+        glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    } else {
+        glDisable(GL_BLEND);
+    }
+    glBindTexture(GL_TEXTURE_2D, g_blur_tex);
+    glUniform4f(g_blur_u_uv_rect, su0, sv0, su1, sv1);
+    glUniform2f(g_blur_u_step, 0.0f, (tap_px / (float)scale) / (float)g_blur_cap_h);
+    glUniform4f(g_blur_u_rect, rx, ry, rw, rh);
+    glUniform2f(g_blur_u_lsize, lw, lh);
+    glUniform1f(g_blur_u_cr, cr);
+    glUniform1i(g_blur_u_pass, 1);
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+
+    /* Restore GL state cleanly */
+    glBindVertexArray(0);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glUseProgram(0);
+    glDisable(GL_SCISSOR_TEST);
+    glViewport(0, 0, u->layer_w, u->layer_h);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 }
 
 /* ---- LAYER: composite a child layer (GPU FBO) into the current canvas ------ */
@@ -1708,6 +2227,8 @@ static void render_task(lv_draw_thorvg_gl_unit_t * u, lv_draw_task_t * t)
     else if(t->type == LV_DRAW_TASK_TYPE_LABEL) build_label(u, cv, t, layer);
     else if(t->type == LV_DRAW_TASK_TYPE_LETTER) build_letter(u, cv, t, layer);
     else if(t->type == LV_DRAW_TASK_TYPE_IMAGE) build_image(u, cv, t, layer);
+    else if(t->type == LV_DRAW_TASK_TYPE_MASK_RECTANGLE) build_mask_rect(u, cv, t, layer);
+    else if(t->type == LV_DRAW_TASK_TYPE_BLUR) build_blur(u, cv, t, layer);
     else if(t->type == LV_DRAW_TASK_TYPE_LAYER) build_layer(u, cv, t, layer);
 }
 
@@ -1726,6 +2247,8 @@ static int32_t evaluate_cb(lv_draw_unit_t * unit, lv_draw_task_t * task)
         case LV_DRAW_TASK_TYPE_IMAGE:
         case LV_DRAW_TASK_TYPE_LABEL:
         case LV_DRAW_TASK_TYPE_LETTER:
+        case LV_DRAW_TASK_TYPE_MASK_RECTANGLE:
+        case LV_DRAW_TASK_TYPE_BLUR:
         case LV_DRAW_TASK_TYPE_LAYER:
             task->preference_score = 100;
             task->preferred_draw_unit_id = THORVG_GL_UNIT_ID;
@@ -1775,6 +2298,18 @@ static int32_t delete_cb(lv_draw_unit_t * unit)
         g_canvas_slots[i].fbo = 0;
     }
     caches_clear();
+    if(g_blur_prog) {
+        glDeleteProgram(g_blur_prog);
+        if(g_blur_fbo) glDeleteFramebuffers(1, &g_blur_fbo);
+        if(g_blur_tex) glDeleteTextures(1, &g_blur_tex);
+        g_blur_prog = g_blur_fbo = g_blur_tex = 0; g_blur_cap_w = g_blur_cap_h = 0; g_blur_ctx = NULL;
+    }
+    if(g_mask_prog) {
+        glDeleteProgram(g_mask_prog);
+        if(g_mask_vao) glDeleteVertexArrays(1, &g_mask_vao);
+        if(g_mask_vbo) glDeleteBuffers(1, &g_mask_vbo);
+        g_mask_prog = g_mask_vao = g_mask_vbo = 0; g_mask_ctx = NULL;
+    }
     if(g_disp_fbo.fbo) {
         glDeleteFramebuffers(1, &g_disp_fbo.fbo); glDeleteTextures(1, &g_disp_fbo.tex);
         g_disp_fbo.fbo = g_disp_fbo.tex = 0;

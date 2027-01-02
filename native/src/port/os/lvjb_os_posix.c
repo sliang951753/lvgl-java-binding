@@ -172,6 +172,13 @@ uint64_t lvjb_os_now_ns(void)
     return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
 }
 
+uint64_t lvjb_os_cpu_ns(void)
+{
+    struct timespec ts;
+    if (clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &ts) != 0) return 0;
+    return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
+}
+
 /* --- atomics ----------------------------------------------------------------- */
 
 void lvjb_atomic_init(lvjb_atomic_u32 *a, uint32_t v)
