@@ -67,6 +67,18 @@
       }
     },
     {
+      "name": "win-sdl-egl",
+      "displayName": "Windows SDL2 + ANGLE GLES 3.0 (ThorVG GL + JNI)",
+      "description": "SDL2 + ANGLE EGL/GLES 3.0 backend with ThorVG GL draw unit on Windows x64",
+      "inherits": "base-win",
+      "binaryDir": "${sourceDir}/build/win-sdl-egl",
+      "cacheVariables": {
+        "LVJB_PORT": "sdl_egl",
+        "LVJB_DRAW_THORVG_GL": "ON",
+        "LVJB_BUILD_TESTS": "ON"
+      }
+    },
+    {
       "name": "win-headless",
       "displayName": "Windows Headless (CI + Tests + JNI + JAR)",
       "description": "Headless backend on Windows x64 with CTest unit tests, JNI, and lvjb.jar",
@@ -255,6 +267,20 @@
       "configuration": "Release"
     },
     {
+      "name": "win-sdl-egl-release",
+      "displayName": "Build Windows SDL2+ANGLE GLES 3.0 (Release)",
+      "inherits": "base-build-win",
+      "configurePreset": "win-sdl-egl",
+      "configuration": "Release"
+    },
+    {
+      "name": "win-sdl-egl-debug",
+      "displayName": "Build Windows SDL2+ANGLE GLES 3.0 (Debug)",
+      "inherits": "base-build-win",
+      "configurePreset": "win-sdl-egl",
+      "configuration": "Debug"
+    },
+    {
       "name": "win-headless-release",
       "displayName": "Build Windows Headless (Release)",
       "inherits": "base-build-win",
@@ -414,6 +440,14 @@
       "steps": [
         { "type": "configure", "name": "win-win32" },
         { "type": "build", "name": "win-win32-release" }
+      ]
+    },
+    {
+      "name": "win-sdl-egl",
+      "displayName": "Windows SDL2+ANGLE GLES 3.0 Configure + Build",
+      "steps": [
+        { "type": "configure", "name": "win-sdl-egl" },
+        { "type": "build", "name": "win-sdl-egl-release" }
       ]
     },
     {

@@ -12,6 +12,7 @@
 #include "lvjb/lvjb_port.h"
 #include <lvgl.h>
 #include "lv_draw_thorvg_gl.h"
+#define SDL_MAIN_HANDLED
 #if defined(__has_include) && __has_include(<SDL2/SDL.h>)
 #  include <SDL2/SDL.h>
 #else
@@ -53,15 +54,19 @@ static void present_init(void)
     g_u_tex = glGetUniformLocation(g_prog,"tex");
 }
 
-static void blit_texture(GLuint tex)
+static void blit_texture(GLuint tex, int flip_y)
 {
+    int dw = g_w, dh = g_h;
+    if (g_win) SDL_GL_GetDrawableSize(g_win, &dw, &dh);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    glViewport(0,0,g_w,g_h);
+    glViewport(0, 0, dw, dh);
     glDisable(GL_DEPTH_TEST); glDisable(GL_BLEND); glDisable(GL_SCISSOR_TEST);
     glUseProgram(g_prog);
     glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, tex);
     glUniform1i(g_u_tex,0);
-    float verts[] = { -1,-1,0,1,  1,-1,1,1,  -1,1,0,0,  1,1,1,0 };
+    float v0 = flip_y ? 1.0f : 0.0f;
+    float v1 = flip_y ? 0.0f : 1.0f;
+    float verts[] = { -1,-1,0,v0,  1,-1,1,v0,  -1,1,0,v1,  1,1,1,v1 };
     glEnableVertexAttribArray(0); glEnableVertexAttribArray(1);
     glVertexAttribPointer(0,2,GL_FLOAT,GL_FALSE,16,verts);
     glVertexAttribPointer(1,2,GL_FLOAT,GL_FALSE,16,verts+2);
@@ -71,17 +76,19 @@ static void blit_texture(GLuint tex)
 
 static void flush_cb(lv_display_t *disp, const lv_area_t *area, uint8_t *px)
 {
+    (void)area;
+    (void)lv_draw_thorvg_gl_display_dirty();   /* this present consumes the flag */
     int tw=0, th=0;
     GLuint tex = lv_draw_thorvg_gl_display_texture(&tw,&th);
     if (tex && tw==g_w && th==g_h) {
-        blit_texture(tex);                 /* zero-copy GPU->GPU */
+        blit_texture(tex, 0);              /* zero-copy GPU->GPU (already GL-oriented) */
     } else {
-        /* fallback: upload CPU draw_buf to a temp texture then blit */
+        /* fallback: upload CPU draw_buf to a temp texture then blit (top-down -> flip Y) */
         GLuint t; glGenTextures(1,&t); glBindTexture(GL_TEXTURE_2D,t);
         glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA,g_w,g_h,0,GL_RGBA,GL_UNSIGNED_BYTE,px);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
-        blit_texture(t); glDeleteTextures(1,&t);
+        blit_texture(t, 1); glDeleteTextures(1,&t);
     }
     if(getenv("LVJB_SDL_DUMP")){
         static int cnt=0; cnt++;
@@ -117,7 +124,18 @@ static void sdl_event_timer_cb(lv_timer_t *t)
         else if (e.type == SDL_MOUSEBUTTONUP && e.button.button==SDL_BUTTON_LEFT) {
             g_mouse.pressed=false; g_mouse.x=e.button.x; g_mouse.y=e.button.y;
         }
-        else if (e.type == SDL_QUIT) { /* bridge loop exits on its own condition */ }
+        else if (e.type == SDL_QUIT) { exit(0); }
+    }
+    /* Present a trailing display flush that happened after LVGL's last flush_cb;
+     * otherwise an app that goes idle right after mounting keeps showing the
+     * pre-content (blank) frame forever. */
+    if (lv_draw_thorvg_gl_display_dirty()) {
+        int tw=0, th=0;
+        GLuint tex = lv_draw_thorvg_gl_display_texture(&tw,&th);
+        if (tex && tw==g_w && th==g_h) {
+            blit_texture(tex, 0);
+            SDL_GL_SwapWindow(g_win);
+        }
     }
 }
 
@@ -132,7 +150,12 @@ static int sdl_egl_init(const lvjb_port_cfg *cfg)
         fprintf(stderr, "sdl_egl: SDL_Init: %s\n", SDL_GetError()); return -1;
     }
     lv_tick_set_cb(sdl_tick_cb);
+#ifdef _WIN32
+    /* Force ANGLE (libEGL.dll + libGLESv2.dll) rather than WGL ES profile. */
+    SDL_SetHint(SDL_HINT_OPENGL_ES_DRIVER, "1");
+#else
     SDL_SetHint(SDL_HINT_VIDEO_X11_FORCE_EGL, "1");
+#endif
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
@@ -153,7 +176,7 @@ static int sdl_egl_init(const lvjb_port_cfg *cfg)
     g_disp = lv_display_create(g_w, g_h);
     if (!g_disp) return -1;
     g_buf = malloc((size_t)g_w * g_h * 4);
-    lv_display_set_buffers(g_disp, g_buf, NULL, (size_t)g_w*g_h*4, LV_DISPLAY_RENDER_MODE_DIRECT);
+    lv_display_set_buffers(g_disp, g_buf, NULL, (size_t)g_w*g_h*4, LV_DISPLAY_RENDER_MODE_FULL);
     lv_display_set_color_format(g_disp, LV_COLOR_FORMAT_ARGB8888);
     lv_display_set_flush_cb(g_disp, flush_cb);
 

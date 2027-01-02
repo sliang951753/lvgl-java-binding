@@ -161,6 +161,18 @@ uint32_t lvjb_os_tick_ms(void)
     return (uint32_t)((uint64_t)now.QuadPart * 1000u / (uint64_t)freq.QuadPart);
 }
 
+uint64_t lvjb_os_now_ns(void)
+{
+    static LARGE_INTEGER freq;
+    LARGE_INTEGER now;
+    if (freq.QuadPart == 0 && !QueryPerformanceFrequency(&freq))
+        return (uint64_t)GetTickCount64() * 1000000ULL;
+    QueryPerformanceCounter(&now);
+    uint64_t q = (uint64_t)now.QuadPart;
+    uint64_t f = (uint64_t)freq.QuadPart;
+    return (q / f) * 1000000000ULL + ((q % f) * 1000000000ULL) / f;
+}
+
 /* --- atomics -----------------------------------------------------------------
  * Interlocked* are full barriers on every Windows architecture (x86, x64,
  * ARM64), which satisfies the seq_cst contract of lvjb_os.h. */

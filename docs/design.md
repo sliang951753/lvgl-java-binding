@@ -2399,6 +2399,41 @@ wire IDs; per-type C vtable; facades stay state-only).
     Gate: 477/477 JUnit 5, java.base only OK, Win11ExplorerApp & CodeEditorApp selftest OK,
     live Win32 screenshot verified compact 718px centered keyboard dock.
 
+176. Windows GLES 3.0 port via SDL2 + ANGLE + ThorVG GL (`win-sdl-egl`):
+    Reused `LVJB_PORT=sdl_egl` (`native/src/port/lvjb_port_sdl_egl.c`) and the ThorVG v1.1.4 GL
+    draw unit (`native/src/draw/lv_draw_thorvg_gl.c`) on Windows x64 without duplicating the
+    display driver:
+    - Dependencies & build (`CMakeLists.txt`, `CMakePresets.json`, `tools/build_thorvg_win.py`,
+      `tools/apply_lvgl_patches.py`): prebuilt SDL2 VC x64 (`2.32.10`) and ANGLE x64 (`libEGL.dll`,
+      `libGLESv2.dll`, `d3dcompiler_47.dll`, Khronos headers) are auto-fetched or reused from
+      `build/deps/`; ThorVG v1.1.4 (`-Dengines=cpu,gl -Dextra=opengl_es -Dbindings=capi -Dstrip=false`)
+      is built with MSVC + Meson + VS Ninja via `tools/build_thorvg_win.py` (ThorVG's `tvgGl.cpp`
+      loads `libGLESv2.dll` dynamically on `_WIN32`). Runtime DLLs are copied next to `lvjb_native.dll`
+      and test binaries. Added `win-sdl-egl` configure/build/workflow presets.
+    - Portability fixes: added `lvjb_os_now_ns()` to `lvjb_os.h` (`lvjb_os_win32.c` / `lvjb_os_posix.c`)
+      to remove POSIX `clock_gettime` from `lvjb_bridge.c`; ported `gl_now_ms()` and dropped the 5
+      deprecated `#warning` LVGL `src/draw/lv_draw_*.h` stub includes in `lv_draw_thorvg_gl.c`
+      (MSVC C1021); ported `sdl_egl_smoke.c`, `bench_widgets.c`, and `test_canvas_image.c` off `<unistd.h>`.
+    - `lvjb_port_sdl_egl.c`: defined `SDL_MAIN_HANDLED`, set `SDL_HINT_OPENGL_ES_DRIVER=1` on `_WIN32`
+      so SDL2 creates an ANGLE EGL/GLES 3.0 context, switched to `LV_DISPLAY_RENDER_MODE_FULL` with
+      trailing-flush presentation (`lv_draw_thorvg_gl_display_dirty()`), used `SDL_GL_GetDrawableSize`
+      for HiDPI viewport, and fixed `blit_texture()` vertical orientation (zero-copy GPU FBO texture is
+      already GL-oriented: flip Y only on the CPU-upload fallback path).
+    - JDK 11 `msvcp140.dll` ABI fix: BellSoft JDK 11 bundles `msvcp140.dll` `14.31` while MSVC 19.44
+      uses a `constexpr std::mutex` constructor requiring `>= 14.40`, causing `0xC0000005` inside
+      `tvg_engine_init(0)` when loaded by `java.exe` (manifesting as a black screen). Fixed by adding
+      `-D_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR` to `tools/build_thorvg_win.py` and `CMakeLists.txt` (MSVC).
+    - GL vs SW visual parity across all 9 `dist/demos/*.jar` apps (fixed in `lv_draw_thorvg_gl.c`):
+      (1) clamped `build_fill`/`build_border` corner radius to `min(w, h)/2` so `LV_RADIUS_CIRCLE`
+      bars/sliders render as rounded pills rather than ellipses; (2) implemented partial `border_side`
+      (`LV_BORDER_SIDE_BOTTOM/TOP/LEFT/RIGHT/NONE`) so active TabView tabs show bottom-only borders;
+      (3) implemented `LV_DRAW_TASK_TYPE_TRIANGLE` for chart area fills (`TrendApp` now live at ~73 FPS);
+      (4) fixed `build_line` polyline mode to use `dsc->points` exclusively (handling `LV_DRAW_LINE_POINT_NONE`
+      gaps) instead of connecting `(0,0)` from unused `dsc->p1`/`p2`.
+    - Verified on Windows x64 (`ANGLE Intel(R) Iris(R) Xe Graphics Direct3D11`): all 9/9 `dist/demos/*.jar`
+      apps visually match `win-win32` SW; `tools/run-java-tests.ps1` 482/482 JUnit 5 + `java.base` only OK;
+      `win-win32-release` builds cleanly (added missing `lvjb_port_headless_*` stubs in `lvjb_port_win32.c`).
+
 
 
 

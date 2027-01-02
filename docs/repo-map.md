@@ -59,7 +59,7 @@ HmiConsole, SmartHome, `editor/` — the code-editor APP: `CodeEditorApp` MVI VS
 | `src/core/lvjb_event_ring.c`, `lvjb_events.c` | Lock-free SPSC ring + trampolines (zero upcalls) |
 | `src/core/lvjb_registry.c` | javaId → lv_obj_t* registry (render-thread only) |
 | `src/core/lvjb_fonts.c`, `lvjb_anim.c`, `lvjb_style*.c`, `lvjb_focus.c`, `lvjb_forms.c`, `lvjb_nav.c`, `lvjb_media*.c`, `lvjb_canvas.c`, `lvjb_assets.c` | Fonts / anim / style / focus / forms / nav / media / canvas / assets |
-| `src/port/` | Backends: headless, SDL2, Win32; OS primitives in `port/os/` |
+| `src/port/` | Backends: headless, SDL2, SDL2+EGL (`sdl_egl`, X11/Mesa & Windows/ANGLE), Termux:GUI, Win32; OS primitives in `port/os/` |
 | `include/lvjb/` | Public C API (codegen reads these); **`lvjb_clip.h` = the ONLY `_clip_area` exception** |
 
 ## Tools — the gate entry points (`tools/`)

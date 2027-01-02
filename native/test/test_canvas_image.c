@@ -8,7 +8,6 @@
 #include <GLES3/gl3.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <unistd.h>
 
 static void dump_ppm(const char *path, const uint8_t *rgba, int w, int h, int flip)
 {

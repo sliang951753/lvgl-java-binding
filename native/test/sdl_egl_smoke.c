@@ -1,9 +1,10 @@
 #include "lvjb/lvjb_core.h"
 #include "lvjb/lvjb_port.h"
+#include "lvjb/lvjb_os.h"
 #include <lvgl.h>
+#include <GLES3/gl3.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <unistd.h>
 int main(int argc, char **argv){
     int run_ms = argc>1 ? atoi(argv[1]) : 4000;
     lvjb_core_init();
@@ -24,14 +25,13 @@ int main(int argc, char **argv){
         lv_obj_invalidate(scr);
         lv_timer_handler();
         frames++;
-        usleep(1000);
+        lvjb_os_sleep_ms(1);
     }
     float el=(lv_tick_get()-t0)/1000.0f;
     printf("SDL-EGL smoke: frames=%ld elapsed=%.2fs FPS=%.1f\n",frames,el,frames/el);
     if(getenv("SEGL_DUMP")){
-        extern void glReadPixels(int,int,int,int,unsigned,unsigned,void*);
         uint8_t *px=malloc((size_t)800*480*4);
-        glReadPixels(0,0,800,480,0x1908/*GL_RGBA*/,0x1401/*GL_UNSIGNED_BYTE*/,px);
+        glReadPixels(0,0,800,480,GL_RGBA,GL_UNSIGNED_BYTE,px);
         FILE *fp=fopen(getenv("SEGL_DUMP"),"wb");
         if(fp){ fprintf(fp,"P6\n800 480\n255\n");
             for(int y=479;y>=0;y--) for(int x=0;x<800;x++){

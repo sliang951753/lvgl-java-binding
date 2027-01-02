@@ -251,12 +251,9 @@ static void render_main(void *arg)
         }
         /* 2) service LVGL (timers, refresh, input) */
         if (perf_interval || dump_frame || fps_interval) {
-            struct timespec t0, t1;
-            clock_gettime(CLOCK_MONOTONIC, &t0);
+            uint64_t t0 = lvjb_os_now_ns();
             lv_timer_handler();
-            clock_gettime(CLOCK_MONOTONIC, &t1);
-            uint64_t ns = (uint64_t)(t1.tv_sec - t0.tv_sec) * 1000000000ULL +
-                          (uint64_t)(t1.tv_nsec - t0.tv_nsec);
+            uint64_t ns = lvjb_os_now_ns() - t0;
             frame_no++;
             if (perf_interval) {
                 perf_acc_ns += ns; perf_count++;

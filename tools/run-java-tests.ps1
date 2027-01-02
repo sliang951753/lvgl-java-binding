@@ -22,7 +22,7 @@ try {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
     Write-Host "== compile (release 11) =="
-    New-Item -ItemType Directory -Force -Path build/classes, build/example-classes, build/demo-classes, build/test-classes | Out-Null
+    New-Item -ItemType Directory -Force -Path build/classes, build/example-classes, build/demo-classes, build/benchmark-classes, build/test-classes | Out-Null
 
     $mainSrc = @(Get-ChildItem java/src/main/java -Recurse -Filter *.java | ForEach-Object { $_.FullName })
     & javac --release 11 -encoding UTF-8 -d build/classes $mainSrc
@@ -42,8 +42,14 @@ try {
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     }
 
+    if (Test-Path java/src/benchmark) {
+        $benchSrc = @(Get-ChildItem java/src/benchmark -Recurse -Filter *.java | ForEach-Object { $_.FullName })
+        & javac --release 11 -encoding UTF-8 -cp build/classes -d build/benchmark-classes $benchSrc
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+    }
+
     $testSrc = @(Get-ChildItem java/src/test/java -Recurse -Filter *.java | ForEach-Object { $_.FullName })
-    & javac --release 11 -encoding UTF-8 -cp "build/classes;$JunitJar" -d build/test-classes $testSrc
+    & javac --release 11 -encoding UTF-8 -cp "build/classes;build/demo-classes;build/benchmark-classes;$JunitJar" -d build/test-classes $testSrc
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
     Write-Host "== java.base-only gate =="
@@ -51,7 +57,7 @@ try {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
     Write-Host "== JUnit =="
-    & java -jar $JunitJar execute -cp "build/classes;build/test-classes" --scan-classpath=build/test-classes --fail-if-no-tests
+    & java -jar $JunitJar execute -cp "build/classes;build/demo-classes;build/benchmark-classes;build/test-classes" --scan-classpath=build/test-classes --fail-if-no-tests
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
     Write-Host "== codegen parser tests =="

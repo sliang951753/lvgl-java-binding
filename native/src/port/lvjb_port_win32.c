@@ -114,6 +114,12 @@ static void win32_deinit(void)
 static const lvjb_port port_win32 = { win32_init, win32_run, win32_deinit };
 const lvjb_port *lvjb_port_get(void) { return &port_win32; }
 
+/* Headless-only test hooks: no-op stubs (bridge references them). */
+void lvjb_port_headless_set_flush_probe(lvjb_flush_probe cb) { (void)cb; }
+int lvjb_port_headless_get_pixel(int x, int y, unsigned int *argb)
+{ (void)x; (void)y; (void)argb; return -1; }
+int lvjb_port_headless_dump_ppm(const char *path) { (void)path; return -1; }
+
 void lvjb_port_set_cursor(int shape)
 {
     LPCSTR idc = IDC_ARROW;

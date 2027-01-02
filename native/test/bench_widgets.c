@@ -3,13 +3,12 @@
  * Usage: bench_widgets [run_seconds]   (env LVJB_BENCH_DUMP=path dumps a frame) */
 #include "lvjb/lvjb_core.h"
 #include "lvjb/lvjb_port.h"
+#include "lvjb/lvjb_os.h"
 #include <lvgl.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <unistd.h>
-#include <time.h>
 
-static double now_sec(void){ struct timespec ts; clock_gettime(CLOCK_MONOTONIC,&ts); return ts.tv_sec+ts.tv_nsec*1e-9; }
+static double now_sec(void){ return lvjb_os_tick_ms() * 1e-3; }
 
 static void build_scene(lv_obj_t *scr)
 {
@@ -80,7 +79,7 @@ int main(int argc, char **argv)
 #endif
     /* warm-up */
     double warm=now_sec()+1.5;
-    while(now_sec()<warm){ lv_obj_invalidate(scr); lv_timer_handler(); usleep(1000); }
+    while(now_sec()<warm){ lv_obj_invalidate(scr); lv_timer_handler(); lvjb_os_sleep_ms(1); }
     double t0=now_sec(); long frames=0; double last_rep=t0; long last_cnt=0;
     const char *dump=getenv("LVJB_BENCH_DUMP");
     while(now_sec()-t0 < run_sec){
@@ -95,7 +94,7 @@ int main(int argc, char **argv)
 #endif
             last_rep=now; last_cnt=frames;
         }
-        usleep(1000);
+        lvjb_os_sleep_ms(1);
     }
     double el=now_sec()-t0;
     printf("BENCH frames=%ld elapsed=%.2fs FPS=%.1f\n",frames,el,frames/el);

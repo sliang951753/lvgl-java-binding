@@ -1155,8 +1155,29 @@ configured native build. No demo source changes.
 | `build/cm-sdl-sw` | SDL2 / X11 | SW (visual SW baseline) |
 | `build/cm-gl` | headless | ThorVG GL (Adreno; cross-path pixel diffs) |
 | `build/cm-tgui` | Termux:GUI | ThorVG GL (on-device interactive) |
+| `build/win-sdl-egl` | SDL2 + ANGLE (Win64) | ThorVG GL (GLES 3.0 over Direct3D 11) |
 
-Configure with `-DLVJB_PORT=<headless|sdl|tgui> -DLVJB_DRAW_THORVG_GL=ON`.
+Configure with `-DLVJB_PORT=<headless|sdl|sdl_egl|tgui> -DLVJB_DRAW_THORVG_GL=ON`.
+
+### Windows SDL2 + ANGLE (GLES 3.0) build & run
+
+Prerequisites on Windows x64: Visual Studio 2022 (MSVC x64 + Ninja), CMake, Python 3 with
+`meson` (`pip install --user meson`), and JDK 11. Prebuilt SDL2 (`2.32.10` VC x64) and ANGLE
+(`libEGL.dll` + `libGLESv2.dll` + Khronos headers) are auto-fetched by CMake (or reused from
+`build/deps/sdl2/SDL2-2.32.10` and `build/deps/angle/angle-x64`, or overridden via
+`-DLVJB_WIN_SDL2_DIR=... -DLVJB_WIN_ANGLE_DIR=...`).
+
+```powershell
+cmake --preset win-sdl-egl
+cmake --build --preset win-sdl-egl-release --parallel
+
+# C smoke test (dumps an 800x480 PPM when SEGL_DUMP is set)
+.\build\win-sdl-egl\Release\sdl_egl_smoke.exe 2000
+
+# Any Java demo (zero demo code changes; put build\win-sdl-egl on PATH for dependent DLLs)
+$env:PATH = "$PWD\build\win-sdl-egl;$env:PATH"
+java "-Djava.library.path=build\win-sdl-egl" -cp "build\classes;build\demo-classes" io.lvjb.demo.WidgetsDemo
+```
 
 On-device interactive run (native SurfaceView resolution, FPS overlay on):
 

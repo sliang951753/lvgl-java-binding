@@ -7,33 +7,110 @@ set(CMAKE_CXX_STANDARD 14)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 # ---- Options ---------------------------------------------------------------
+find_package(Python3 COMPONENTS Interpreter REQUIRED)
 set(LVJB_PORT "headless" CACHE STRING "Platform backend: headless | sdl | sdl_egl | tgui | win32")
 set_property(CACHE LVJB_PORT PROPERTY STRINGS headless sdl sdl_egl tgui win32)
 set(_lvjb_valid_ports headless sdl sdl_egl tgui win32)
 if(NOT LVJB_PORT IN_LIST _lvjb_valid_ports)
     message(FATAL_ERROR "Unknown LVJB_PORT='${LVJB_PORT}'. Expected one of: ${_lvjb_valid_ports}")
 endif()
-# EGL/GLES driver selection: sdl_egl runs on SDL's windowing (Mesa on X11),
-# headless GL / Termux:GUI use the system Adreno driver.
+option(LVJB_DRAW_THORVG_GL "ThorVG GL draw unit (GPU vector/canvas, zero-copy display)" OFF)
+# EGL/GLES driver selection: sdl_egl runs on SDL's windowing (Mesa on X11,
+# ANGLE D3D11 on Windows), headless GL / Termux:GUI use the system Adreno driver.
 # On-screen ports get the LVGL bottom-right perf overlay; the headless baseline
 # keeps it off because it perturbs the pixel-golden readback tests.
 if(LVJB_PORT STREQUAL "sdl" OR LVJB_PORT STREQUAL "sdl_egl" OR LVJB_PORT STREQUAL "tgui")
     add_compile_definitions(LVJB_PERF_OVERLAY=1)
 endif()
+set(LVJB_WIN_RUNTIME_DLLS "")
+include(FetchContent)
 if(LVJB_PORT STREQUAL "sdl_egl")
-    find_package(PkgConfig REQUIRED)
-    pkg_check_modules(LVJB_EGL REQUIRED IMPORTED_TARGET egl glesv2)
-    set(LVJB_EGL_LIBS PkgConfig::LVJB_EGL)
+    if(WIN32)
+        # Precompiled ANGLE (libEGL + libGLESv2 + Khronos headers) for Windows x64.
+        set(LVJB_WIN_ANGLE_DIR "" CACHE PATH "Path to prebuilt ANGLE x64 root (containing include/, lib/, bin/)")
+        if(LVJB_WIN_ANGLE_DIR STREQUAL "" AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/build/deps/angle/angle-x64/include/EGL/egl.h")
+            set(LVJB_WIN_ANGLE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/build/deps/angle/angle-x64" CACHE PATH "" FORCE)
+        endif()
+        if(LVJB_WIN_ANGLE_DIR STREQUAL "")
+            FetchContent_Declare(
+                win_angle
+                URL https://github.com/mmozeiko/build-angle/releases/download/2026-12-27/angle-x64-2026-12-27.zip
+                DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+            )
+            FetchContent_GetProperties(win_angle)
+            if(NOT win_angle_POPULATED)
+                FetchContent_Populate(win_angle)
+            endif()
+            set(_lvjb_angle_root "${win_angle_SOURCE_DIR}")
+            if(EXISTS "${win_angle_SOURCE_DIR}/angle-x64/include/EGL/egl.h")
+                set(_lvjb_angle_root "${win_angle_SOURCE_DIR}/angle-x64")
+            endif()
+        else()
+            set(_lvjb_angle_root "${LVJB_WIN_ANGLE_DIR}")
+        endif()
+        add_library(lvjb_win_egl SHARED IMPORTED)
+        set_target_properties(lvjb_win_egl PROPERTIES
+            IMPORTED_IMPLIB "${_lvjb_angle_root}/lib/libEGL.dll.lib"
+            IMPORTED_LOCATION "${_lvjb_angle_root}/bin/libEGL.dll"
+            INTERFACE_INCLUDE_DIRECTORIES "${_lvjb_angle_root}/include")
+        add_library(lvjb_win_glesv2 SHARED IMPORTED)
+        set_target_properties(lvjb_win_glesv2 PROPERTIES
+            IMPORTED_IMPLIB "${_lvjb_angle_root}/lib/libGLESv2.dll.lib"
+            IMPORTED_LOCATION "${_lvjb_angle_root}/bin/libGLESv2.dll"
+            INTERFACE_INCLUDE_DIRECTORIES "${_lvjb_angle_root}/include")
+        set(LVJB_EGL_LIBS lvjb_win_egl lvjb_win_glesv2)
+        list(APPEND LVJB_WIN_RUNTIME_DLLS
+            "${_lvjb_angle_root}/bin/libEGL.dll"
+            "${_lvjb_angle_root}/bin/libGLESv2.dll"
+            "${_lvjb_angle_root}/bin/d3dcompiler_47.dll")
+    else()
+        find_package(PkgConfig REQUIRED)
+        pkg_check_modules(LVJB_EGL REQUIRED IMPORTED_TARGET egl glesv2)
+        set(LVJB_EGL_LIBS PkgConfig::LVJB_EGL)
+    endif()
 else()
     set(LVJB_EGL_LIBS /system/lib64/libEGL.so /system/lib64/libGLESv2.so)
 endif()
 option(LVJB_FETCH_SDL2 "Build SDL2 from source via FetchContent instead of pkg-config" OFF)
-include(FetchContent)
 if(LVJB_PORT STREQUAL "sdl" OR LVJB_PORT STREQUAL "sdl_egl")
     add_compile_definitions(LVJB_PORT_SDL=1)
-    # LVGL's lv_sdl_sw.c uses aligned_alloc (C11); expose it on bionic.
-    add_compile_definitions(_GNU_SOURCE _ISOC11_SOURCE)
-    if(LVJB_FETCH_SDL2)
+    if(NOT WIN32)
+        # LVGL's lv_sdl_sw.c uses aligned_alloc (C11); expose it on bionic.
+        add_compile_definitions(_GNU_SOURCE _ISOC11_SOURCE)
+    endif()
+    if(WIN32 AND LVJB_PORT STREQUAL "sdl_egl")
+        # Precompiled SDL2 VC x64 for Windows.
+        set(LVJB_WIN_SDL2_DIR "" CACHE PATH "Path to prebuilt SDL2 VC root (containing include/, lib/x64/)")
+        if(LVJB_WIN_SDL2_DIR STREQUAL "" AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/build/deps/sdl2/SDL2-2.32.10/include/SDL.h")
+            set(LVJB_WIN_SDL2_DIR "${CMAKE_CURRENT_SOURCE_DIR}/build/deps/sdl2/SDL2-2.32.10" CACHE PATH "" FORCE)
+        endif()
+        if(LVJB_WIN_SDL2_DIR STREQUAL "")
+            FetchContent_Declare(
+                win_sdl2
+                URL https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-devel-2.32.10-VC.zip
+                DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+            )
+            FetchContent_GetProperties(win_sdl2)
+            if(NOT win_sdl2_POPULATED)
+                FetchContent_Populate(win_sdl2)
+            endif()
+            set(_lvjb_sdl2_root "${win_sdl2_SOURCE_DIR}")
+            if(EXISTS "${win_sdl2_SOURCE_DIR}/SDL2-2.32.10/include/SDL.h")
+                set(_lvjb_sdl2_root "${win_sdl2_SOURCE_DIR}/SDL2-2.32.10")
+            endif()
+        else()
+            set(_lvjb_sdl2_root "${LVJB_WIN_SDL2_DIR}")
+        endif()
+        add_library(lvjb_win_sdl2 SHARED IMPORTED)
+        set_target_properties(lvjb_win_sdl2 PROPERTIES
+            IMPORTED_IMPLIB "${_lvjb_sdl2_root}/lib/x64/SDL2.lib"
+            IMPORTED_LOCATION "${_lvjb_sdl2_root}/lib/x64/SDL2.dll"
+            INTERFACE_INCLUDE_DIRECTORIES "${_lvjb_sdl2_root}/include")
+        set(LVJB_SDL2_LIB lvjb_win_sdl2)
+        list(APPEND LVJB_WIN_RUNTIME_DLLS "${_lvjb_sdl2_root}/lib/x64/SDL2.dll")
+        set(CONFIG_LV_USE_SDL OFF CACHE BOOL "" FORCE)
+        set(LV_USE_SDL OFF CACHE BOOL "" FORCE)
+    elseif(LVJB_FETCH_SDL2)
         add_compile_definitions(LVJB_SDL_HEADER_FLAT=1)
         set(LV_USE_PKG_CONFIG_SDL2 OFF CACHE BOOL "" FORCE)
         set(CONFIG_LV_USE_SDL OFF CACHE BOOL "" FORCE)
@@ -89,7 +166,10 @@ if(MSVC)
     # them in the ANSI code page.
     add_compile_options("$<$<COMPILE_LANGUAGE:C,CXX>:/utf-8>")
     # strdup/fopen/snprintf are standard here; silence MSVC's deprecations.
-    add_compile_definitions(_CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_DEPRECATE)
+    # _DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR: JDK 11 bundles an older msvcp140.dll
+    # (14.31) that crashes on MSVC 17.10+'s constexpr std::mutex constructor.
+    add_compile_definitions(_CRT_SECURE_NO_WARNINGS _CRT_NONSTDC_NO_DEPRECATE
+                            _DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR)
 endif()
 
 # ---- FreeType (M4d TTF fonts; engine is a platform decision) ----------------
@@ -163,6 +243,13 @@ if((NOT DEFINED FETCHCONTENT_SOURCE_DIR_LVGL OR FETCHCONTENT_SOURCE_DIR_LVGL STR
     set(FETCHCONTENT_SOURCE_DIR_LVGL "${CMAKE_CURRENT_SOURCE_DIR}/build/lvgl-961"
         CACHE PATH "Local LVGL 9.6.1 checkout" FORCE)
 endif()
+if(WIN32)
+    set(_lvjb_lvgl_patch_cmd ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/apply_lvgl_patches.py
+        ${CMAKE_CURRENT_SOURCE_DIR}/patches/lvgl-9.6.1-nanovg-readback.patch
+        ${CMAKE_CURRENT_SOURCE_DIR}/patches/lvgl-9.6.1-thorvg-gl.patch)
+else()
+    set(_lvjb_lvgl_patch_cmd bash -c "patch -p1 -N -r /dev/null < ${CMAKE_CURRENT_SOURCE_DIR}/patches/lvgl-9.6.1-nanovg-readback.patch || true; patch -p1 -N -r /dev/null < ${CMAKE_CURRENT_SOURCE_DIR}/patches/lvgl-9.6.1-thorvg-gl.patch || true")
+endif()
 FetchContent_Declare(
     lvgl
     GIT_REPOSITORY https://github.com/lvgl/lvgl.git
@@ -172,10 +259,20 @@ FetchContent_Declare(
     # CPU Y-flip instead of one glReadPixels per row). Idempotent (-N skips
     # already-applied hunks on the reused local checkout). See
     # docs/benchmark-nanovg-vs-sw.md.
-    PATCH_COMMAND  bash -c "patch -p1 -N -r /dev/null < ${CMAKE_CURRENT_SOURCE_DIR}/patches/lvgl-9.6.1-nanovg-readback.patch || true; patch -p1 -N -r /dev/null < ${CMAKE_CURRENT_SOURCE_DIR}/patches/lvgl-9.6.1-thorvg-gl.patch || true"
+    PATCH_COMMAND  ${_lvjb_lvgl_patch_cmd}
 #    SOURCE_DIR     ${CMAKE_CURRENT_SOURCE_DIR}/build/lvgl-961  # reuse local checkout if present
 )
 FetchContent_MakeAvailable(lvgl)
+if(WIN32 AND LVJB_DRAW_THORVG_GL)
+    # Also ensure patches are applied when reusing an existing FETCHCONTENT_SOURCE_DIR_LVGL
+    # (FetchContent skips PATCH_COMMAND when FETCHCONTENT_SOURCE_DIR_* is set).
+    execute_process(
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/apply_lvgl_patches.py
+            ${CMAKE_CURRENT_SOURCE_DIR}/patches/lvgl-9.6.1-nanovg-readback.patch
+            ${CMAKE_CURRENT_SOURCE_DIR}/patches/lvgl-9.6.1-thorvg-gl.patch
+        WORKING_DIRECTORY ${lvgl_SOURCE_DIR}
+    )
+endif()
 if(LVJB_PORT STREQUAL "sdl" OR LVJB_PORT STREQUAL "sdl_egl")
     # lv_sdl_sw.c uses aligned_alloc (C11); LVGL defaults to C99 which hides it.
     set_target_properties(lvgl PROPERTIES C_STANDARD 11)
@@ -265,10 +362,14 @@ endif()
 # The draw unit lives in native/src/draw (lvjb-managed), NOT inside the fetched
 # LVGL tree. It needs LVGL private draw headers, so it is a SEPARATE target with
 # its own ${lvgl_SOURCE_DIR}/src include (lvjb_core stays public-API-only).
-option(LVJB_DRAW_THORVG_GL "ThorVG GL draw unit (GPU vector/canvas, zero-copy display)" OFF)
 if(LVJB_DRAW_THORVG_GL)
     include(ExternalProject)
-    # ThorVG v1.1.4 with CPU+GL engines, GLES extra, C API (meson; static).
+    if((NOT DEFINED FETCHCONTENT_SOURCE_DIR_THORVG_GL OR FETCHCONTENT_SOURCE_DIR_THORVG_GL STREQUAL "")
+       AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/build/deps/thorvg-src/meson.build")
+        set(FETCHCONTENT_SOURCE_DIR_THORVG_GL "${CMAKE_CURRENT_SOURCE_DIR}/build/deps/thorvg-src"
+            CACHE PATH "Local ThorVG v1.1.4 checkout" FORCE)
+    endif()
+    # ThorVG v1.1.4 with CPU+GL engines, GLES extra, C API (meson).
     FetchContent_Declare(thorvg_gl
         GIT_REPOSITORY https://github.com/thorvg/thorvg.git
         GIT_TAG        v1.1.4
@@ -285,36 +386,59 @@ if(LVJB_DRAW_THORVG_GL)
     set(CONFIG_LV_USE_THORVG OFF CACHE BOOL "" FORCE)
     set(CONFIG_LV_USE_THORVG_INTERNAL OFF CACHE BOOL "" FORCE)
     set(LV_USE_THORVG_INTERNAL OFF CACHE BOOL "" FORCE)
-    ExternalProject_Add(thorvg_gl_build
-        SOURCE_DIR        "${thorvg_gl_SOURCE_DIR}"
-        DOWNLOAD_COMMAND  ""
-        UPDATE_COMMAND    ""
-        PATCH_COMMAND     ""
-        CONFIGURE_COMMAND ${CMAKE_COMMAND} -E env
-            "LD_PRELOAD=$ENV{PREFIX}/lib/libjsoncpp.so $ENV{PREFIX}/lib/libc++_shared.so"
-            meson setup <BINARY_DIR> <SOURCE_DIR>
-            -Dengines=cpu,gl -Dextra=opengl_es -Dbindings=capi
-            -Dstatic=true -Dloaders=ttf -Dtools= -Dtests=false
-            --prefix=${THORVG_GL_INSTALL}
-        BUILD_COMMAND     ${CMAKE_COMMAND} -E env
-            "LD_PRELOAD=$ENV{PREFIX}/lib/libjsoncpp.so $ENV{PREFIX}/lib/libc++_shared.so"
-            ninja -C <BINARY_DIR>
-        INSTALL_COMMAND   ${CMAKE_COMMAND} -E env
-            "LD_PRELOAD=$ENV{PREFIX}/lib/libjsoncpp.so $ENV{PREFIX}/lib/libc++_shared.so"
-            ninja -C <BINARY_DIR> install
-        BUILD_BYPRODUCTS  "${THORVG_GL_INSTALL}/lib/libthorvg-1.so"
-        BUILD_IN_SOURCE   FALSE
-    )
-    add_library(thorvg_gl SHARED IMPORTED GLOBAL)
-    set_target_properties(thorvg_gl PROPERTIES
-        IMPORTED_LOCATION "${THORVG_GL_INSTALL}/lib/libthorvg-1.so"
-        INTERFACE_INCLUDE_DIRECTORIES "${THORVG_GL_INSTALL}/include/thorvg-1")
+    if(WIN32)
+        ExternalProject_Add(thorvg_gl_build
+            SOURCE_DIR        "${thorvg_gl_SOURCE_DIR}"
+            DOWNLOAD_COMMAND  ""
+            UPDATE_COMMAND    ""
+            PATCH_COMMAND     ""
+            CONFIGURE_COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/build_thorvg_win.py
+                configure --source <SOURCE_DIR> --build <BINARY_DIR> --prefix "${THORVG_GL_INSTALL}"
+            BUILD_COMMAND     ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/build_thorvg_win.py
+                build --source <SOURCE_DIR> --build <BINARY_DIR> --prefix "${THORVG_GL_INSTALL}"
+            INSTALL_COMMAND   ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/build_thorvg_win.py
+                install --source <SOURCE_DIR> --build <BINARY_DIR> --prefix "${THORVG_GL_INSTALL}"
+            BUILD_BYPRODUCTS  "${THORVG_GL_INSTALL}/lib/thorvg-1.lib" "${THORVG_GL_INSTALL}/bin/thorvg-1.dll"
+            BUILD_IN_SOURCE   FALSE
+        )
+        add_library(thorvg_gl SHARED IMPORTED GLOBAL)
+        set_target_properties(thorvg_gl PROPERTIES
+            IMPORTED_IMPLIB "${THORVG_GL_INSTALL}/lib/thorvg-1.lib"
+            IMPORTED_LOCATION "${THORVG_GL_INSTALL}/bin/thorvg-1.dll"
+            INTERFACE_INCLUDE_DIRECTORIES "${THORVG_GL_INSTALL}/include/thorvg-1")
+        list(APPEND LVJB_WIN_RUNTIME_DLLS "${THORVG_GL_INSTALL}/bin/thorvg-1.dll")
+    else()
+        ExternalProject_Add(thorvg_gl_build
+            SOURCE_DIR        "${thorvg_gl_SOURCE_DIR}"
+            DOWNLOAD_COMMAND  ""
+            UPDATE_COMMAND    ""
+            PATCH_COMMAND     ""
+            CONFIGURE_COMMAND ${CMAKE_COMMAND} -E env
+                "LD_PRELOAD=$ENV{PREFIX}/lib/libjsoncpp.so $ENV{PREFIX}/lib/libc++_shared.so"
+                meson setup <BINARY_DIR> <SOURCE_DIR>
+                -Dengines=cpu,gl -Dextra=opengl_es -Dbindings=capi
+                -Dstatic=true -Dloaders=ttf -Dtools= -Dtests=false
+                --prefix=${THORVG_GL_INSTALL}
+            BUILD_COMMAND     ${CMAKE_COMMAND} -E env
+                "LD_PRELOAD=$ENV{PREFIX}/lib/libjsoncpp.so $ENV{PREFIX}/lib/libc++_shared.so"
+                ninja -C <BINARY_DIR>
+            INSTALL_COMMAND   ${CMAKE_COMMAND} -E env
+                "LD_PRELOAD=$ENV{PREFIX}/lib/libjsoncpp.so $ENV{PREFIX}/lib/libc++_shared.so"
+                ninja -C <BINARY_DIR> install
+            BUILD_BYPRODUCTS  "${THORVG_GL_INSTALL}/lib/libthorvg-1.so"
+            BUILD_IN_SOURCE   FALSE
+        )
+        add_library(thorvg_gl SHARED IMPORTED GLOBAL)
+        set_target_properties(thorvg_gl PROPERTIES
+            IMPORTED_LOCATION "${THORVG_GL_INSTALL}/lib/libthorvg-1.so"
+            INTERFACE_INCLUDE_DIRECTORIES "${THORVG_GL_INSTALL}/include/thorvg-1")
+    endif()
     add_dependencies(thorvg_gl thorvg_gl_build)
 
     add_library(lvjb_draw_thorvg_gl STATIC native/src/draw/lv_draw_thorvg_gl.c)
     target_include_directories(lvjb_draw_thorvg_gl PRIVATE
         ${lvgl_SOURCE_DIR}/src ${lvgl_SOURCE_DIR} ${LV_BUILD_CONF_DIR})
-    target_link_libraries(lvjb_draw_thorvg_gl PUBLIC lvgl thorvg_gl)
+    target_link_libraries(lvjb_draw_thorvg_gl PUBLIC lvgl thorvg_gl ${LVJB_EGL_LIBS})
     target_compile_definitions(lvjb_draw_thorvg_gl PUBLIC LV_USE_DRAW_THORVG_GL=1)
     add_dependencies(lvjb_draw_thorvg_gl thorvg_gl_build)
 endif()
@@ -337,6 +461,12 @@ endif()
 # native.so so -Djava.library.path=<build dir> works on every platform.
 set_target_properties(lvjb_native PROPERTIES
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}$<0:>")
+if(WIN32 AND LVJB_WIN_RUNTIME_DLLS)
+    add_custom_command(TARGET lvjb_native POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different ${LVJB_WIN_RUNTIME_DLLS} "${CMAKE_CURRENT_BINARY_DIR}"
+        COMMENT "Copying Windows SDL2/ANGLE/ThorVG runtime DLLs next to lvjb_native.dll"
+    )
+endif()
 if(LVJB_BUILD_JNI)
     # Use vendored JNI headers (GPLv2+Classpath exception from OpenJDK) so
     # native/cross builds never require a target or host JDK installation.
@@ -352,7 +482,6 @@ if(LVJB_BUILD_JNI)
 endif()
 
 # ---- Codegen target -----------------------------------------------------------
-find_package(Python3 COMPONENTS Interpreter REQUIRED)
 add_custom_target(lvjb_codegen
     COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/codegen/run.py
             --lvgl-dir ${lvgl_SOURCE_DIR}
@@ -445,6 +574,9 @@ install(TARGETS lvjb_native
     LIBRARY DESTINATION .
     ARCHIVE EXCLUDE_FROM_ALL
 )
+if(WIN32 AND LVJB_WIN_RUNTIME_DLLS)
+    install(FILES ${LVJB_WIN_RUNTIME_DLLS} DESTINATION .)
+endif()
 if(LVJB_BUILD_JAR)
     install(FILES "${LVJB_JAR_FILE}" DESTINATION .)
 endif()
@@ -471,9 +603,19 @@ if(LVJB_BUILD_TESTS)
     if(LVJB_PORT STREQUAL "sdl_egl")
         add_executable(sdl_egl_smoke native/test/sdl_egl_smoke.c)
         target_link_libraries(sdl_egl_smoke PRIVATE lvjb_port)
+        if(WIN32 AND LVJB_WIN_RUNTIME_DLLS)
+            add_custom_command(TARGET sdl_egl_smoke POST_BUILD
+                COMMAND ${CMAKE_COMMAND} -E copy_if_different ${LVJB_WIN_RUNTIME_DLLS} "$<TARGET_FILE_DIR:sdl_egl_smoke>"
+            )
+        endif()
     endif()
     add_executable(bench_widgets native/test/bench_widgets.c)
     target_link_libraries(bench_widgets PRIVATE lvjb_port)
+    if(WIN32 AND LVJB_WIN_RUNTIME_DLLS)
+        add_custom_command(TARGET bench_widgets POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different ${LVJB_WIN_RUNTIME_DLLS} "$<TARGET_FILE_DIR:bench_widgets>"
+        )
+    endif()
     if(LVJB_PORT STREQUAL "tgui")
         add_executable(bench_tgui native/test/bench_tgui.c)
         target_link_libraries(bench_tgui PRIVATE lvjb_port)

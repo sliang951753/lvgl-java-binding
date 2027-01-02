@@ -74,6 +74,8 @@ void lvjb_sem_wait(lvjb_sem *s);
 void     lvjb_os_sleep_ms(uint32_t ms);
 /** Monotonic milliseconds (wraps at 2^32; usable as an LVGL tick source). */
 uint32_t lvjb_os_tick_ms(void);
+/** Monotonic nanoseconds (high-resolution profiling timer). */
+uint64_t lvjb_os_now_ns(void);
 
 /* --- 32-bit atomics ---------------------------------------------------------
  * Every operation is sequentially consistent (a superset of the

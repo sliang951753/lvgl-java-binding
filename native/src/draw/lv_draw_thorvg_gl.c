@@ -23,11 +23,12 @@
 #include <math.h>
 #include <time.h>
 #include <stdio.h>
-#include "draw/lv_draw_rect.h"
-#include "draw/lv_draw_arc.h"
-#include "draw/lv_draw_line.h"
-#include "draw/lv_draw_image.h"
-#include "draw/lv_draw_label.h"
+#ifdef _WIN32
+#  ifndef WIN32_LEAN_AND_MEAN
+#    define WIN32_LEAN_AND_MEAN
+#  endif
+#  include <windows.h>
+#endif
 
 #define THORVG_GL_UNIT_ID 3  /* uint8_t draw unit id (SW=1); must fit preferred_draw_unit_id */
 
@@ -438,7 +439,18 @@ static int g_total_fbos;
 /* per-frame phase timing (LVJB_GL_TIME=1) */
 static double g_t_start, g_t_render, g_t_draw, g_t_read, g_t_sync, g_t_create;
 static int g_n_tasks;
+#ifdef _WIN32
+static double gl_now_ms(void)
+{
+    static LARGE_INTEGER freq;
+    LARGE_INTEGER cnt;
+    if(!freq.QuadPart) QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&cnt);
+    return (double)cnt.QuadPart * 1000.0 / (double)freq.QuadPart;
+}
+#else
 static double gl_now_ms(void){ struct timespec ts; clock_gettime(CLOCK_MONOTONIC,&ts); return ts.tv_sec*1000.0+ts.tv_nsec/1e6; }
+#endif
 static void fbo_release(gl_fbo_t * f)
 {
     if(!f) return;
@@ -683,15 +695,25 @@ static Tvg_Gradient make_fill_grad(const lv_grad_dsc_t * g, const lv_area_t * ar
 }
 
 /* ---- widget task builders ------------------------------------------------- */
+static float clamp_radius(int32_t radius, float w, float h)
+{
+    if(radius <= 0) return 0.0f;
+    float r = (float)radius;
+    float max_r = (w < h ? w : h) * 0.5f;
+    return r > max_r ? max_r : r;
+}
+
 static void build_fill(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_task_t * t, lv_layer_t * layer)
 {
+    LV_UNUSED(u);
     lv_draw_fill_dsc_t * dsc = t->draw_dsc;
     if(dsc->opa <= LV_OPA_MIN) return;
     lv_area_t a = t->area;
     int32_t ox = -layer->buf_area.x1, oy = -layer->buf_area.y1;
+    float w = (float)lv_area_get_width(&a), h = (float)lv_area_get_height(&a);
+    float r = clamp_radius(dsc->radius, w, h);
     Tvg_Paint s = tvg_shape_new();
-    tvg_shape_append_rect(s, a.x1 + ox, a.y1 + oy, lv_area_get_width(&a), lv_area_get_height(&a),
-                          dsc->radius, dsc->radius, true);
+    tvg_shape_append_rect(s, a.x1 + ox, a.y1 + oy, w, h, r, r, true);
     if(dsc->grad.dir == LV_GRAD_DIR_NONE) {
         tvg_shape_set_fill_color(s, dsc->color.red, dsc->color.green, dsc->color.blue, dsc->opa);
     } else {
@@ -701,20 +723,76 @@ static void build_fill(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_task
     gl_add(cv, s);
 }
 
-static void build_border(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_task_t * t, lv_layer_t * layer)
+static void build_triangle(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_task_t * t, lv_layer_t * layer)
 {
-    lv_draw_border_dsc_t * dsc = t->draw_dsc;
-    if(dsc->opa <= LV_OPA_MIN || dsc->width <= 0) return;
-    lv_area_t a = t->area;
+    LV_UNUSED(u);
+    lv_draw_triangle_dsc_t * dsc = t->draw_dsc;
+    if(dsc->opa <= LV_OPA_MIN) return;
     int32_t ox = -layer->buf_area.x1, oy = -layer->buf_area.y1;
     Tvg_Paint s = tvg_shape_new();
-    float hw = dsc->width / 2.0f;
-    tvg_shape_append_rect(s, a.x1 + ox + hw, a.y1 + oy + hw,
-                          lv_area_get_width(&a) - dsc->width, lv_area_get_height(&a) - dsc->width,
-                          dsc->radius, dsc->radius, true);
-    tvg_shape_set_stroke_color(s, dsc->color.red, dsc->color.green, dsc->color.blue, dsc->opa);
-    tvg_shape_set_stroke_width(s, dsc->width);
+    tvg_shape_move_to(s, dsc->p[0].x + ox, dsc->p[0].y + oy);
+    tvg_shape_line_to(s, dsc->p[1].x + ox, dsc->p[1].y + oy);
+    tvg_shape_line_to(s, dsc->p[2].x + ox, dsc->p[2].y + oy);
+    tvg_shape_close(s);
+    if(dsc->grad.dir == LV_GRAD_DIR_NONE) {
+        tvg_shape_set_fill_color(s, dsc->color.red, dsc->color.green, dsc->color.blue, dsc->opa);
+    } else {
+        lv_area_t a = t->area;
+        tvg_shape_set_gradient(s, make_fill_grad(&dsc->grad, &a, ox, oy));
+        tvg_paint_set_opacity(s, dsc->opa);
+    }
     gl_add(cv, s);
+}
+
+static void build_border(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_task_t * t, lv_layer_t * layer)
+{
+    LV_UNUSED(u);
+    lv_draw_border_dsc_t * dsc = t->draw_dsc;
+    if(dsc->opa <= LV_OPA_MIN || dsc->width <= 0 || dsc->side == LV_BORDER_SIDE_NONE) return;
+    lv_area_t a = t->area;
+    int32_t ox = -layer->buf_area.x1, oy = -layer->buf_area.y1;
+    float x = (float)(a.x1 + ox), y = (float)(a.y1 + oy);
+    float w = (float)lv_area_get_width(&a), h = (float)lv_area_get_height(&a);
+    float bw = (float)dsc->width;
+    if((dsc->side & LV_BORDER_SIDE_FULL) == LV_BORDER_SIDE_FULL) {
+        Tvg_Paint s = tvg_shape_new();
+        float hw = bw * 0.5f;
+        float rw = w - bw, rh = h - bw;
+        if(rw < 0) rw = 0;
+        if(rh < 0) rh = 0;
+        float r = clamp_radius(dsc->radius, w, h);
+        if(r > hw) r -= hw; else r = 0;
+        tvg_shape_append_rect(s, x + hw, y + hw, rw, rh, r, r, true);
+        tvg_shape_set_stroke_color(s, dsc->color.red, dsc->color.green, dsc->color.blue, dsc->opa);
+        tvg_shape_set_stroke_width(s, bw);
+        gl_add(cv, s);
+        return;
+    }
+    /* Partial border sides (e.g. LV_BORDER_SIDE_BOTTOM on active TabView tab) */
+    if(dsc->side & LV_BORDER_SIDE_TOP) {
+        Tvg_Paint s = tvg_shape_new();
+        tvg_shape_append_rect(s, x, y, w, bw, 0, 0, true);
+        tvg_shape_set_fill_color(s, dsc->color.red, dsc->color.green, dsc->color.blue, dsc->opa);
+        gl_add(cv, s);
+    }
+    if(dsc->side & LV_BORDER_SIDE_BOTTOM) {
+        Tvg_Paint s = tvg_shape_new();
+        tvg_shape_append_rect(s, x, y + h - bw, w, bw, 0, 0, true);
+        tvg_shape_set_fill_color(s, dsc->color.red, dsc->color.green, dsc->color.blue, dsc->opa);
+        gl_add(cv, s);
+    }
+    if(dsc->side & LV_BORDER_SIDE_LEFT) {
+        Tvg_Paint s = tvg_shape_new();
+        tvg_shape_append_rect(s, x, y, bw, h, 0, 0, true);
+        tvg_shape_set_fill_color(s, dsc->color.red, dsc->color.green, dsc->color.blue, dsc->opa);
+        gl_add(cv, s);
+    }
+    if(dsc->side & LV_BORDER_SIDE_RIGHT) {
+        Tvg_Paint s = tvg_shape_new();
+        tvg_shape_append_rect(s, x + w - bw, y, bw, h, 0, 0, true);
+        tvg_shape_set_fill_color(s, dsc->color.red, dsc->color.green, dsc->color.blue, dsc->opa);
+        gl_add(cv, s);
+    }
 }
 
 static void build_arc(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_task_t * t, lv_layer_t * layer)
@@ -742,15 +820,30 @@ static void build_arc(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_task_
 
 static void build_line(lv_draw_thorvg_gl_unit_t * u, Tvg_Canvas cv, lv_draw_task_t * t, lv_layer_t * layer)
 {
+    LV_UNUSED(u);
     lv_draw_line_dsc_t * dsc = t->draw_dsc;
     if(dsc->opa <= LV_OPA_MIN) return;
     int32_t ox = -layer->buf_area.x1, oy = -layer->buf_area.y1;
     Tvg_Paint s = tvg_shape_new();
-    tvg_shape_move_to(s, dsc->p1.x + ox, dsc->p1.y + oy);
     if(dsc->points && dsc->point_cnt > 0) {
-        for(int32_t i = 0; i < dsc->point_cnt; i++) tvg_shape_line_to(s, dsc->points[i].x + ox, dsc->points[i].y + oy);
+        bool pen_down = false;
+        for(int32_t i = 0; i < dsc->point_cnt; i++) {
+            float px = dsc->points[i].x, py = dsc->points[i].y;
+            if(px == LV_DRAW_LINE_POINT_NONE || py == LV_DRAW_LINE_POINT_NONE) {
+                pen_down = false;
+                continue;
+            }
+            if(!pen_down) {
+                tvg_shape_move_to(s, px + ox, py + oy);
+                pen_down = true;
+            } else {
+                tvg_shape_line_to(s, px + ox, py + oy);
+            }
+        }
+    } else {
+        tvg_shape_move_to(s, dsc->p1.x + ox, dsc->p1.y + oy);
+        tvg_shape_line_to(s, dsc->p2.x + ox, dsc->p2.y + oy);
     }
-    tvg_shape_line_to(s, dsc->p2.x + ox, dsc->p2.y + oy);
     tvg_shape_set_stroke_color(s, dsc->color.red, dsc->color.green, dsc->color.blue, dsc->opa);
     tvg_shape_set_stroke_width(s, dsc->width);
     tvg_shape_set_stroke_cap(s, dsc->round_start ? TVG_STROKE_CAP_ROUND : TVG_STROKE_CAP_BUTT);
@@ -1002,6 +1095,7 @@ static void render_task(lv_draw_thorvg_gl_unit_t * u, lv_draw_task_t * t)
         }
     }
     else if(t->type == LV_DRAW_TASK_TYPE_FILL) build_fill(u, cv, t, layer);
+    else if(t->type == LV_DRAW_TASK_TYPE_TRIANGLE) build_triangle(u, cv, t, layer);
     else if(t->type == LV_DRAW_TASK_TYPE_BORDER) build_border(u, cv, t, layer);
     else if(t->type == LV_DRAW_TASK_TYPE_ARC) build_arc(u, cv, t, layer);
     else if(t->type == LV_DRAW_TASK_TYPE_LINE) build_line(u, cv, t, layer);
@@ -1018,6 +1112,7 @@ static int32_t evaluate_cb(lv_draw_unit_t * unit, lv_draw_task_t * task)
     switch(task->type) {
         case LV_DRAW_TASK_TYPE_VECTOR:
         case LV_DRAW_TASK_TYPE_FILL:
+        case LV_DRAW_TASK_TYPE_TRIANGLE:
         case LV_DRAW_TASK_TYPE_BORDER:
         case LV_DRAW_TASK_TYPE_ARC:
         case LV_DRAW_TASK_TYPE_LINE:
