@@ -69,6 +69,7 @@ HmiConsole, SmartHome, `editor/` — the code-editor APP: `CodeEditorApp` MVI VS
 | `run-examples.sh` | Runs every example, greps `EXAMPLE OK` (fails otherwise) |
 | `check-base-only.sh` | jdeps gate: shipped classes depend on `java.base` only |
 | `sdl-smoke.sh` | SDL visual smoke |
+| `run-paint-probe.sh` | Cross-path pixel gate: drives the real Paint draw lambdas (`PaintGapsProbe`, `PaintPickerProbe`) on the SW and GL headless ports and diffs them |
 | `codegen/run.py` | LVGL header parser → Java generator |
 
 ## Navigate by task
@@ -86,3 +87,10 @@ HmiConsole, SmartHome, `editor/` — the code-editor APP: `CodeEditorApp` MVI VS
 `design.md` (numbered lessons — add one per batch) · `usage-manual.md` (API + frame contract) ·
 `ui-architecture-guideline.md` (app UDF/MVI + applicability §6) · `design-widget-extension.md` ·
 `plan-*.md` (proposals) · `review-*.md` (audits) · `agent-rules.md` (pointer to AGENTS.md).
+
+GPU renderer work: **`thorvg-gl-integration-lessons.md`** — every problem hit while
+replacing the SW draw unit with ThorVG GL (per-task clipping, FULL vs DIRECT,
+double-transformed gradients, transient sub-layer backgrounds/FBOs, dropped
+image transforms, PATTERN without a composite API, glyph stride/ownership, FBO
+leaks, per-frame shader relinks, measurement hygiene). Read it before touching
+`native/src/draw/lv_draw_thorvg_gl.c`.

@@ -1142,3 +1142,42 @@ Pure config logic is unit-tested (`GfxBenchConfigTest`). Findings + source-level
 state overhead hurts op-heavy scenes; GPU wins only pixel-bound gradient/shadow) are in
 `docs/benchmark-nanovg-vs-sw.md`. Binding limit: heavy scenes cap ~900 objects (16 MiB pool
 / `BATCH_QUEUE_CAP`).
+
+## Running the Java demos on the ThorVG GL path
+
+The Java layer is backend-agnostic: switching a demo from SW to GPU hardware
+acceleration is **only** a matter of pointing `-Djava.library.path` at a differently
+configured native build. No demo source changes.
+
+| Build tree | Port | Draw unit |
+|---|---|---|
+| `build/cm` | headless | SW (pixel goldens, Java tests, examples) |
+| `build/cm-sdl-sw` | SDL2 / X11 | SW (visual SW baseline) |
+| `build/cm-gl` | headless | ThorVG GL (Adreno; cross-path pixel diffs) |
+| `build/cm-tgui` | Termux:GUI | ThorVG GL (on-device interactive) |
+
+Configure with `-DLVJB_PORT=<headless|sdl|tgui> -DLVJB_DRAW_THORVG_GL=ON`.
+
+On-device interactive run (native SurfaceView resolution, FPS overlay on):
+
+```bash
+export LD_LIBRARY_PATH="$PWD/build/cm-tgui:$PWD/build/cm-tgui/thorvg-gl-install/lib:/system/lib64:/vendor/lib64:/vendor/lib64/egl:$PREFIX/lib"
+export LD_PRELOAD="$PREFIX/lib/libc++_shared.so"
+LVJB_FPS=60 java -Dlvjb.demo.width=2244 -Dlvjb.demo.height=945 \
+  -Djava.library.path=build/cm-tgui -cp build/classes:build/demo-classes \
+  io.lvjb.demo.Win11PaintApp
+```
+
+Cross-path pixel gate (drives the real Paint draw lambdas on both ports):
+`bash tools/run-paint-probe.sh`.
+
+**Before touching `native/src/draw/lv_draw_thorvg_gl.c`, read
+`docs/thorvg-gl-integration-lessons.md`** — it records every integration defect
+found so far with its root cause, including the ones that look like application
+bugs but are renderer bugs (erased toolbars, vanished rotated text, gradient
+seams, blank first frame).
+
+Two measurement rules that repeatedly mattered: compare at **native resolution**
+(downscaled text looks broken when it is fine), and **stop any interactive GPU app
+before running the headless GL tests** — a live app holding the Adreno EGL context
+makes them fail intermittently.
